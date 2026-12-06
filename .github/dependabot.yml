@@ -11,3 +11,6 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # Android 9 (SDK 28), the car's system: the tests must run against it.
+      - dependency-name: org.robolectric:android-all
