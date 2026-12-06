@@ -1,0 +1,47 @@
+# Vérification hebdomadaire des branches : liste celles déjà fusionnées dans main ou sans commit depuis 30 jours,
+# dans une issue « Branches à supprimer » assignée au propriétaire. Rien n'est supprimé : Marc choisit.
+# L'issue est fermée quand la liste est vide.
+name: Branch check
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  branches:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: Branches à supprimer
+    steps:
+      - name: List branches
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          limit=$(date -u -d '30 days ago' +%s)
+          list=""
+          for b in $(gh api "repos/$repo/branches?per_page=100" --jq '.[].name'); do
+            [ "$b" = main ] && continue
+            cmp=$(gh api "repos/$repo/compare/main...$b" --jq '"\(.ahead_by) \(.commits[-1].commit.committer.date // "")"')
+            ahead=${cmp%% *}; last=${cmp#* }
+            if [ "$ahead" = 0 ]; then
+              list+="- \`$b\` : déjà dans main"$'\n'
+            elif [ -n "$last" ] && [ "$(date -u -d "$last" +%s)" -lt "$limit" ]; then
+              list+="- \`$b\` : $ahead commit(s) absents de main, dernier le ${last%%T*}"$'\n'
+            fi
+          done
+          num=$(gh api "repos/$repo/issues?state=open&per_page=100" --jq ".[] | select(.title == \"$TITLE\" and .user.login == \"github-actions[bot]\") | .number" | head -1)
+          if [ -z "$list" ]; then
+            echo "Aucune branche à supprimer." >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "$num" ]; then gh api -X PATCH "repos/$repo/issues/$num" -f state=closed > /dev/null; fi
+            exit 0
+          fi
+          body="Branches proposées à la suppression (vérification du $(date -u +%d/%m/%Y)). Rien n'est supprimé automatiquement."$'\n\n'"$list"
+          printf '%s' "$body" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$num" ]; then
+            gh api -X PATCH "repos/$repo/issues/$num" -f body="$body" > /dev/null
+          else
+            gh api "repos/$repo/issues" -f title="$TITLE" -f body="$body" -f "assignees[]=$GITHUB_REPOSITORY_OWNER" > /dev/null
+          fi

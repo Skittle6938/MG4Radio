@@ -103,3 +103,13 @@ jobs:
           gh release edit "v$VERSION" --draft=false "${kind[@]}" --title "$title" --notes-file "release-notes/v$VERSION.md"
           echo "## Published $title" >> "$GITHUB_STEP_SUMMARY"
           gh release view "v$VERSION" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the 5 latest betas
+        if: ${{ !inputs.dry_run }}
+        run: |
+          # Older beta releases are deleted, their tags are kept; official releases are never touched.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.prerelease and (.draft | not))] | sort_by(.created_at) | reverse | .[5:] | .[].tag_name' |
+          while read -r tag; do
+            gh release delete "$tag" --yes
+            echo "Beta removed (tag kept): $tag" >> "$GITHUB_STEP_SUMMARY"
+          done
