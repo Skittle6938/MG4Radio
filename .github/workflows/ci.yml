@@ -34,7 +34,7 @@ jobs:
         run: gradle -p tests test --no-daemon
       - name: Upload test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unit-test-report
           path: tests/build/reports/tests/test
@@ -77,7 +77,7 @@ jobs:
       - name: Verify
         run: scripts/verify_apk.sh dist/Radio_Dash_unsigned.apk
       - name: Upload unsigned APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: radio-dash-unsigned
           path: dist/Radio_Dash_unsigned.apk
