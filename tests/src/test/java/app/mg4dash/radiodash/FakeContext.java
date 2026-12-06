@@ -23,9 +23,21 @@ public class FakeContext extends ContextWrapper {
 
     @Override public Context getApplicationContext() { return this; }
 
+    /** Réglages de Radio Dash, pour compter les écritures. */
+    public FakePrefs radioDash() { return (FakePrefs) getSharedPreferences(Stations.PREFS, MODE_PRIVATE); }
+
     /** SharedPreferences en mémoire, apply() immédiat. */
     public static class FakePrefs implements SharedPreferences {
         final Map<String, Object> values = new HashMap<>();
+        /** Écritures demandées (commit ou apply), comme Android : chacune réécrit tout le fichier XML. */
+        public int writes;
+
+        /** Taille approchée du fichier XML des réglages, en octets. */
+        public int bytes() {
+            int n = 0;
+            for (Map.Entry<String, Object> e : values.entrySet()) n += e.getKey().length() + String.valueOf(e.getValue()).length() + 32;
+            return n;
+        }
 
         @Override public Map<String, ?> getAll() { return new HashMap<>(values); }
         @Override public String getString(String k, String d) { Object v = values.get(k); return v == null ? d : (String) v; }
@@ -53,6 +65,7 @@ public class FakeContext extends ContextWrapper {
                 @Override public Editor remove(String k) { removed.add(k); return this; }
                 @Override public Editor clear() { clear = true; return this; }
                 @Override public boolean commit() {
+                    writes++;
                     if (clear) values.clear();
                     for (String k : removed) values.remove(k);
                     values.putAll(put);

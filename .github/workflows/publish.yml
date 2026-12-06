@@ -73,6 +73,7 @@ jobs:
       - name: Verify
         run: |
           scripts/verify_apk.sh dist/Radio_Dash_signed.apk --cert keys/platform.x509.pem
+          scripts/check_network.sh dist/Radio_Dash_signed.apk
           cp dist/Radio_Dash_signed.apk "dist/Radio_Dash_$VERSION.apk"
           size=$(stat -c %s "dist/Radio_Dash_$VERSION.apk")
           echo "APK: $size bytes ($(awk "BEGIN { printf \"%.1f\", $size / 1048576 }") MB)" >> "$GITHUB_STEP_SUMMARY"

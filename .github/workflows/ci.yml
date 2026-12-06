@@ -75,7 +75,9 @@ jobs:
       - name: Build
         run: scripts/build.sh
       - name: Verify
-        run: scripts/verify_apk.sh dist/Radio_Dash_unsigned.apk
+        run: |
+          scripts/verify_apk.sh dist/Radio_Dash_unsigned.apk
+          scripts/check_network.sh dist/Radio_Dash_unsigned.apk
       - name: Upload unsigned APK
         uses: actions/upload-artifact@v7
         with:
