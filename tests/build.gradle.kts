@@ -14,7 +14,7 @@ sourceSets {
     main { java.setSrcDirs(listOf("../helper/src")) }
 }
 
-val androidAll = "org.robolectric:android-all:9-robolectric-4913185-2"
+val androidAll = "org.robolectric:android-all:17-robolectric-16653203"
 
 dependencies {
     compileOnly(androidAll)
