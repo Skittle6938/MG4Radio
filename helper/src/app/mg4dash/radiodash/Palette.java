@@ -115,8 +115,16 @@ public final class Palette {
     public static boolean verticalDock = false;
     /** Lecteur choisi dans MG4Dash (5e champ) : 0 = Immersif (défaut), 1 = Classique. */
     public static int mediaStyle = 0;
-    /** Barre verticale large (réglage « barre large » de MG4Dash, 6e champ) : deux fois plus large. */
+    /** Barre verticale large (réglage « barre large » de MG4Dash, 6e champ) : agrandie comme en Grand affichage. */
     public static boolean wideBar = false;
+    /** Grand affichage de MG4Dash (12e champ) : la barre y est agrandie, réglage « barre large » ou non. */
+    public static boolean bigDisplay = false;
+
+    /**
+     * Agrandissement de la barre verticale, comme Dock.wideFactor de MG4Dash : 213 / 160 en Grand affichage ou avec la
+     * barre large, 1 sinon (barre normale de 72 dp).
+     */
+    public static float barFactor() { return wideBar || bigDisplay ? 213f / 160f : 1f; }
     /** Barre verticale à droite (conduite à droite ou côté forcé dans MG4Dash, 7e champ). */
     public static boolean rightBar = false;
     /** Bouton antibrouillards masqué par MG4Dash (menu de raccourcis, 9e champ) : la barre gauche prend toute la hauteur. */
@@ -202,6 +210,7 @@ public final class Palette {
             mediaStyle = p.length > 4 && "1".equals(p[4].trim()) ? 1 : 0;
             wideBar = p.length > 5 && "1".equals(p[5].trim());
             rightBar = p.length > 6 && "1".equals(p[6].trim());
+            bigDisplay = p.length > 11 && "1".equals(p[11].trim());
             fogHidden = p.length > 8 && "1".equals(p[8].trim());
             aaChoice = -1; aaApp = null;
             if (p.length > 9) aaChoice = Math.max(0, Math.min(2, Integer.parseInt(p[9].trim())));

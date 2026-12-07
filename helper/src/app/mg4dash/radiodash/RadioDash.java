@@ -318,11 +318,12 @@ public final class RadioDash {
      * réglages de la voiture, double toucher = Wi-Fi.
      */
     /**
-     * Largeur de la barre verticale : 72 dp comme dans MG4Dash (Dock.BAR_DP), le double avec le réglage « barre large ».
+     * Largeur de la barre verticale : 72 dp comme dans MG4Dash (Dock.BAR_DP), agrandie du même facteur que MG4Dash
+     * (213 / 160) avec la barre large ou en Grand affichage.
      * Même cadre que MG4Dash : 12 dp du bord de l'écran (marge de 16 dp moins 4 dp de chevauchement), 12 dp en haut et
      * en bas, et 6 dp en haut sous le bouton antibrouillards, dont la place fait 68 dp.
      */
-    private static int barDp() { return Palette.wideBar ? 144 : 72; }
+    private static int barDp() { return Math.round(72 * Palette.barFactor()); }
 
     /** La place du bouton antibrouillards est gardée en haut de la barre (à gauche, bouton non masqué). */
     private static boolean fogRoom() { return !Palette.rightBar && !Palette.fogHidden; }
@@ -337,7 +338,7 @@ public final class RadioDash {
         // Place du bouton antibrouillards en haut à gauche ; à droite, ou quand MG4Dash masque le bouton (menu de
         // raccourcis), la barre prend toute la hauteur (comme MG4Dash)
         if (fogRoom()) bar.addView(new View(a), new LinearLayout.LayoutParams(-1, dp(a, 68)));
-        int iconDp = Palette.wideBar ? 51 : 34;
+        int iconDp = Math.round(34 * Palette.barFactor());
         clock = null; date = null;
         String[][] items = {
                 {"rd_ic_settings", "com.saicmotor.settings/.ui.MainActivity"},

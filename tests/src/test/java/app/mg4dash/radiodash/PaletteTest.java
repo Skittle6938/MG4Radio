@@ -137,6 +137,22 @@ public class PaletteTest {
         assertFalse(Palette.isLight());
     }
 
+    /** Barre verticale à la largeur de MG4Dash (Dock.barDp) : 72 dp, × 213/160 avec la barre large ou en Grand affichage. */
+    @Test public void barFollowsMg4DashWidth() {
+        Palette.apply("0,0,0,1,0,0,0,0,0,0,,0");
+        assertEquals(1f, Palette.barFactor(), 0f);
+        assertEquals(72, Math.round(72 * Palette.barFactor()));
+        Palette.apply("0,0,0,1,0,1,0,0,0,0,,0");
+        assertEquals(96, Math.round(72 * Palette.barFactor()));
+        Palette.apply("0,0,0,1,0,0,0,0,0,0,,1");
+        assertTrue(Palette.bigDisplay);
+        assertEquals(96, Math.round(72 * Palette.barFactor()));
+        Palette.apply("0,0,0,1,0,1,0,0,0,0,,1");
+        assertEquals("barre large en Grand affichage : rien de plus", 96, Math.round(72 * Palette.barFactor()));
+        Palette.apply("0,0,0,1");
+        assertFalse(Palette.bigDisplay);
+    }
+
     @Test public void layoutOptionsFollowTheirFields() {
         Palette.apply("0,0,0,1,1,1,1");
         assertTrue(Palette.verticalDock);
