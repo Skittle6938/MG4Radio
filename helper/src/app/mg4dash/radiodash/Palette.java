@@ -125,6 +125,12 @@ public final class Palette {
      * barre large, 1 sinon (barre normale de 72 dp).
      */
     public static float barFactor() { return wideBar || bigDisplay ? 213f / 160f : 1f; }
+
+    /** Taille des icônes de la barre verticale, en dp, comme MG4Dash : voiture 38, maison 37, projection 32, autres 34. */
+    public static int barIconDp(String icon) {
+        int base = icon.equals("rd_ic_car") ? 38 : icon.equals("rd_ic_home") ? 37 : icon.equals("rd_ic_projection") ? 32 : 34;
+        return Math.round(base * barFactor());
+    }
     /** Barre verticale à droite (conduite à droite ou côté forcé dans MG4Dash, 7e champ). */
     public static boolean rightBar = false;
     /** Bouton antibrouillards masqué par MG4Dash (menu de raccourcis, 9e champ) : la barre gauche prend toute la hauteur. */

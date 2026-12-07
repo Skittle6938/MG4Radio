@@ -338,7 +338,6 @@ public final class RadioDash {
         // Place du bouton antibrouillards en haut à gauche ; à droite, ou quand MG4Dash masque le bouton (menu de
         // raccourcis), la barre prend toute la hauteur (comme MG4Dash)
         if (fogRoom()) bar.addView(new View(a), new LinearLayout.LayoutParams(-1, dp(a, 68)));
-        int iconDp = Math.round(34 * Palette.barFactor());
         clock = null; date = null;
         String[][] items = {
                 {"rd_ic_settings", "com.saicmotor.settings/.ui.MainActivity"},
@@ -361,7 +360,12 @@ public final class RadioDash {
                 if (res != 0) icon.setImageResource(res);
                 icon.setColorFilter(Palette.map(SUB));
             }
-            cell.addView(icon, new FrameLayout.LayoutParams(dp(a, iconDp), dp(a, iconDp), Gravity.CENTER));
+            // Comme MG4Dash (Dock.buildVertical) : voiture et maison, dessins plus plats, agrandies et recentrées
+            // (voiture dessinée de y=5 à 21, maison de 3 à 20 dans leur cadre de 24), projection plus petite
+            int size = Palette.barIconDp(own != null ? "app" : it[0]);   // l'icône d'une autre appli : 34, comme MG4Dash
+            if (it[0].equals("rd_ic_car")) icon.setTranslationY(-dp(a, size) / 24f);
+            else if (it[0].equals("rd_ic_home")) icon.setTranslationY(dp(a, size) / 48f);
+            cell.addView(icon, new FrameLayout.LayoutParams(dp(a, size), dp(a, size), Gravity.CENTER));
             if (it[0].equals("rd_ic_settings")) {
                 final android.view.GestureDetector gd = new android.view.GestureDetector(a, new android.view.GestureDetector.SimpleOnGestureListener() {
                     @Override public boolean onSingleTapConfirmed(android.view.MotionEvent e) { open(a, DASH + "/.settings.SettingsActivity"); return true; }

@@ -153,6 +153,21 @@ public class PaletteTest {
         assertFalse(Palette.bigDisplay);
     }
 
+    /** Icônes de la barre à la taille de MG4Dash (Dock.buildVertical), barre normale puis large. */
+    @Test public void barIconsFollowMg4DashSizes() {
+        Palette.apply("0,0,0,1,0,0,0,0,0,0,,0");
+        assertEquals(38, Palette.barIconDp("rd_ic_car"));
+        assertEquals(37, Palette.barIconDp("rd_ic_home"));
+        assertEquals(32, Palette.barIconDp("rd_ic_projection"));
+        assertEquals(34, Palette.barIconDp("rd_ic_bolt"));
+        assertEquals(34, Palette.barIconDp("app"));
+        Palette.apply("0,0,0,1,0,1,0,0,0,0,,0");
+        assertEquals(51, Palette.barIconDp("rd_ic_car"));   // round(38 × 213/160)
+        assertEquals(49, Palette.barIconDp("rd_ic_home"));
+        assertEquals(43, Palette.barIconDp("rd_ic_projection"));
+        assertEquals(45, Palette.barIconDp("rd_ic_settings"));
+    }
+
     @Test public void layoutOptionsFollowTheirFields() {
         Palette.apply("0,0,0,1,1,1,1");
         assertTrue(Palette.verticalDock);
