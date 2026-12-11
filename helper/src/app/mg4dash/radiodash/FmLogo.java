@@ -179,11 +179,15 @@ public final class FmLogo {
             show(gen, khz, b);
             // Déjà là : jamais retéléchargé, sauf une fois par mois au cas où il aurait changé (en tâche de fond)
             final File f = new File(dir(c), key + ".png");
-            if (!stale(f.lastModified(), System.currentTimeMillis()) || !online(c)) return;
+            final long had = f.lastModified();
+            if (!stale(had, System.currentTimeMillis()) || !online(c)) return;
             f.setLastModified(System.currentTimeMillis());   // pas de nouvel essai avant un mois, même en cas d'échec
             Run.net.execute(new Runnable() {
                 @Override public void run() {
-                    byte[] png = find(c, cc, khz, pi);
+                    // L'ancien logo reste tant qu'un nouveau n'est pas arrivé entier ; inchangé sur le serveur (304) : rien n'est téléchargé
+                    byte[] png;
+                    since = had;
+                    try { png = find(c, cc, khz, pi); } finally { since = 0; }
                     final Bitmap bmp = png == null ? null : square(BitmapFactory.decodeByteArray(png, 0, png.length));
                     if (bmp == null) return;
                     store(c, key, bmp, miss);
@@ -345,8 +349,10 @@ public final class FmLogo {
     // ── Recherche ────────────────────────────────────────────────────────────
 
     private static byte[] find(Context c, String cc, int khz, int pi) {
+        unchanged = false;
         for (String u : fmdxUrls(cc, pi)) {
             byte[] b = get(u, MAX_LOGO_BYTES);
+            if (unchanged) return null;
             if (b == null) continue;
             if (u.endsWith(".svg")) b = svgToPng(b);
             if (b != null && (isPng(b) || isJpeg(b))) { Log.i(TAG, "logo FM : " + u); return b; }
@@ -379,7 +385,9 @@ public final class FmLogo {
             h.setConnectTimeout(TIMEOUT_MS);
             h.setReadTimeout(TIMEOUT_MS);
             h.setRequestProperty("User-Agent", "RadioDash");
+            if (since > 0) h.setIfModifiedSince(since);
             int code = h.getResponseCode();
+            if (code == 304) { unchanged = true; return null; }
             if (code != 200) { if (!definitive(code)) netError = true; return null; }
             if (h.getContentLength() > max) return null;
             InputStream in = h.getInputStream();
@@ -401,6 +409,9 @@ public final class FmLogo {
 
     /** Vrai si un téléchargement de la recherche en cours a échoué sans réponse nette du serveur (fil réseau unique). */
     private static volatile boolean netError;
+    /** Vérification mensuelle : date du logo gardé, envoyée au serveur pour ne rien télécharger s'il n'a pas changé. */
+    private static volatile long since;
+    private static volatile boolean unchanged;
 
     /** Dernières recherches (fréquence, code PI, résultat), lisibles par « settings get global » : seul moyen de voir le PI reçu. */
     private static void note(Context c, int khz, int pi, String result) {
@@ -616,7 +627,11 @@ public final class FmLogo {
                 return;
             }
             File f = new File(dir(c), key + ".png");
-            try (FileOutputStream o = new FileOutputStream(f)) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+            // Écrit à côté puis renommé : un logo déjà là n'est jamais abîmé par une écriture interrompue
+            File tmp = new File(dir(c), key + ".tmp");
+            boolean ok;
+            try (FileOutputStream o = new FileOutputStream(tmp)) { ok = b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+            if (!ok || !tmp.renameTo(f)) { tmp.delete(); return; }
             miss.delete();
             trim(dir(c));
         } catch (Throwable t) { Log.w(TAG, "logo FM (cache) : " + t); }
