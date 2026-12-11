@@ -173,7 +173,7 @@ public final class FmLogo {
                 if (b != null) Run.memory.put(key, b);
             }
         }
-        final File miss = new File(dir(c), key + ".miss");   // « .none » : échecs d'avant la lecture des SVG, ignorés
+        final File miss = new File(dir(c), key + ".nologo");   // « .none » et « .miss » : anciens échecs (avant les SVG, ou réseau raté compté à tort), ignorés
         if (b != null) {
             remember(c, khz, key);
             show(gen, khz, b);
@@ -196,13 +196,17 @@ public final class FmLogo {
         }
         // Cette fréquence portait le logo d'une autre station (autre région) : il ne reste pas affiché
         if (forget(c, khz, key)) clear(khz);
-        if (miss.isFile() && System.currentTimeMillis() - miss.lastModified() < MISS_TTL) return;
+        if (miss.isFile() && System.currentTimeMillis() - miss.lastModified() < MISS_TTL) { note(c, khz, pi, "miss"); return; }
         if (!online(c)) return;
         Run.net.execute(new Runnable() {
             @Override public void run() {
+                netError = false;
                 byte[] png = find(c, cc, khz, pi);
                 Bitmap bmp = png == null ? null : square(BitmapFactory.decodeByteArray(png, 0, png.length));
+                // Téléchargement raté (réseau faible, délai dépassé) : pas un « sans logo », on réessaiera au prochain passage
+                if (bmp == null && netError) { note(c, khz, pi, "net"); return; }
                 store(c, key, bmp, miss);
+                note(c, khz, pi, bmp == null ? "none" : "ok");
                 if (bmp == null) { Log.i(TAG, "logo FM " + key + " : aucun"); return; }
                 Run.memory.put(key, bmp);
                 remember(c, khz, key);
@@ -375,7 +379,8 @@ public final class FmLogo {
             h.setConnectTimeout(TIMEOUT_MS);
             h.setReadTimeout(TIMEOUT_MS);
             h.setRequestProperty("User-Agent", "RadioDash");
-            if (h.getResponseCode() != 200) return null;
+            int code = h.getResponseCode();
+            if (code != 200) { if (!definitive(code)) netError = true; return null; }
             if (h.getContentLength() > max) return null;
             InputStream in = h.getInputStream();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -387,13 +392,48 @@ public final class FmLogo {
             }
             return out.toByteArray();
         } catch (Throwable t) {
+            netError = true;
             return null;
         } finally {
             if (h != null) h.disconnect();
         }
     }
 
+    /** Vrai si un téléchargement de la recherche en cours a échoué sans réponse nette du serveur (fil réseau unique). */
+    private static volatile boolean netError;
+
+    /** Dernières recherches (fréquence, code PI, résultat), lisibles par « settings get global » : seul moyen de voir le PI reçu. */
+    private static void note(Context c, int khz, int pi, String result) {
+        try {
+            String old = Settings.Global.getString(c.getContentResolver(), TRACE_KEY);
+            String now = trace(old, khz, pi, result);
+            if (!now.equals(old)) Settings.Global.putString(c.getContentResolver(), TRACE_KEY, now);
+        } catch (Throwable ignored) { }
+    }
+
     // ── Règles (testées) ─────────────────────────────────────────────────────
+
+    static final String TRACE_KEY = "radiodash_fm_logo_trace";
+    static final int TRACE_MAX = 12;
+
+    /** Réponse nette du serveur : le fichier n'existe pas. Tout le reste (5xx, 429, redirection ratée) se réessaie. */
+    static boolean definitive(int httpCode) { return httpCode == 404 || httpCode == 410 || httpCode == 403; }
+
+    /** Trace courte, la plus récente en tête ; une entrée déjà présente n'est pas réécrite (pas d'écriture inutile). */
+    static String trace(String old, int khz, int pi, String result) {
+        String e = khz + ":" + String.format(Locale.ROOT, "%04X", pi & 0xFFFF) + ":" + result;
+        String prefix = khz + ":";
+        StringBuilder sb = new StringBuilder(e);
+        int n = 1;
+        if (old != null) for (String o : old.split(",")) {
+            if (o.isEmpty()) continue;
+            if (o.equals(e)) return old;
+            if (o.startsWith(prefix)) continue;
+            if (n++ >= TRACE_MAX) break;
+            sb.append(',').append(o);
+        }
+        return sb.toString();
+    }
 
     /** Fréquence du tuner en kHz, qu'elle vienne en kHz (98200), en 10 kHz (9820) ou en Hz. */
     static int khz(int f) {

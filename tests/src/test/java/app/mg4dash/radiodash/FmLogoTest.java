@@ -4,6 +4,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -156,5 +157,28 @@ public class FmLogoTest {
         assertTrue(total <= FmLogo.CACHE_BYTES);
         assertFalse(new File(d, "FR_F200.png").exists());   // le plus ancien part d'abord
         assertTrue(new File(d, "FR_F205.png").exists());
+    }
+
+    @Test public void networkFailureIsNotAMiss() {
+        assertTrue(FmLogo.definitive(404));
+        assertTrue(FmLogo.definitive(410));
+        assertFalse(FmLogo.definitive(500));
+        assertFalse(FmLogo.definitive(503));
+        assertFalse(FmLogo.definitive(429));
+        assertFalse(FmLogo.definitive(-1));
+    }
+
+    @Test public void traceKeepsTheLastLookupsWithoutRewriting() {
+        String t = FmLogo.trace(null, 102300, 0xF226, "none");
+        assertEquals("102300:F226:none", t);
+        assertSame(t, FmLogo.trace(t, 102300, 0xF226, "none"));
+        String u = FmLogo.trace(t, 101100, 0xF221, "ok");
+        assertEquals("101100:F221:ok,102300:F226:none", u);
+        assertSame(u, FmLogo.trace(u, 102300, 0xF226, "none"));
+        assertEquals("102300:F226:ok,101100:F221:ok", FmLogo.trace(u, 102300, 0xF226, "ok"));
+        String big = null;
+        for (int i = 0; i < 40; i++) big = FmLogo.trace(big, 88000 + i * 100, 0xF200 + i, "none");
+        assertEquals(FmLogo.TRACE_MAX, big.split(",").length);
+        assertTrue(big.startsWith("91900:F227:none"));
     }
 }
