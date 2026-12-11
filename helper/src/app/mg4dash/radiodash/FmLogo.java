@@ -173,7 +173,7 @@ public final class FmLogo {
                 if (b != null) Run.memory.put(key, b);
             }
         }
-        final File miss = new File(dir(c), key + ".none");
+        final File miss = new File(dir(c), key + ".miss");   // « .none » : échecs d'avant la lecture des SVG, ignorés
         if (b != null) {
             remember(c, khz, key);
             show(gen, khz, b);
