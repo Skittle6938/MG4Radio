@@ -137,9 +137,10 @@ public class FmLogoTest {
         assertFalse(FmLogo.isPng("<html>404</html>".getBytes()));
     }
 
-    /** Données 4G et mémoire : un logo de 200 Ko au plus, un SI.xml de 1 Mo au plus, cache de 4 Mo, échec gardé 14 jours. */
+    /** Données 4G et mémoire : un logo de 1 Mo au plus, un SI.xml de 1 Mo au plus, cache de 4 Mo, échec gardé 14 jours. */
     @Test public void budgets() throws Exception {
-        assertTrue(FmLogo.MAX_LOGO_BYTES <= 200 * 1024);
+        assertTrue(FmLogo.MAX_LOGO_BYTES <= 1024 * 1024);
+        assertTrue("OUI FM (F21D.png, 306 259 octets) doit passer", FmLogo.MAX_LOGO_BYTES > 306_259);
         assertTrue(FmLogo.MAX_SI_BYTES <= 1024 * 1024);
         assertTrue(FmLogo.CACHE_BYTES <= 4L * 1024 * 1024);
         assertTrue(FmLogo.MISS_TTL >= 7L * 24 * 3600 * 1000);
@@ -180,5 +181,21 @@ public class FmLogoTest {
         for (int i = 0; i < 40; i++) big = FmLogo.trace(big, 88000 + i * 100, 0xF200 + i, "none");
         assertEquals(FmLogo.TRACE_MAX, big.split(",").length);
         assertTrue(big.startsWith("91900:F227:none"));
+    }
+
+    @Test public void stationCodeIsKeptWithItsFrequency() {
+        assertEquals(0xF21D, FmLogo.piOf("FR_F21D"));
+        assertEquals(0xF221, FmLogo.piOf(FmLogo.parseIndex("101100=FR_F221\n").get(101100)));
+        assertEquals(0, FmLogo.piOf(null));
+        assertEquals(0, FmLogo.piOf("FR_XYZ"));
+    }
+
+    @Test public void bigImagesAreReadReduced() {
+        assertEquals(1, FmLogo.sample(320, 320));
+        assertEquals(2, FmLogo.sample(1324, 902));
+        assertEquals(1, FmLogo.sample(1000, 700));
+        assertEquals(2, FmLogo.sample(1991, 1288));
+        assertEquals(4, FmLogo.sample(4000, 4000));
+        assertEquals(1, FmLogo.sample(0, 0));
     }
 }

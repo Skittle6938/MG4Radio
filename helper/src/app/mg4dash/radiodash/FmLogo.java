@@ -67,7 +67,7 @@ public final class FmLogo {
     static final String KIND_KEY = "radiodash.art_kind";
     static final long SETTLE_MS = 2000;
     static final int MAX_SIDE = 320;
-    static final int MAX_LOGO_BYTES = 200 * 1024;
+    static final int MAX_LOGO_BYTES = 1024 * 1024;   // des logos de la collection dépassent 300 Ko (OUI FM) ; réduits à 320 px ensuite
     static final int MAX_SI_BYTES = 1024 * 1024;
     static final long CACHE_BYTES = 4L * 1024 * 1024;
     static final long MISS_TTL = 14L * 24 * 3600 * 1000;
@@ -130,10 +130,22 @@ public final class FmLogo {
             service = new WeakReference<>(svc);
             int khz = currentKhz(svc);
             Bitmap known = khz > 0 ? forChannel(svc, khz) : null;   // logo déjà trouvé sur cette fréquence : tout de suite
+            boolean tuned;
             synchronized (FmLogo.class) {
                 if (khz <= 0) { shown = null; shownKhz = 0; return; }
-                if (khz != shownKhz) { shown = known; shownKhz = khz; }
+                tuned = khz != shownKhz;
+                if (tuned) { shown = known; shownKhz = khz; }
                 if (shown != null) b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, shown).putString(KIND_KEY, "logo");
+            }
+            // Station déjà identifiée mais encore sans logo (téléchargement raté, logo ajouté depuis) : nouvel essai
+            // sans attendre le tuner, qui ne renvoie pas toujours le code en revenant sur une fréquence.
+            if (tuned && known == null) {
+                final int pi = piOf(index(svc).get(khz));
+                final int k = khz;
+                final Context app = svc;
+                if (pi > 0) Run.main.post(new Runnable() {
+                    @Override public void run() { wantKhz = 0; onStation(app, k, pi); }
+                });
             }
         } catch (Throwable t) { Log.w(TAG, "logo FM (session) : " + t); }
     }
@@ -173,9 +185,12 @@ public final class FmLogo {
                 if (b != null) Run.memory.put(key, b);
             }
         }
+        // Cette fréquence portait une autre station (autre région) : son logo ne reste pas affiché. Le code de la
+        // station est retenu même sans logo : le tuner ne le redonne pas toujours en revenant sur la fréquence.
+        if (forget(c, khz, key)) clear(khz);
+        remember(c, khz, key);
         final File miss = new File(dir(c), key + ".nologo");   // « .none » et « .miss » : anciens échecs (avant les SVG, ou réseau raté compté à tort), ignorés
         if (b != null) {
-            remember(c, khz, key);
             show(gen, khz, b);
             // Déjà là : jamais retéléchargé, sauf une fois par mois au cas où il aurait changé (en tâche de fond)
             final File f = new File(dir(c), key + ".png");
@@ -188,7 +203,7 @@ public final class FmLogo {
                     byte[] png;
                     since = had;
                     try { png = find(c, cc, khz, pi); } finally { since = 0; }
-                    final Bitmap bmp = png == null ? null : square(BitmapFactory.decodeByteArray(png, 0, png.length));
+                    final Bitmap bmp = png == null ? null : square(decode(png));
                     if (bmp == null) return;
                     store(c, key, bmp, miss);
                     Run.memory.put(key, bmp);
@@ -198,22 +213,20 @@ public final class FmLogo {
             });
             return;
         }
-        // Cette fréquence portait le logo d'une autre station (autre région) : il ne reste pas affiché
-        if (forget(c, khz, key)) clear(khz);
         if (miss.isFile() && System.currentTimeMillis() - miss.lastModified() < MISS_TTL) { note(c, khz, pi, "miss"); return; }
         if (!online(c)) return;
         Run.net.execute(new Runnable() {
             @Override public void run() {
                 netError = false;
                 byte[] png = find(c, cc, khz, pi);
-                Bitmap bmp = png == null ? null : square(BitmapFactory.decodeByteArray(png, 0, png.length));
+                Bitmap bmp = png == null ? null : square(decode(png));
                 // Téléchargement raté (réseau faible, délai dépassé) : pas un « sans logo », on réessaiera au prochain passage
                 if (bmp == null && netError) { note(c, khz, pi, "net"); return; }
                 store(c, key, bmp, miss);
                 note(c, khz, pi, bmp == null ? "none" : "ok");
                 if (bmp == null) { Log.i(TAG, "logo FM " + key + " : aucun"); return; }
                 Run.memory.put(key, bmp);
-                remember(c, khz, key);
+                stamp++;
                 final Bitmap fb = bmp;
                 Run.main.post(new Runnable() { @Override public void run() { show(gen, khz, fb); } });
             }
@@ -299,6 +312,12 @@ public final class FmLogo {
     private static synchronized Map<Integer, String> index(Context c) {
         if (index == null) index = parseIndex(readText(new File(dir(c), "index")));
         return index;
+    }
+
+    /** Code PI d'une entrée de l'index (« FR_F21D » → 0xF21D), 0 si illisible. */
+    static int piOf(String key) {
+        if (key == null || !key.matches("[A-Z]{2}_[0-9A-F]{4}")) return 0;
+        return Integer.parseInt(key.substring(3), 16);
     }
 
     static Map<Integer, String> parseIndex(String text) {
@@ -599,6 +618,23 @@ public final class FmLogo {
     }
 
     // ── Image ────────────────────────────────────────────────────────────────
+
+    /** Décodage borné : une grande image est lue réduite, pour ne jamais tenir des dizaines de Mo en mémoire. */
+    private static Bitmap decode(byte[] b) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(b, 0, b.length, o);
+        o.inSampleSize = sample(o.outWidth, o.outHeight);
+        o.inJustDecodeBounds = false;
+        return BitmapFactory.decodeByteArray(b, 0, b.length, o);
+    }
+
+    /** Réduction à la lecture (puissance de 2) qui garde au moins deux fois la taille finale. */
+    static int sample(int w, int h) {
+        int n = 1;
+        while (Math.max(w, h) / (n * 2) >= MAX_SIDE * 2) n *= 2;
+        return n;
+    }
 
     /** Logo entier, centré dans un carré transparent de 320 px au plus (contrat avec MG4Dash). */
     private static Bitmap square(Bitmap b) {
