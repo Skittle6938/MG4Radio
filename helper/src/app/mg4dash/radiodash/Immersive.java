@@ -29,7 +29,7 @@ final class Immersive {
     private static final String TAG_HOLDER = "rd_imm";
     private static Bitmap lastArt;
     private static boolean painted;
-    private static int accent = 0xFF2979FF, edge = 0xFF1C2230;
+    private static int accent = 0xFF2979FF, artAccent = 0xFF2979FF, edge = 0xFF1C2230;
 
     private Immersive() {}
 
@@ -164,6 +164,7 @@ final class Immersive {
                 edge = edgeColor(art);
                 Integer v = vividColor(art);
                 accent = v != null ? v : Palette.accent();
+                artAccent = accent;
             } else {
                 // Pas d'image pour cette station : fond blanc ou noir selon le thème, icône radio discrète
                 int res = a.getResources().getIdentifier("rd_ic_radio", "drawable", a.getPackageName());
@@ -175,6 +176,7 @@ final class Immersive {
                 } else pic.setImageDrawable(null);
                 edge = Palette.isLight() ? 0xFFF2F4F8 : 0xFF0B0E14;
                 accent = Palette.accent();
+                artAccent = accent;
             }
             // Prolongement à gauche : couleur moyenne de la bande de gauche, avec un fondu sur le bord
             holder.setBackgroundColor(edge);
@@ -184,6 +186,7 @@ final class Immersive {
         }
         whiteTexts(panel);
         hideBandLabel(panel);
+        accent = artAccent;   // la mise en page FM (styleFmButtons) a pu remettre la couleur du thème
         styleButtons(a, panel);
         glassButtons(a, panel);
     }
@@ -318,6 +321,8 @@ final class Immersive {
 
     /** FM / AM : mêmes boutons de lecture que le DAB, dans la couleur du thème (pas d'image à laquelle l'accorder). */
     static void styleFmButtons(Activity a, View root) {
+        // Logo de la station derrière le panneau (applyFm) : les boutons gardent sa couleur, comme en DAB+
+        if (root.findViewWithTag(TAG_HOLDER) != null) return;
         accent = Palette.starColor();
         // Pas d'image derrière : ◀ ▶ à la couleur du texte du thème (foncés en mode clair, sinon blancs sur blanc)
         int color = Palette.map(0xFFFFFFFF);
