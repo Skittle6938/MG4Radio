@@ -147,8 +147,8 @@ public class FmLogoTest {
         assertTrue(FmLogo.SETTLE_MS >= 1000);
         File d = Files.createTempDirectory("fmlogo").toFile();
         byte[] big = new byte[1024 * 1024];
-        for (int i = 0; i < 6; i++) {
-            File f = new File(d, "FR_F20" + i + ".png");
+        for (int i = 0; i < 12; i++) {
+            File f = new File(d, "FR_F20" + Integer.toHexString(i).toUpperCase() + ".png");
             Files.write(f.toPath(), big);
             f.setLastModified(1_000_000L * (i + 1));
         }
@@ -157,7 +157,7 @@ public class FmLogoTest {
         for (File f : d.listFiles()) total += f.length();
         assertTrue(total <= FmLogo.CACHE_BYTES);
         assertFalse(new File(d, "FR_F200.png").exists());   // le plus ancien part d'abord
-        assertTrue(new File(d, "FR_F205.png").exists());
+        assertTrue(new File(d, "FR_F20B.png").exists());
     }
 
     @Test public void networkFailureIsNotAMiss() {
