@@ -83,7 +83,7 @@ public final class FmLogo {
     }
 
     /** Station suivie : fréquence (kHz) et PI vus en dernier, numéro de recherche (une réponse d'avant est jetée). */
-    private static int wantKhz, wantPi, seenKhz, seenPi;
+    private static int wantKhz, wantPi;
     private static int generation;
     /** Logo prêt pour la fréquence shownKhz. */
     private static Bitmap shown;
@@ -142,8 +142,8 @@ public final class FmLogo {
         radio = new WeakReference<>(c);
         int cur = currentKhz(c);
         if (cur > 0 && cur != khz) return;   // reste de la station d'avant
-        // Deux lectures égales de suite avant d'y croire (le PI peut être faux tant que le RDS n'est pas décodé)
-        if (khz != seenKhz || pi != seenPi) { seenKhz = khz; seenPi = pi; return; }
+        // Une lecture valide suffit : le tuner n'en envoie qu'une par station tant que le nom ne change pas (vu sur
+        // la voiture : NRJ, Europe 2). Un PI différent reçu ensuite sur la même fréquence relance l'attente.
         if (khz == wantKhz && pi == wantPi) return;
         wantKhz = khz;
         wantPi = pi;
