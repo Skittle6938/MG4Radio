@@ -63,6 +63,8 @@ import java.util.regex.Pattern;
  */
 public final class FmLogo {
     private static final String TAG = "RadioDash";
+    /** Marquage des données mobiles lu par MG4Dash (même contrat que MG4Link) : ne pas changer sans MG4Dash. */
+    static final int STATS_TAG = 0x4D47000A;
     static final String COUNTRY_KEY = "mg4dash_fm_country";
     static final String KIND_KEY = "radiodash.art_kind";
     static final long SETTLE_MS = 2000;
@@ -76,7 +78,18 @@ public final class FmLogo {
     /** Fil principal, fil réseau et logos en mémoire : à part, pour que les règles se testent sur la JVM. */
     private static final class Run {
         static final Handler main = new Handler(Looper.getMainLooper());
-        static final ExecutorService net = Executors.newSingleThreadExecutor();
+        // Fil réseau unique, marqué pour le compteur de données de MG4Dash (ligne « MG4Radio ») : toute connexion
+        // des logos (FM-DX, RadioDNS, contrôle mensuel) s'ouvre sur ce fil, donc avec ce marquage.
+        static final ExecutorService net = Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
+            @Override public Thread newThread(final Runnable r) {
+                return new Thread(new Runnable() {
+                    @Override public void run() {
+                        android.net.TrafficStats.setThreadStatsTag(STATS_TAG);
+                        try { r.run(); } finally { android.net.TrafficStats.clearThreadStatsTag(); }
+                    }
+                }, "RadioDash-logos");
+            }
+        });
         static final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(4 * 1024 * 1024) {
             @Override protected int sizeOf(String k, Bitmap v) { return v.getByteCount(); }
         };

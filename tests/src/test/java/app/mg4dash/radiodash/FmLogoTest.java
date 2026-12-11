@@ -219,4 +219,18 @@ public class FmLogoTest {
         assertFalse(FmLogo.fmBand(-1));
         assertFalse(FmLogo.fmBand(174_928));
     }
+
+    /** Compteur de données de MG4Dash : le fil réseau des logos est marqué, et aucune connexion ne s'ouvre ailleurs. */
+    @Test public void logoTrafficIsTaggedForTheDataCounter() throws Exception {
+        assertEquals(0x4D47000A, FmLogo.STATS_TAG);
+        File f = new File("../helper/src/app/mg4dash/radiodash/FmLogo.java");
+        String src = new String(Files.readAllBytes(f.toPath()), "UTF-8");
+        assertTrue(src.contains("TrafficStats.setThreadStatsTag(STATS_TAG)"));
+        // find() et fetch() ne sont appelés que depuis une tâche du fil réseau
+        for (String call : new String[]{"= find(c, cc, khz, pi)", "= fetch(tag[0])"}) {
+            int at = src.indexOf(call);
+            assertTrue(call, at > 0);
+            assertTrue(call, src.lastIndexOf("Run.net.execute", at) > src.lastIndexOf("Run.main.post", at));
+        }
+    }
 }
