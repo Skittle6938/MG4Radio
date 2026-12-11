@@ -233,4 +233,51 @@ public class FmLogoTest {
             assertTrue(call, src.lastIndexOf("Run.net.execute", at) > src.lastIndexOf("Run.main.post", at));
         }
     }
+
+    /** Réglages de MG4Dash (plan commun, section 9). */
+    @Test public void dashSettingsContract() throws Exception {
+        assertEquals("mg4dash_fm_logos", FmLogo.ENABLED_KEY);
+        assertEquals("radiodash_fm_logo_cache", FmLogo.CACHE_KEY);
+        assertEquals("mg4dash_fm_logo_clear", FmLogo.CLEAR_KEY);
+        assertTrue(FmLogo.allowed(null));
+        assertTrue(FmLogo.allowed(""));
+        assertTrue(FmLogo.allowed("1"));
+        assertFalse(FmLogo.allowed("0"));
+        assertFalse(FmLogo.allowed(" 0 "));
+
+        File d = Files.createTempDirectory("fmcache").toFile();
+        assertEquals("0;0", FmLogo.cacheValue(d));
+        Files.write(new File(d, "FR_F211.png").toPath(), new byte[1000]);
+        Files.write(new File(d, "FR_F21D.png").toPath(), new byte[500]);
+        Files.write(new File(d, "FR_F211.etag").toPath(), new byte[60]);
+        Files.write(new File(d, "FR_F220.nologo").toPath(), new byte[0]);
+        Files.write(new File(d, "index").toPath(), new byte[40]);
+        assertEquals("2;1500", FmLogo.cacheValue(d));
+        FmLogo.wipe(d);
+        assertEquals(0, d.listFiles().length);
+        assertEquals("0;0", FmLogo.cacheValue(d));
+
+        assertFalse(FmLogo.needsClear(null, ""));
+        assertFalse(FmLogo.needsClear("", ""));
+        assertTrue(FmLogo.needsClear("1765495469000", ""));
+        assertFalse(FmLogo.needsClear("1765495469000", "1765495469000\n"));
+        assertTrue(FmLogo.needsClear("1765495470000", "1765495469000"));
+    }
+
+    /** Téléchargement coupé : les deux chemins réseau (première recherche, contrôle mensuel) passent par online(). */
+    @Test public void switchOffStopsEveryConnection() throws Exception {
+        String src = new String(Files.readAllBytes(new File("../helper/src/app/mg4dash/radiodash/FmLogo.java").toPath()), "UTF-8");
+        int on = src.indexOf("private static boolean online(Context c)");
+        assertTrue(src.indexOf("allowed(Settings.Global.getString(c.getContentResolver(), ENABLED_KEY))", on) > on);
+        int from = src.indexOf("private static void lookup(");
+        int to = src.indexOf("\n    }\n", src.indexOf("Run.main.post(new Runnable() { @Override public void run() { show(gen, khz, fb); } });", from));
+        String lookup = src.substring(from, to);
+        int n = 0, at = -1;
+        while ((at = lookup.indexOf("Run.net.execute", at + 1)) >= 0) {
+            n++;
+            int guard = lookup.lastIndexOf("online(c)", at);
+            assertTrue(guard >= 0 && lookup.indexOf("Run.net.execute", guard) == at);
+        }
+        assertEquals(2, n);
+    }
 }

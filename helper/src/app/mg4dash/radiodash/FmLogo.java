@@ -114,6 +114,7 @@ public final class FmLogo {
      */
     public static void rds(Context c, Object info) {
         try {
+            init(c);
             if (info == null) return;
             Object f = info.getClass().getMethod("getFrequency").invoke(info);
             Object pi = info.getClass().getMethod("getPiCode").invoke(info);
@@ -130,6 +131,7 @@ public final class FmLogo {
      */
     public static void program(Context c, Object info) {
         try {
+            init(c);
             if (info == null) return;
             Object ch = info.getClass().getMethod("getChannel").invoke(info);
             Object md = info.getClass().getMethod("getMetadata").invoke(info);
@@ -158,6 +160,7 @@ public final class FmLogo {
     public static void meta(Context svc, MediaMetadata.Builder b) {
         try {
             service = new WeakReference<>(svc);
+            init(svc);
             int khz = currentKhz(svc);
             Bitmap known = khz > 0 ? forChannel(svc, khz) : null;   // logo déjà trouvé sur cette fréquence : tout de suite
             boolean tuned;
@@ -178,6 +181,94 @@ public final class FmLogo {
                 });
             }
         } catch (Throwable t) { Log.w(TAG, "logo FM (session) : " + t); }
+    }
+
+    // ── Réglages de MG4Dash (plan commun, section 9) ─────────────────────────
+
+    static final String ENABLED_KEY = "mg4dash_fm_logos";
+    static final String CACHE_KEY = "radiodash_fm_logo_cache";
+    static final String CLEAR_KEY = "mg4dash_fm_logo_clear";
+
+    private static boolean inited;
+
+    /** Une fois par démarrage de la radio : taille du cache publiée si absente, demande d'effacement suivie. */
+    private static synchronized void init(Context ctx) {
+        if (inited || ctx == null) return;
+        inited = true;
+        final Context c = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        try {
+            if (Settings.Global.getString(c.getContentResolver(), CACHE_KEY) == null) publishCache(c);
+            c.getContentResolver().registerContentObserver(Settings.Global.getUriFor(CLEAR_KEY), false,
+                    new android.database.ContentObserver(Run.main) {
+                        @Override public void onChange(boolean self) { checkClear(c); }
+                    });
+            Run.main.post(new Runnable() { @Override public void run() { checkClear(c); } });
+        } catch (Throwable t) { Log.w(TAG, "logo FM (réglages) : " + t); }
+    }
+
+    /** Bouton « Tout effacer » de MG4Dash : chaque nouvelle valeur de la clé vide le cache une fois. */
+    private static void checkClear(final Context c) {
+        try {
+            final String asked = Settings.Global.getString(c.getContentResolver(), CLEAR_KEY);
+            final File done = new File(c.getFilesDir(), "fm_logos_cleared");
+            if (!needsClear(asked, readText(done))) return;
+            // Sur le fil réseau : un téléchargement en cours finit avant, rien n'est récrit après l'effacement
+            Run.net.execute(new Runnable() {
+                @Override public void run() {
+                    wipe(dir(c));
+                    synchronized (FmLogo.class) { index = new HashMap<>(); }
+                    Run.memory.evictAll();
+                    try (FileOutputStream o = new FileOutputStream(done)) { o.write(asked.trim().getBytes(StandardCharsets.UTF_8)); }
+                    catch (Throwable t) { Log.w(TAG, "logo FM (effacement) : " + t); }
+                    stamp++;
+                    publishCache(c);
+                    Run.main.post(new Runnable() {
+                        @Override public void run() {
+                            int khz;
+                            synchronized (FmLogo.class) { khz = shownKhz; }
+                            clear(khz);
+                            // La station écoutée peut être cherchée de nouveau (si le téléchargement est permis)
+                            int k = wantKhz, p = wantPi;
+                            wantKhz = 0;
+                            Context r = radio.get();
+                            if (r != null && k > 0 && validPi(p)) onStation(r, k, p);
+                        }
+                    });
+                }
+            });
+        } catch (Throwable t) { Log.w(TAG, "logo FM (effacement) : " + t); }
+    }
+
+    private static void publishCache(Context c) {
+        try {
+            String now = cacheValue(dir(c));
+            if (!now.equals(Settings.Global.getString(c.getContentResolver(), CACHE_KEY)))
+                Settings.Global.putString(c.getContentResolver(), CACHE_KEY, now);
+        } catch (Throwable ignored) { }
+    }
+
+    /** Absent, vide ou « 1 » : permis. Seul « 0 » coupe. */
+    static boolean allowed(String v) { return v == null || !v.trim().equals("0"); }
+
+    /** « nombre;octets » des logos gardés (ni empreintes, ni échecs, ni index). */
+    static String cacheValue(File d) {
+        int n = 0;
+        long bytes = 0;
+        File[] fs = d.listFiles();
+        if (fs != null) for (File f : fs) if (f.isFile() && f.getName().endsWith(".png")) { n++; bytes += f.length(); }
+        return n + ";" + bytes;
+    }
+
+    /** Vrai si MG4Dash a demandé un effacement pas encore fait (valeur nouvelle de la clé). */
+    static boolean needsClear(String asked, String done) {
+        if (asked == null || asked.trim().isEmpty()) return false;
+        return done == null || !asked.trim().equals(done.trim());
+    }
+
+    /** Vide tout le cache : logos, empreintes, échecs et index. */
+    static void wipe(File d) {
+        File[] fs = d.listFiles();
+        if (fs != null) for (File f : fs) f.delete();
     }
 
     // ── Suivi de la station ──────────────────────────────────────────────────
@@ -740,6 +831,7 @@ public final class FmLogo {
             else try (FileOutputStream o = new FileOutputStream(tag)) { o.write(line.getBytes(StandardCharsets.UTF_8)); }
             miss.delete();
             trim(dir(c));
+            publishCache(c);
         } catch (Throwable t) { Log.w(TAG, "logo FM (cache) : " + t); }
     }
 
@@ -763,6 +855,8 @@ public final class FmLogo {
 
     private static boolean online(Context c) {
         try {
+            // Réglage de MG4Dash « téléchargement des logos » coupé : aucune connexion, le cache reste affiché
+            if (!allowed(Settings.Global.getString(c.getContentResolver(), ENABLED_KEY))) return false;
             ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
             NetworkInfo n = cm == null ? null : cm.getActiveNetworkInfo();
             return n != null && n.isConnected();
