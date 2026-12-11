@@ -12,7 +12,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.Arrays;
-import java.util.Collections;
 
 /** Logos des stations FM (MG4Dash #210) : adresses, pays, RadioDNS, cache, contrat avec MG4Dash. */
 public class FmLogoTest {
@@ -36,7 +35,8 @@ public class FmLogoTest {
 
     @Test public void fmdxUsesItuFolders() {
         // Vérifié le 11/12/2026 : /logos/F/F201.png et /logos/D/D3C3.png existent, /logos/FR/ et /logos/DE/ non
-        assertEquals(Collections.singletonList("https://tef.noobish.eu/logos/F/F201.png"), FmLogo.fmdxUrls("FR", 0xF201));
+        assertEquals(Arrays.asList("https://tef.noobish.eu/logos/F/F201.png", "https://tef.noobish.eu/logos/F/F201.svg",
+                "https://tef.noobish.eu/logos/F/F201.jpg"), FmLogo.fmdxUrls("FR", 0xF201));
         assertEquals("https://tef.noobish.eu/logos/D/D3C3.png", FmLogo.fmdxUrls("DE", 0xD3C3).get(0));
         assertEquals("https://tef.noobish.eu/logos/BEL/6201.png", FmLogo.fmdxUrls("BE", 0x6201).get(0));
         assertEquals("https://tef.noobish.eu/logos/HOL/8201.png", FmLogo.fmdxUrls("NL", 0x8201).get(0));

@@ -343,7 +343,9 @@ public final class FmLogo {
     private static byte[] find(Context c, String cc, int khz, int pi) {
         for (String u : fmdxUrls(cc, pi)) {
             byte[] b = get(u, MAX_LOGO_BYTES);
-            if (b != null && isPng(b)) { Log.i(TAG, "logo FM : " + u); return b; }
+            if (b == null) continue;
+            if (u.endsWith(".svg")) b = svgToPng(b);
+            if (b != null && (isPng(b) || isJpeg(b))) { Log.i(TAG, "logo FM : " + u); return b; }
         }
         try {
             String host = radioDnsName(khz, pi, cc);
@@ -414,7 +416,9 @@ public final class FmLogo {
     static List<String> fmdxUrls(String cc, int pi) {
         String itu = ITU.get(cc);
         List<String> out = new ArrayList<>();
-        out.add("https://tef.noobish.eu/logos/" + (itu == null ? cc : itu) + "/" + piHex(pi) + ".png");
+        // PNG d'abord ; quelques stations n'ont que le SVG (Europe 1, Europe 2) ou, plus rarement, un JPEG
+        for (String ext : new String[]{".png", ".svg", ".jpg"})
+            out.add("https://tef.noobish.eu/logos/" + (itu == null ? cc : itu) + "/" + piHex(pi) + ext);
         return out;
     }
 
@@ -481,6 +485,43 @@ public final class FmLogo {
 
     private static int num(String s) {
         try { return s == null ? 0 : Integer.parseInt(s.trim()); } catch (NumberFormatException e) { return 0; }
+    }
+
+    static boolean isJpeg(byte[] b) { return b.length > 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8; }
+
+    /** Logo SVG dessiné en PNG (320 px au plus grand côté, fond transparent) ; null si le SVG n'est pas compris. */
+    private static byte[] svgToPng(byte[] svg) {
+        try {
+            Svg s = Svg.parse(new String(svg, StandardCharsets.UTF_8));
+            if (s == null) return null;
+            float k = MAX_SIDE / Math.max(s.width, s.height);
+            int w = Math.max(1, Math.round(s.width * k)), h = Math.max(1, Math.round(s.height * k));
+            if (w < 16 || h < 16) return null;
+            Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(b);
+            cv.scale(k, k);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            for (Svg.Shape sh : s.shapes) {
+                android.graphics.Path path = new android.graphics.Path();
+                path.setFillType(sh.evenOdd ? android.graphics.Path.FillType.EVEN_ODD : android.graphics.Path.FillType.WINDING);
+                for (float[] o : sh.ops) {
+                    switch ((int) o[0]) {
+                        case 0: path.moveTo(o[1], o[2]); break;
+                        case 1: path.lineTo(o[1], o[2]); break;
+                        case 2: path.cubicTo(o[1], o[2], o[3], o[4], o[5], o[6]); break;
+                        default: path.close();
+                    }
+                }
+                paint.setColor(sh.color);
+                cv.drawPath(path, paint);
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.PNG, 100, out);
+            return out.toByteArray();
+        } catch (Throwable t) {
+            Log.w(TAG, "logo FM (SVG) : " + t);
+            return null;
+        }
     }
 
     static boolean isPng(byte[] b) {
