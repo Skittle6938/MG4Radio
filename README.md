@@ -30,6 +30,8 @@ On the player, **◀ ▶** go to the previous / next station of the list; a **lo
 
 ### What's new in this fork
 
+**[1.6.5 beta 4](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.4)**: FM station logos (MG4Dash #210), found from the RDS station code and the country of reception, kept on the head unit, shown in the FM player, on the tiles and on MG4Dash's media card. Needs the next MG4Dash beta after 1.9.2 beta 3.
+
 **[1.6.5 beta 3](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.3)**: the vertical bar exactly like MG4Dash's (same width, wide bar and Grand affichage included, same icon sizes and placement).
 
 **[1.6.5 beta 1](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.1)**: when the bar's button opens CarPlay, the same neutral pictogram as Android Auto, like MG4Dash (#38); another app keeps its own icon, in grey.
