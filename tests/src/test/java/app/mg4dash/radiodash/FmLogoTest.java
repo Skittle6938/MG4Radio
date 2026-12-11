@@ -137,12 +137,12 @@ public class FmLogoTest {
         assertFalse(FmLogo.isPng("<html>404</html>".getBytes()));
     }
 
-    /** Données 4G et mémoire : un logo de 1 Mo au plus, un SI.xml de 1 Mo au plus, cache de 4 Mo, échec gardé 14 jours. */
+    /** Données 4G et mémoire : un logo de 1 Mo au plus, un SI.xml de 1 Mo au plus, cache de 10 Mo, échec gardé 14 jours. */
     @Test public void budgets() throws Exception {
         assertTrue(FmLogo.MAX_LOGO_BYTES <= 1024 * 1024);
         assertTrue("OUI FM (F21D.png, 306 259 octets) doit passer", FmLogo.MAX_LOGO_BYTES > 306_259);
         assertTrue(FmLogo.MAX_SI_BYTES <= 1024 * 1024);
-        assertTrue(FmLogo.CACHE_BYTES <= 4L * 1024 * 1024);
+        assertEquals(10L * 1024 * 1024, FmLogo.CACHE_BYTES);
         assertTrue(FmLogo.MISS_TTL >= 7L * 24 * 3600 * 1000);
         assertTrue(FmLogo.SETTLE_MS >= 1000);
         File d = Files.createTempDirectory("fmlogo").toFile();

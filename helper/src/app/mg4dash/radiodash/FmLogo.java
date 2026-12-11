@@ -54,7 +54,7 @@ import java.util.regex.Pattern;
  *  2. en secours RadioDNS : fréquence + PI + code pays étendu → nom du diffuseur (DNS), puis son fichier SI.xml.
  *
  * Données 4G : seulement la station écoutée, une fois arrêté dessus ({@link #SETTLE_MS}), un logo de 200 Ko au plus,
- * gardé sur la mémoire (cache de 4 Mo au plus) ; un échec est gardé 14 jours pour ne pas réessayer à chaque passage.
+ * gardé sur la mémoire (cache de 10 Mo au plus) ; un échec est gardé 14 jours pour ne pas réessayer à chaque passage.
  * Le logo va à MG4Dash par la session média (ALBUM_ART + « radiodash.art_kind » = « logo »), voir
  * /mnt/project-files/logos-fm/plan-commun.md. Une réponse arrivée après un changement de station est jetée.
  *
@@ -71,7 +71,7 @@ public final class FmLogo {
     static final int MAX_SIDE = 320;
     static final int MAX_LOGO_BYTES = 1024 * 1024;   // des logos de la collection dépassent 300 Ko (OUI FM) ; réduits à 320 px ensuite
     static final int MAX_SI_BYTES = 1024 * 1024;
-    static final long CACHE_BYTES = 4L * 1024 * 1024;
+    static final long CACHE_BYTES = 10L * 1024 * 1024;
     static final long MISS_TTL = 14L * 24 * 3600 * 1000;
     private static final int TIMEOUT_MS = 6000;
 
