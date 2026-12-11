@@ -110,6 +110,13 @@ public class FmLogoTest {
         assertEquals(320, FmLogo.MAX_SIDE);
     }
 
+    @Test public void indexOfKnownStations() {
+        java.util.Map<Integer, String> m = FmLogo.parseIndex("104300=FR_F211\n87800=FR_F201\nabc=FR_F201\n90000=../x\n\n");
+        assertEquals(2, m.size());
+        assertEquals("FR_F211", m.get(104300));
+        assertEquals("FR_F201", m.get(87800));
+    }
+
     @Test public void lateAnswerIgnored() {
         assertTrue(FmLogo.fresh(3, 3));
         assertFalse(FmLogo.fresh(3, 4));

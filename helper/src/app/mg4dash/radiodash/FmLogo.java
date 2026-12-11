@@ -171,7 +171,7 @@ public final class FmLogo {
                 if (b != null) Run.memory.put(key, b);
             }
         }
-        if (b != null) { show(gen, khz, b); return; }
+        if (b != null) { remember(c, khz, key); show(gen, khz, b); return; }
         final File miss = new File(dir(c), key + ".none");
         if (miss.isFile() && System.currentTimeMillis() - miss.lastModified() < MISS_TTL) return;
         if (!online(c)) return;
@@ -182,6 +182,7 @@ public final class FmLogo {
                 store(c, key, bmp, miss);
                 if (bmp == null) { Log.i(TAG, "logo FM " + key + " : aucun"); return; }
                 Run.memory.put(key, bmp);
+                remember(c, khz, key);
                 final Bitmap fb = bmp;
                 Run.main.post(new Runnable() { @Override public void run() { show(gen, khz, fb); } });
             }
@@ -206,6 +207,72 @@ public final class FmLogo {
     }
 
     static boolean fresh(int requestGen, int currentGen) { return requestGen == currentGen; }
+
+    // ── Affichage dans Radio Dash ────────────────────────────────────────────
+
+    /** Lecteur FM : le logo de la fréquence écoutée, sinon null. */
+    static Bitmap shown(Context c) {
+        int khz = currentKhz(c);
+        synchronized (FmLogo.class) { return khz > 0 && khz == shownKhz ? shown : null; }
+    }
+
+    /** Case d'une station FM (fréquence du tuner) : son logo s'il est déjà dans le cache, sans réseau. */
+    static Bitmap forChannel(Context c, int channel) {
+        try {
+            String key = index(c).get(khz(channel));
+            if (key == null) return null;
+            Bitmap b = Run.memory.get(key);
+            if (b == null) {
+                File f = new File(dir(c), key + ".png");
+                if (!f.isFile()) return null;
+                b = BitmapFactory.decodeFile(f.getPath());
+                if (b != null) Run.memory.put(key, b);
+            }
+            return b;
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Change quand un logo arrive : les cases FM sont redessinées. */
+    static int stamp() { return stamp; }
+    private static volatile int stamp;
+
+    /** Fréquence (kHz) → logo du cache : une ligne « 104300=FR_F211 » par station déjà trouvée. */
+    private static Map<Integer, String> index;
+
+    private static synchronized Map<Integer, String> index(Context c) {
+        if (index == null) index = parseIndex(readText(new File(dir(c), "index")));
+        return index;
+    }
+
+    static Map<Integer, String> parseIndex(String text) {
+        Map<Integer, String> m = new HashMap<>();
+        for (String line : text.split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            String key = line.substring(eq + 1).trim();
+            if (!key.matches("[A-Z]{2}_[0-9A-F]{4}")) continue;
+            try { m.put(Integer.parseInt(line.substring(0, eq).trim()), key); } catch (NumberFormatException ignored) {}
+        }
+        return m;
+    }
+
+    /** Écrit seulement si la fréquence change de logo : une écriture par nouvelle station, pas à chaque écoute. */
+    private static synchronized void remember(Context c, int khz, String key) {
+        Map<Integer, String> m = index(c);
+        if (key.equals(m.get(khz))) return;
+        m.put(khz, key);
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<Integer, String> e : m.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
+        try (FileOutputStream o = new FileOutputStream(new File(dir(c), "index"))) {
+            o.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable t) { Log.w(TAG, "logo FM (index) : " + t); }
+        stamp++;
+    }
+
+    private static String readText(File f) {
+        try { return new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); }
+        catch (Throwable t) { return ""; }
+    }
 
     // ── Recherche ────────────────────────────────────────────────────────────
 
@@ -420,6 +487,7 @@ public final class FmLogo {
         Arrays.sort(fs, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
         for (File f : fs) {
             if (total <= CACHE_BYTES) break;
+            if (f.getName().equals("index")) continue;
             total -= f.length();
             f.delete();
         }

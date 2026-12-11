@@ -1087,6 +1087,20 @@ public final class RadioDash {
             round(iv, dp(a, 20));
             // Cadre carré : largeur = hauteur disponible (les images de station sont carrées).
             View frame = (View) iv.getParent();
+            if ("rd_fm_art".equals(frame.getTag())) {
+                // Lecteur FM : le logo de la station entier, et pas de cadre sans logo (jamais une image DAB+)
+                Bitmap logo = FmLogo.shown(a);
+                frame.setVisibility(logo != null ? View.VISIBLE : View.GONE);
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                iv.setImageBitmap(logo);
+                int fh = frame.getHeight();
+                if (fh > 0 && frame.getWidth() != fh) {
+                    ViewGroup.LayoutParams flp = frame.getLayoutParams();
+                    flp.width = fh;
+                    frame.setLayoutParams(flp);
+                }
+                continue;
+            }
             int h = frame.getHeight();
             if (h > 0 && frame.getWidth() != h) {
                 ViewGroup.LayoutParams lp = frame.getLayoutParams();
@@ -1904,6 +1918,7 @@ public final class RadioDash {
             boolean selected;
             String label;
             View face;
+            boolean fmLogoTile = false;
             if (dab) {
                 long id = ((Number) call(st, "getServiceId")).longValue();
                 selected = id == curDab;
@@ -1942,6 +1957,17 @@ public final class RadioDash {
                 int ch = ((Number) call(st, "getChannelNumber")).intValue();
                 selected = ch == curFm;
                 label = Stations.name(a, st);
+                Bitmap fmLogo = FmLogo.forChannel(a, ch);
+                if (fmLogo != null) {
+                    // Logo connu (station déjà écoutée) : la même case qu'en DAB+, le logo entier et le nom dessous
+                    ImageView logo = new ImageView(a);
+                    logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    round(logo, dp(a, 12));
+                    logo.setImageBitmap(fmLogo);
+                    if (label.isEmpty()) label = ch < 30000 ? ch + " kHz" : String.format(Locale.getDefault(), "%.1f MHz", ch / 1000f);
+                    fmLogoTile = true;
+                    face = logo;
+                } else {
                 // Pas d'image pour une station FM : vignette moins haute, nom RDS en grand et en blanc
                 // au-dessus de la fréquence (la fréquence seule si aucun nom n'est reçu).
                 String f = ch < 30000 ? ch + " kHz" : String.format(Locale.getDefault(), "%.1f MHz", ch / 1000f);
@@ -1967,6 +1993,7 @@ public final class RadioDash {
                 card.addView(big, new LinearLayout.LayoutParams(-1, 0, 1f));
                 face = card;
                 label = null;   // tout est sur la carte : pas de légende dessous
+                }
             }
             LinearLayout tile = new LinearLayout(a);
             tile.setOrientation(LinearLayout.VERTICAL);
@@ -1975,8 +2002,10 @@ public final class RadioDash {
             tile.setBackground(panel(a, selected ? 0x262979FF : BUTTON, 16, selected ? ACTION : BORDER));
             // Carte du nom seul en DAB+ : la hauteur de l'image et de sa légende, pour garder les rangées alignées
             boolean nameCard = dab && label == null;
+            // Logo FM : la légende prend sa place dans la hauteur de la case (les rangées FM n'en prévoient pas)
+            int fmLabelH = fmLogoTile ? dp(a, 28) : 0;
             tile.addView(face, new LinearLayout.LayoutParams(dab && !nameCard ? logoSide : tileW - dp(a, 16),
-                    nameCard ? logoSide + labelH : logoSide));
+                    nameCard ? logoSide + labelH : logoSide - fmLabelH));
             if (label != null) {
                 TextView t = text(a, label, 16, selected ? TEXT : SUB);
                 t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));   // DAB+ : nom en gras, plus lisible
@@ -2065,7 +2094,7 @@ public final class RadioDash {
     private static String rdsStamp(Context c, List<?> favs) {
         StringBuilder sb = new StringBuilder();
         if (favs != null) for (Object o : favs) sb.append(Stations.name(c, o)).append(',');
-        return sb.toString();
+        return sb.append(FmLogo.stamp()).toString();   // et quand un logo FM arrive
     }
 
     // ── Nom RDS des favoris FM ────────────────────────────────────────────────
