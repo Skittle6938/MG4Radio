@@ -1072,7 +1072,9 @@ public final class RadioDash {
         Bitmap b = art;
         if (b == null) b = Art.forPlayer(a, currentDabServiceId(a));   // diaporama de moins de 5 min, sinon logo
         for (View v : views) {
-            Immersive.apply(a, v, b);
+            // Lecteur FM : le logo de la station derrière le panneau, comme l'image en DAB+ ; sans logo, l'écran FM habituel
+            if (v.getParent() instanceof View && "rd_fm_art".equals(((View) v.getParent()).getTag())) Immersive.applyFm(a, v, FmLogo.shown(a));
+            else Immersive.apply(a, v, b);
         }
     }
 
@@ -1087,20 +1089,7 @@ public final class RadioDash {
             round(iv, dp(a, 20));
             // Cadre carré : largeur = hauteur disponible (les images de station sont carrées).
             View frame = (View) iv.getParent();
-            if ("rd_fm_art".equals(frame.getTag())) {
-                // Lecteur FM : le logo de la station entier, et pas de cadre sans logo (jamais une image DAB+)
-                Bitmap logo = FmLogo.shown(a);
-                frame.setVisibility(logo != null ? View.VISIBLE : View.GONE);
-                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                iv.setImageBitmap(logo);
-                int fh = frame.getHeight();
-                if (fh > 0 && frame.getWidth() != fh) {
-                    ViewGroup.LayoutParams flp = frame.getLayoutParams();
-                    flp.width = fh;
-                    frame.setLayoutParams(flp);
-                }
-                continue;
-            }
+            if ("rd_fm_art".equals(frame.getTag())) continue;   // lecteur FM : le logo est posé par Immersive.applyFm
             int h = frame.getHeight();
             if (h > 0 && frame.getWidth() != h) {
                 ViewGroup.LayoutParams lp = frame.getLayoutParams();

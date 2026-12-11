@@ -117,6 +117,15 @@ public class FmLogoTest {
         assertEquals("FR_F201", m.get(87800));
     }
 
+    /** Un logo déjà là n'est pas retéléchargé, sauf une fois par mois. */
+    @Test public void cachedLogoRefreshedOncePerMonth() {
+        long day = 24L * 3600 * 1000, now = 1_800_000_000_000L;
+        assertFalse(FmLogo.stale(now - 29 * day, now));
+        assertTrue(FmLogo.stale(now - 31 * day, now));
+        assertFalse(FmLogo.stale(now + day, now));   // horloge revenue en arrière
+        assertFalse(FmLogo.stale(0, now));
+    }
+
     @Test public void lateAnswerIgnored() {
         assertTrue(FmLogo.fresh(3, 3));
         assertFalse(FmLogo.fresh(3, 4));

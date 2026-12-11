@@ -8,8 +8,8 @@
         <!-- Logo (s'il est connu) + infos station -->
         <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="0.0dip" android:layout_weight="1.0" android:baselineAligned="false">
 
-            <!-- Logo de la station FM (MG4Dash #210) : caché tant que Radio Dash n'en a pas (RadioDash.applyArt) -->
-            <FrameLayout android:tag="rd_fm_art" android:visibility="gone" android:layout_width="300.0dip" android:layout_height="fill_parent" android:layout_marginEnd="28.0dip">
+            <!-- Repère du logo de la station FM (MG4Dash #210) : Immersive.applyFm pose le logo derrière le panneau, comme en DAB+ -->
+            <FrameLayout android:tag="rd_fm_art" android:visibility="gone" android:layout_width="1.0dip" android:layout_height="1.0dip">
                 <ImageView android:tag="rd_art" android:layout_width="fill_parent" android:layout_height="fill_parent" android:scaleType="fitCenter" />
             </FrameLayout>
 

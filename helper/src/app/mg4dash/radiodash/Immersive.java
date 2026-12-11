@@ -33,10 +33,82 @@ final class Immersive {
 
     private Immersive() {}
 
+    /**
+     * Lecteur FM (MG4Dash #210) : avec un logo de station, la même présentation que le DAB+ (le logo derrière tout
+     * le panneau, textes blancs, boutons à sa couleur) ; sans logo, l'écran FM habituel est remis.
+     */
+    static void applyFm(Activity a, View artView, Bitmap logo) {
+        if (artView == null) return;
+        View frame = (View) artView.getParent();
+        if (!(frame.getParent() instanceof ViewGroup) || !(frame.getParent().getParent() instanceof ViewGroup)) return;
+        ViewGroup panel = (ViewGroup) frame.getParent().getParent();
+        if (!(panel.getParent() instanceof RelativeLayout)) return;
+        RelativeLayout container = (RelativeLayout) panel.getParent();
+        View holder = container.findViewWithTag(TAG_HOLDER);
+        if (logo == null) {
+            if (holder == null) return;
+            container.removeView(holder);
+            lastArt = null; painted = false;
+            int bg = a.getResources().getIdentifier("rd_bg_panel", "drawable", a.getPackageName());
+            if (bg != 0) panel.setBackgroundResource(bg);
+            fmTexts(panel);
+            int btn = a.getResources().getIdentifier("rd_bg_button", "drawable", a.getPackageName());
+            for (String n : new String[]{"btn_radio_autostart", "btn_dab_rds_setting"}) {
+                View v = find(panel, n);
+                if (v == null || v.getTag(GLASS) == null) continue;
+                v.setTag(GLASS, null);
+                if (btn != 0) v.setBackgroundResource(btn);
+            }
+            styleFmButtons(a, panel);
+            return;
+        }
+        apply(a, artView, opaque(logo), true);
+    }
+
+    /** Couleurs d'origine des textes du lecteur FM (radio_amfm_fragment), que le thème recolore ensuite. */
+    private static void fmTexts(View v) {
+        if (v instanceof TextView && !(v instanceof android.widget.Button)) {
+            TextView t = (TextView) v;
+            String n = name(t);
+            t.setShadowLayer(0f, 0f, 0f, 0);
+            t.setTextColor(n.equals("tv_radio_channel_name") ? 0xFFFFFFFF
+                    : n.equals("tv_radio_type") || n.equals("tv_radio_channel_nowplaying_text") ? 0xFF00D2FF
+                    : n.isEmpty() ? 0xFF8A94A6 : 0xFFA0AEC0);
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) fmTexts(g.getChildAt(i));
+        }
+    }
+
+    /** Logo transparent posé sur un fond uni : blanc sous un logo sombre, presque noir sinon. */
+    static Bitmap opaque(Bitmap logo) {
+        if (logo == opaqueSrc && opaqueOut != null) return opaqueOut;
+        Bitmap out = Bitmap.createBitmap(logo.getWidth(), logo.getHeight(), Bitmap.Config.ARGB_8888);
+        out.eraseColor(background(logo));
+        new android.graphics.Canvas(out).drawBitmap(logo, 0, 0, null);
+        opaqueSrc = logo; opaqueOut = out;
+        return out;
+    }
+    private static Bitmap opaqueSrc, opaqueOut;
+
+    static int background(Bitmap logo) {
+        long lum = 0, n = 0;
+        int step = Math.max(1, logo.getWidth() / 40);
+        for (int x = 0; x < logo.getWidth(); x += step) for (int y = 0; y < logo.getHeight(); y += step) {
+            int c = logo.getPixel(x, y);
+            if (Color.alpha(c) < 128) continue;
+            lum += (Color.red(c) * 30 + Color.green(c) * 59 + Color.blue(c) * 11) / 100; n++;
+        }
+        return n > 0 && lum / n < 70 ? 0xFFFFFFFF : 0xFF0B0E14;
+    }
+
     /** Appelé à chaque rafraîchissement, après la recoloration du thème. */
-    static void apply(Activity a, View artView, Bitmap art) {
+    static void apply(Activity a, View artView, Bitmap art) { apply(a, artView, art, false); }
+
+    private static void apply(Activity a, View artView, Bitmap art, boolean fm) {
         if (!Palette.immersiveDab() || artView == null) return;
-        if (art != null && isBlank(art)) art = null;   // image toute noire : comme sans image
+        if (art != null && !fm && isBlank(art)) art = null;   // image toute noire : comme sans image
         View frame = (View) artView.getParent();
         if (!(frame.getParent() instanceof ViewGroup)) return;
         ViewGroup row = (ViewGroup) frame.getParent();
@@ -44,12 +116,12 @@ final class Immersive {
         ViewGroup panel = (ViewGroup) row.getParent();
         if (!(panel.getParent() instanceof RelativeLayout)) return;
         RelativeLayout container = (RelativeLayout) panel.getParent();
-        // DAB+ seulement : l'écran FM garde sa présentation (cadran, fréquence)
-        if (find(panel, "ll_dab_info") == null) return;
+        // DAB+ : toujours ; FM : seulement avec le logo de la station (applyFm), sinon cadran et fréquence habituels
+        if (!fm && find(panel, "ll_dab_info") == null) return;
         frame.setVisibility(View.GONE);
         panel.setBackground(null);
         // Panneau (boutons compris) remonté comme l'image : même bas que la barre de gauche
-        if (panel.getLayoutParams() instanceof RelativeLayout.LayoutParams) {
+        if (!fm && panel.getLayoutParams() instanceof RelativeLayout.LayoutParams) {
             RelativeLayout.LayoutParams pl = (RelativeLayout.LayoutParams) panel.getLayoutParams();
             // Barre MG4Dash en bas : le contenu s'arrête déjà 12 dp au-dessus d'elle, pas de marge en plus
             int bottom = Palette.verticalDock ? dp(a, 12) : 0;
@@ -77,6 +149,8 @@ final class Immersive {
             holder.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> placeFade(h));
             RelativeLayout.LayoutParams hl = new RelativeLayout.LayoutParams(-1, -1);
             hl.bottomMargin = Palette.verticalDock ? dp(a, 12) : 0;   // bas aligné sur la barre de gauche (ou 12 dp au-dessus de celle du bas)
+            if (fm && panel.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)   // FM : exactement sous le panneau
+                hl.bottomMargin = ((ViewGroup.MarginLayoutParams) panel.getLayoutParams()).bottomMargin;
             container.addView(holder, 0, hl);
             lastArt = null; painted = false;
         }

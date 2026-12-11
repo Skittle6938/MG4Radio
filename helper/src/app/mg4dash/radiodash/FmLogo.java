@@ -129,8 +129,10 @@ public final class FmLogo {
         try {
             service = new WeakReference<>(svc);
             int khz = currentKhz(svc);
+            Bitmap known = khz > 0 ? forChannel(svc, khz) : null;   // logo déjà trouvé sur cette fréquence : tout de suite
             synchronized (FmLogo.class) {
-                if (khz <= 0 || khz != shownKhz) { shown = null; return; }
+                if (khz <= 0) { shown = null; shownKhz = 0; return; }
+                if (khz != shownKhz) { shown = known; shownKhz = khz; }
                 if (shown != null) b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, shown).putString(KIND_KEY, "logo");
             }
         } catch (Throwable t) { Log.w(TAG, "logo FM (session) : " + t); }
@@ -171,8 +173,29 @@ public final class FmLogo {
                 if (b != null) Run.memory.put(key, b);
             }
         }
-        if (b != null) { remember(c, khz, key); show(gen, khz, b); return; }
         final File miss = new File(dir(c), key + ".none");
+        if (b != null) {
+            remember(c, khz, key);
+            show(gen, khz, b);
+            // Déjà là : jamais retéléchargé, sauf une fois par mois au cas où il aurait changé (en tâche de fond)
+            final File f = new File(dir(c), key + ".png");
+            if (!stale(f.lastModified(), System.currentTimeMillis()) || !online(c)) return;
+            f.setLastModified(System.currentTimeMillis());   // pas de nouvel essai avant un mois, même en cas d'échec
+            Run.net.execute(new Runnable() {
+                @Override public void run() {
+                    byte[] png = find(c, cc, khz, pi);
+                    final Bitmap bmp = png == null ? null : square(BitmapFactory.decodeByteArray(png, 0, png.length));
+                    if (bmp == null) return;
+                    store(c, key, bmp, miss);
+                    Run.memory.put(key, bmp);
+                    stamp++;
+                    Run.main.post(new Runnable() { @Override public void run() { if (fresh(gen, generation)) show(gen, khz, bmp); } });
+                }
+            });
+            return;
+        }
+        // Cette fréquence portait le logo d'une autre station (autre région) : il ne reste pas affiché
+        if (forget(c, khz, key)) clear(khz);
         if (miss.isFile() && System.currentTimeMillis() - miss.lastModified() < MISS_TTL) return;
         if (!online(c)) return;
         Run.net.execute(new Runnable() {
@@ -192,7 +215,10 @@ public final class FmLogo {
     /** Logo publié seulement si la station n'a pas changé depuis la demande. */
     private static void show(int gen, int khz, Bitmap b) {
         if (!fresh(gen, generation)) { Log.i(TAG, "logo FM arrivé après un changement de station : ignoré"); return; }
-        synchronized (FmLogo.class) { shown = b; shownKhz = khz; }
+        synchronized (FmLogo.class) {
+            if (shown == b && shownKhz == khz) return;   // déjà publié au changement de fréquence (logo connu)
+            shown = b; shownKhz = khz;
+        }
         Context svc = service.get();
         if (svc == null) return;
         try {
@@ -208,12 +234,35 @@ public final class FmLogo {
 
     static boolean fresh(int requestGen, int currentGen) { return requestGen == currentGen; }
 
+    static final long REFRESH_MS = 30L * 24 * 3600 * 1000;
+
+    /** Logo du cache à revérifier : plus d'un mois (une horloge revenue en arrière ne déclenche rien). */
+    static boolean stale(long savedAt, long now) { return savedAt > 0 && now - savedAt > REFRESH_MS; }
+
+    /** Retire de la session et du lecteur le logo affiché pour cette fréquence. */
+    private static void clear(int khz) {
+        synchronized (FmLogo.class) { if (shownKhz != khz || shown == null) return; shown = null; }
+        Context svc = service.get();
+        if (svc == null) return;
+        try {
+            MediaSession s = session(svc);
+            MediaMetadata now = s == null ? null : new MediaController(svc, s.getSessionToken()).getMetadata();
+            if (now == null) return;
+            MediaMetadata.Builder mb = new MediaMetadata.Builder();
+            for (String k : new String[]{MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ARTIST})
+                if (now.getString(k) != null) mb.putString(k, now.getString(k));
+            s.setMetadata(mb.build());
+        } catch (Throwable t) { Log.w(TAG, "logo FM (retrait) : " + t); }
+    }
+
     // ── Affichage dans Radio Dash ────────────────────────────────────────────
 
     /** Lecteur FM : le logo de la fréquence écoutée, sinon null. */
     static Bitmap shown(Context c) {
         int khz = currentKhz(c);
-        synchronized (FmLogo.class) { return khz > 0 && khz == shownKhz ? shown : null; }
+        if (khz <= 0) return null;
+        synchronized (FmLogo.class) { if (khz == shownKhz) return shown; }
+        return forChannel(c, khz);
     }
 
     /** Case d'une station FM (fréquence du tuner) : son logo s'il est déjà dans le cache, sans réseau. */
@@ -261,12 +310,27 @@ public final class FmLogo {
         Map<Integer, String> m = index(c);
         if (key.equals(m.get(khz))) return;
         m.put(khz, key);
+        writeIndex(c, m);
+        stamp++;
+    }
+
+    /** Oublie le logo d'une fréquence s'il n'est pas celui de la station reçue ; true s'il y en avait un autre. */
+    private static synchronized boolean forget(Context c, int khz, String key) {
+        Map<Integer, String> m = index(c);
+        String had = m.get(khz);
+        if (had == null || had.equals(key)) return false;
+        m.remove(khz);
+        writeIndex(c, m);
+        stamp++;
+        return true;
+    }
+
+    private static void writeIndex(Context c, Map<Integer, String> m) {
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<Integer, String> e : m.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
         try (FileOutputStream o = new FileOutputStream(new File(dir(c), "index"))) {
             o.write(sb.toString().getBytes(StandardCharsets.UTF_8));
         } catch (Throwable t) { Log.w(TAG, "logo FM (index) : " + t); }
-        stamp++;
     }
 
     private static String readText(File f) {
