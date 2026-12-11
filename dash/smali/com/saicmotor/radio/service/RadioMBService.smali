@@ -1427,6 +1427,9 @@
 
     move-result-object p1
 
+    # Radio Dash : logo de la station FM s'il est celui de la fréquence écoutée (MG4Dash #210)
+    invoke-static {p0, p1}, Lapp/mg4dash/radiodash/FmLogo;->meta(Landroid/content/Context;Landroid/media/MediaMetadata$Builder;)V
+
     .line 704
     invoke-virtual {p1}, Landroid/media/MediaMetadata$Builder;->build()Landroid/media/MediaMetadata;
 

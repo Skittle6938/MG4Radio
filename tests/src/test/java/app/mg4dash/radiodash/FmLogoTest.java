@@ -1,0 +1,144 @@
+package app.mg4dash.radiodash;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.Collections;
+
+/** Logos des stations FM (MG4Dash #210) : adresses, pays, RadioDNS, cache, contrat avec MG4Dash. */
+public class FmLogoTest {
+    @Test public void frequencyInTensOfKhzAsOnTheCar() {
+        assertEquals(103500, FmLogo.khz(10350));   // SWI69 : 10350 = 103,5 MHz
+        assertEquals(87500, FmLogo.khz(8750));
+        assertEquals(98200, FmLogo.khz(98200));
+        assertEquals(98200, FmLogo.khz(98_200_000));
+        assertEquals(-1, FmLogo.khz(0));
+    }
+
+    @Test public void invalidPiRejected() {
+        assertTrue(FmLogo.validPi(62178));          // F2E2, Europe 2 vu sur la voiture
+        assertTrue(FmLogo.validPi(0xF201));
+        assertFalse(FmLogo.validPi(0));
+        assertFalse(FmLogo.validPi(-1));
+        assertFalse(FmLogo.validPi(0xFFFF));
+        assertFalse(FmLogo.validPi(0x0123));         // pas de code pays
+        assertFalse(FmLogo.validPi(0x1F201));
+    }
+
+    @Test public void fmdxUsesItuFolders() {
+        // Vérifié le 11/12/2026 : /logos/F/F201.png et /logos/D/D3C3.png existent, /logos/FR/ et /logos/DE/ non
+        assertEquals(Collections.singletonList("https://tef.noobish.eu/logos/F/F201.png"), FmLogo.fmdxUrls("FR", 0xF201));
+        assertEquals("https://tef.noobish.eu/logos/D/D3C3.png", FmLogo.fmdxUrls("DE", 0xD3C3).get(0));
+        assertEquals("https://tef.noobish.eu/logos/BEL/6201.png", FmLogo.fmdxUrls("BE", 0x6201).get(0));
+        assertEquals("https://tef.noobish.eu/logos/HOL/8201.png", FmLogo.fmdxUrls("NL", 0x8201).get(0));
+        for (String cc : Arrays.asList("FR", "DE", "ES", "IT", "NL", "TR", "CZ", "BE", "CH", "AT", "LU", "GB", "PT", "PL"))
+            assertTrue("pays de Dash sans dossier FM-DX : " + cc, FmLogo.ITU.containsKey(cc) && FmLogo.ECC.containsKey(cc));
+    }
+
+    @Test public void radioDnsNames() {
+        assertEquals("08780.f201.fe1.fm.radiodns.org", FmLogo.radioDnsName(87800, 0xF201, "FR"));
+        assertEquals("fm:fe1.f201.08780", FmLogo.bearer(87800, 0xF201, "FR"));
+        assertEquals("10350.d3c3.de0.fm.radiodns.org", FmLogo.radioDnsName(103500, 0xD3C3, "DE"));
+        assertNull(FmLogo.radioDnsName(87800, 0xF201, "ZZ"));
+    }
+
+    @Test public void logoFromSiPicksTheSquareLogoOfTheStation() {
+        String xml = "<serviceInformation><services>"
+                + "<service><shortName>Autre</shortName><bearer id=\"fm:fe1.f202.09000\"/>"
+                + "<mediaDescription><multimedia url=\"http://x/autre.png\" width=\"320\" height=\"320\"/></mediaDescription></service>"
+                + "<service><shortName>Inter</shortName><bearer id=\"fm:fe1.f201.*\" cost=\"20\"/>"
+                + "<mediaDescription><multimedia url=\"http://x/32.png\" type=\"logo_colour_square\"/></mediaDescription>"
+                + "<mediaDescription><multimedia url=\"http://x/wide.png\" width=\"800\" height=\"240\"/></mediaDescription>"
+                + "<mediaDescription><multimedia url=\"http://x/600.png\" width=\"600\" height=\"600\"/></mediaDescription>"
+                + "<mediaDescription><multimedia url=\"http://x/320.png?a=1&amp;b=2\" width=\"320\" height=\"320\"/></mediaDescription>"
+                + "<mediaDescription><multimedia url=\"http://x/logo.svg\" width=\"320\" height=\"320\"/></mediaDescription>"
+                + "</service></services></serviceInformation>";
+        assertEquals("http://x/320.png?a=1&b=2", FmLogo.logoFromSi(xml, "fm:fe1.f201.08780"));
+        assertEquals("http://x/autre.png", FmLogo.logoFromSi(xml, "fm:fe1.f202.09000"));
+        assertNull(FmLogo.logoFromSi(xml, "fm:fe1.f203.09000"));
+    }
+
+    @Test public void dnsQueryAndAnswers() {
+        byte[] q = FmLogo.Dns.query(1, "08780.f201.fe1.fm.radiodns.org", 5);
+        assertEquals("08780.f201.fe1.fm.radiodns.org", FmLogo.Dns.name(q, 12));
+        // Réponse : la question puis un CNAME compressé vers la question (« rdns. » + pointeur sur « fm.radiodns.org »)
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        o.write(q, 0, 2); o.write(0x81); o.write(0x80); o.write(0); o.write(1); o.write(0); o.write(1);
+        for (int i = 0; i < 4; i++) o.write(0);
+        o.write(q, 12, q.length - 12);
+        o.write(0xC0); o.write(12);                                   // nom = la question
+        o.write(0); o.write(5); o.write(0); o.write(1); for (int i = 0; i < 4; i++) o.write(0);
+        int fm = 12 + 1 + 5 + 1 + 4 + 1 + 3;                          // position de « fm » dans la question
+        byte[] rdata = {4, 'r', 'd', 'n', 's', (byte) 0xC0, (byte) fm};
+        o.write(0); o.write(rdata.length); o.write(rdata, 0, rdata.length);
+        assertEquals("rdns.fm.radiodns.org", FmLogo.Dns.answer(o.toByteArray(), 5));
+        assertNull(FmLogo.Dns.answer(o.toByteArray(), 33));
+    }
+
+    @Test public void srvAnswer() {
+        byte[] q = FmLogo.Dns.query(2, "_radioepg._tcp.rdns.example", 33);
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        o.write(q, 0, 2); o.write(0x81); o.write(0x80); o.write(0); o.write(1); o.write(0); o.write(1);
+        for (int i = 0; i < 4; i++) o.write(0);
+        o.write(q, 12, q.length - 12);
+        o.write(0xC0); o.write(12);
+        o.write(0); o.write(33); o.write(0); o.write(1); for (int i = 0; i < 4; i++) o.write(0);
+        byte[] rdata = {0, 0, 0, 0, 0, 80, 3, 's', 'p', 'i', 2, 'f', 'r', 0};
+        o.write(0); o.write(rdata.length); o.write(rdata, 0, rdata.length);
+        assertArrayEquals(new String[]{"spi.fr", "80"}, (String[]) FmLogo.Dns.answer(o.toByteArray(), 33));
+    }
+
+    @Test public void countryFromMg4DashIsoOnly() {
+        assertEquals("FR", FmLogo.iso(" fr "));
+        assertNull(FmLogo.iso(""));
+        assertNull(FmLogo.iso("FRA"));
+        assertNull(FmLogo.iso(null));
+        assertEquals("mg4dash_fm_country", FmLogo.COUNTRY_KEY);   // clé écrite par MG4Dash (plan-commun.md, section 6)
+    }
+
+    @Test public void contractWithMg4Dash() {
+        assertEquals("radiodash.art_kind", FmLogo.KIND_KEY);
+        assertEquals(320, FmLogo.MAX_SIDE);
+    }
+
+    @Test public void lateAnswerIgnored() {
+        assertTrue(FmLogo.fresh(3, 3));
+        assertFalse(FmLogo.fresh(3, 4));
+    }
+
+    @Test public void pngOnly() {
+        assertTrue(FmLogo.isPng(new byte[]{(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0}));
+        assertFalse(FmLogo.isPng("<html>404</html>".getBytes()));
+    }
+
+    /** Données 4G et mémoire : un logo de 200 Ko au plus, un SI.xml de 1 Mo au plus, cache de 4 Mo, échec gardé 14 jours. */
+    @Test public void budgets() throws Exception {
+        assertTrue(FmLogo.MAX_LOGO_BYTES <= 200 * 1024);
+        assertTrue(FmLogo.MAX_SI_BYTES <= 1024 * 1024);
+        assertTrue(FmLogo.CACHE_BYTES <= 4L * 1024 * 1024);
+        assertTrue(FmLogo.MISS_TTL >= 7L * 24 * 3600 * 1000);
+        assertTrue(FmLogo.SETTLE_MS >= 1000);
+        File d = Files.createTempDirectory("fmlogo").toFile();
+        byte[] big = new byte[1024 * 1024];
+        for (int i = 0; i < 6; i++) {
+            File f = new File(d, "FR_F20" + i + ".png");
+            Files.write(f.toPath(), big);
+            f.setLastModified(1_000_000L * (i + 1));
+        }
+        FmLogo.trim(d);
+        long total = 0;
+        for (File f : d.listFiles()) total += f.length();
+        assertTrue(total <= FmLogo.CACHE_BYTES);
+        assertFalse(new File(d, "FR_F200.png").exists());   // le plus ancien part d'abord
+        assertTrue(new File(d, "FR_F205.png").exists());
+    }
+}

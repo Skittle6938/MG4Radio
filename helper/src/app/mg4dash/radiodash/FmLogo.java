@@ -1,0 +1,573 @@
+package app.mg4dash.radiodash;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSession;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkInfo;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.telephony.TelephonyManager;
+import android.util.Log;
+import android.util.LruCache;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Logos des stations FM (MG4Dash #210). Seule classe de Radio Dash qui va sur le réseau.
+ *
+ * Le tuner donne le code PI de la station (RadioRdsInfo.MainInfo.getPiCode ; vu sur SWI69 : 10350 = 103,5 MHz en
+ * dizaines de kHz, PI 62178 = F2E2). Avec le pays de réception, que MG4Dash
+ * publie dans Settings.Global « mg4dash_fm_country » (ISO, « FR » ; sinon le pays du réseau mobile), on cherche :
+ *  1. la collection FM-DX : https://tef.noobish.eu/logos/<pays>/<PI>.png ;
+ *  2. en secours RadioDNS : fréquence + PI + code pays étendu → nom du diffuseur (DNS), puis son fichier SI.xml.
+ *
+ * Données 4G : seulement la station écoutée, une fois arrêté dessus ({@link #SETTLE_MS}), un logo de 200 Ko au plus,
+ * gardé sur la mémoire (cache de 4 Mo au plus) ; un échec est gardé 14 jours pour ne pas réessayer à chaque passage.
+ * Le logo va à MG4Dash par la session média (ALBUM_ART + « radiodash.art_kind » = « logo »), voir
+ * /mnt/project-files/logos-fm/plan-commun.md. Une réponse arrivée après un changement de station est jetée.
+ *
+ * Branché dans le smali : RadioService$InternalRadioCallback.onRdsMainInfoChanged → rds() ;
+ * RadioMBService.toSetSessionMetadataTitle → meta().
+ */
+public final class FmLogo {
+    private static final String TAG = "RadioDash";
+    static final String COUNTRY_KEY = "mg4dash_fm_country";
+    static final String KIND_KEY = "radiodash.art_kind";
+    static final long SETTLE_MS = 2000;
+    static final int MAX_SIDE = 320;
+    static final int MAX_LOGO_BYTES = 200 * 1024;
+    static final int MAX_SI_BYTES = 1024 * 1024;
+    static final long CACHE_BYTES = 4L * 1024 * 1024;
+    static final long MISS_TTL = 14L * 24 * 3600 * 1000;
+    private static final int TIMEOUT_MS = 6000;
+
+    /** Fil principal, fil réseau et logos en mémoire : à part, pour que les règles se testent sur la JVM. */
+    private static final class Run {
+        static final Handler main = new Handler(Looper.getMainLooper());
+        static final ExecutorService net = Executors.newSingleThreadExecutor();
+        static final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(4 * 1024 * 1024) {
+            @Override protected int sizeOf(String k, Bitmap v) { return v.getByteCount(); }
+        };
+    }
+
+    /** Station suivie : fréquence (kHz) et PI vus en dernier, numéro de recherche (une réponse d'avant est jetée). */
+    private static int wantKhz, wantPi, seenKhz, seenPi;
+    private static int generation;
+    /** Logo prêt pour la fréquence shownKhz. */
+    private static Bitmap shown;
+    private static int shownKhz;
+    private static WeakReference<Context> service = new WeakReference<>(null);
+    private static WeakReference<Context> radio = new WeakReference<>(null);
+
+    private FmLogo() {}
+
+    // ── Branchements smali ───────────────────────────────────────────────────
+
+    /**
+     * onRdsMainInfoChanged : RadioRdsInfo.MainInfo, lu par réflexion (getPiCode n'est vérifié que sur SWI69 ; s'il
+     * manque, pas de logo).
+     */
+    public static void rds(Context c, Object info) {
+        try {
+            if (info == null) return;
+            Object f = info.getClass().getMethod("getFrequency").invoke(info);
+            Object pi = info.getClass().getMethod("getPiCode").invoke(info);
+            if (f instanceof Number && pi instanceof Number) rds(c, ((Number) f).intValue(), ((Number) pi).intValue());
+        } catch (Throwable t) {
+            if (!piMissingLogged) { piMissingLogged = true; Log.i(TAG, "logo FM : PI indisponible (" + t + ")"); }
+        }
+    }
+    private static boolean piMissingLogged;
+
+    static void rds(final Context c, final int frequency, final int pi) {
+        try {
+            final int khz = khz(frequency);
+            if (!validPi(pi) || khz <= 0) return;
+            Run.main.post(new Runnable() {
+                @Override public void run() { onStation(c, khz, pi); }
+            });
+        } catch (Throwable t) { Log.w(TAG, "logo FM (RDS) : " + t); }
+    }
+
+    /**
+     * toSetSessionMetadataTitle, juste avant build() : ajoute le logo s'il est celui de la fréquence écoutée.
+     * Au changement de fréquence la radio repasse ici : le logo de la station d'avant n'est jamais repris.
+     */
+    public static void meta(Context svc, MediaMetadata.Builder b) {
+        try {
+            service = new WeakReference<>(svc);
+            int khz = currentKhz(svc);
+            synchronized (FmLogo.class) {
+                if (khz <= 0 || khz != shownKhz) { shown = null; return; }
+                if (shown != null) b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, shown).putString(KIND_KEY, "logo");
+            }
+        } catch (Throwable t) { Log.w(TAG, "logo FM (session) : " + t); }
+    }
+
+    // ── Suivi de la station ──────────────────────────────────────────────────
+
+    private static void onStation(Context c, int khz, int pi) {
+        radio = new WeakReference<>(c);
+        int cur = currentKhz(c);
+        if (cur > 0 && cur != khz) return;   // reste de la station d'avant
+        // Deux lectures égales de suite avant d'y croire (le PI peut être faux tant que le RDS n'est pas décodé)
+        if (khz != seenKhz || pi != seenPi) { seenKhz = khz; seenPi = pi; return; }
+        if (khz == wantKhz && pi == wantPi) return;
+        wantKhz = khz;
+        wantPi = pi;
+        final int gen = ++generation;
+        Run.main.removeCallbacksAndMessages(TOKEN);
+        Run.main.postAtTime(new Runnable() {
+            @Override public void run() { if (gen == generation) lookup(gen); }
+        }, TOKEN, android.os.SystemClock.uptimeMillis() + SETTLE_MS);
+    }
+
+    private static final Object TOKEN = new Object();
+
+    private static void lookup(final int gen) {
+        final Context c = radio.get();
+        if (c == null) return;
+        final int khz = wantKhz, pi = wantPi;
+        final String cc = country(c);
+        if (cc == null) { Log.i(TAG, "logo FM : pays de réception inconnu"); return; }
+        final String key = cacheKey(cc, pi);
+        Bitmap b = Run.memory.get(key);
+        if (b == null) {
+            File f = new File(dir(c), key + ".png");
+            if (f.isFile()) {
+                b = BitmapFactory.decodeFile(f.getPath());
+                if (b != null) Run.memory.put(key, b);
+            }
+        }
+        if (b != null) { show(gen, khz, b); return; }
+        final File miss = new File(dir(c), key + ".none");
+        if (miss.isFile() && System.currentTimeMillis() - miss.lastModified() < MISS_TTL) return;
+        if (!online(c)) return;
+        Run.net.execute(new Runnable() {
+            @Override public void run() {
+                byte[] png = find(c, cc, khz, pi);
+                Bitmap bmp = png == null ? null : square(BitmapFactory.decodeByteArray(png, 0, png.length));
+                store(c, key, bmp, miss);
+                if (bmp == null) { Log.i(TAG, "logo FM " + key + " : aucun"); return; }
+                Run.memory.put(key, bmp);
+                final Bitmap fb = bmp;
+                Run.main.post(new Runnable() { @Override public void run() { show(gen, khz, fb); } });
+            }
+        });
+    }
+
+    /** Logo publié seulement si la station n'a pas changé depuis la demande. */
+    private static void show(int gen, int khz, Bitmap b) {
+        if (!fresh(gen, generation)) { Log.i(TAG, "logo FM arrivé après un changement de station : ignoré"); return; }
+        synchronized (FmLogo.class) { shown = b; shownKhz = khz; }
+        Context svc = service.get();
+        if (svc == null) return;
+        try {
+            if (currentKhz(svc) != khz) return;
+            MediaSession s = session(svc);
+            if (s == null) return;
+            MediaMetadata now = new MediaController(svc, s.getSessionToken()).getMetadata();
+            MediaMetadata.Builder mb = now == null ? new MediaMetadata.Builder() : new MediaMetadata.Builder(now);
+            s.setMetadata(mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, b).putString(KIND_KEY, "logo").build());
+            Log.i(TAG, "logo FM publié pour " + khz + " kHz");
+        } catch (Throwable t) { Log.w(TAG, "logo FM (publication) : " + t); }
+    }
+
+    static boolean fresh(int requestGen, int currentGen) { return requestGen == currentGen; }
+
+    // ── Recherche ────────────────────────────────────────────────────────────
+
+    private static byte[] find(Context c, String cc, int khz, int pi) {
+        for (String u : fmdxUrls(cc, pi)) {
+            byte[] b = get(u, MAX_LOGO_BYTES);
+            if (b != null && isPng(b)) { Log.i(TAG, "logo FM : " + u); return b; }
+        }
+        try {
+            String host = radioDnsName(khz, pi, cc);
+            if (host == null) return null;
+            List<InetAddress> dns = dnsServers(c);
+            String cname = Dns.cname(dns, host);
+            if (cname == null) return null;
+            String[] srv = Dns.srv(dns, "_radioepg._tcp." + cname);
+            if (srv == null) return null;
+            byte[] si = get("http://" + srv[0] + ":" + srv[1] + "/radiodns/spi/3.1/SI.xml", MAX_SI_BYTES);
+            if (si == null) return null;
+            String logo = logoFromSi(new String(si, StandardCharsets.UTF_8), bearer(khz, pi, cc));
+            if (logo == null) return null;
+            byte[] b = get(logo, MAX_LOGO_BYTES);
+            if (b != null) Log.i(TAG, "logo FM (RadioDNS) : " + logo);
+            return b;
+        } catch (Throwable t) {
+            Log.w(TAG, "logo FM (RadioDNS) : " + t);
+            return null;
+        }
+    }
+
+    private static byte[] get(String url, int max) {
+        HttpURLConnection h = null;
+        try {
+            h = (HttpURLConnection) new URL(url).openConnection();
+            h.setConnectTimeout(TIMEOUT_MS);
+            h.setReadTimeout(TIMEOUT_MS);
+            h.setRequestProperty("User-Agent", "RadioDash");
+            if (h.getResponseCode() != 200) return null;
+            if (h.getContentLength() > max) return null;
+            InputStream in = h.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                if (out.size() + n > max) return null;
+                out.write(buf, 0, n);
+            }
+            return out.toByteArray();
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (h != null) h.disconnect();
+        }
+    }
+
+    // ── Règles (testées) ─────────────────────────────────────────────────────
+
+    /** Fréquence du tuner en kHz, qu'elle vienne en kHz (98200), en 10 kHz (9820) ou en Hz. */
+    static int khz(int f) {
+        if (f >= 64_000_000) return f / 1000;
+        if (f >= 64_000) return f;
+        if (f >= 6_400) return f * 10;
+        return -1;
+    }
+
+    static boolean validPi(int pi) { return pi > 0 && pi < 0xFFFF && (pi & 0xFFFF) == pi && (pi >> 12) != 0; }
+
+    static String piHex(int pi) { return String.format(Locale.ROOT, "%04X", pi); }
+
+    static String cacheKey(String cc, int pi) { return cc + "_" + piHex(pi); }
+
+    /**
+     * Adresse dans la collection FM-DX : dossiers en codes ITU (F, D, HOL, BEL…), vérifié le 11/12/2026 ; un pays
+     * absent de la table est essayé sous son code ISO.
+     */
+    static List<String> fmdxUrls(String cc, int pi) {
+        String itu = ITU.get(cc);
+        List<String> out = new ArrayList<>();
+        out.add("https://tef.noobish.eu/logos/" + (itu == null ? cc : itu) + "/" + piHex(pi) + ".png");
+        return out;
+    }
+
+    /** Nom RadioDNS : 09820.f201.fe1.fm.radiodns.org (fréquence en 10 kHz, PI, premier chiffre du PI + ECC). */
+    static String radioDnsName(int khz, int pi, String cc) {
+        String gcc = gcc(pi, cc);
+        if (gcc == null) return null;
+        return String.format(Locale.ROOT, "%05d", khz / 10) + "." + piHex(pi).toLowerCase(Locale.ROOT) + "." + gcc + ".fm.radiodns.org";
+    }
+
+    static String bearer(int khz, int pi, String cc) {
+        return "fm:" + gcc(pi, cc) + "." + piHex(pi).toLowerCase(Locale.ROOT) + "." + String.format(Locale.ROOT, "%05d", khz / 10);
+    }
+
+    static String gcc(int pi, String cc) {
+        String ecc = ECC.get(cc);
+        return ecc == null ? null : Integer.toHexString(pi >> 12) + ecc;
+    }
+
+    private static final Pattern SERVICE = Pattern.compile("<service[\\s>].*?</service>", Pattern.DOTALL);
+    private static final Pattern BEARER = Pattern.compile("<bearer\\b[^>]*\\bid=\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MEDIA = Pattern.compile("<multimedia\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ATTR = Pattern.compile("(\\w+)=\"([^\"]*)\"");
+
+    /**
+     * Dans un SI.xml (RadioDNS SPI), l'adresse du logo carré de la station qui porte ce bearer (la fréquence peut y
+     * être « * ») : le plus petit d'au moins 320 px, sinon le plus grand.
+     */
+    static String logoFromSi(String xml, String bearer) {
+        String any = bearer.substring(0, bearer.lastIndexOf('.') + 1) + "*";
+        Matcher s = SERVICE.matcher(xml);
+        while (s.find()) {
+            String svc = s.group();
+            boolean match = false;
+            Matcher b = BEARER.matcher(svc);
+            while (b.find() && !match) {
+                String id = b.group(1).trim().toLowerCase(Locale.ROOT);
+                match = id.equals(bearer) || id.equals(any);
+            }
+            if (!match) continue;
+            String best = null;
+            int bestSide = 0;
+            Matcher m = MEDIA.matcher(svc);
+            while (m.find()) {
+                Map<String, String> a = new HashMap<>();
+                Matcher at = ATTR.matcher(m.group());
+                while (at.find()) a.put(at.group(1), at.group(2));
+                String url = a.get("url");
+                if (url == null || !url.startsWith("http")) continue;
+                String type = a.get("type");
+                int w = num(a.get("width")), h = num(a.get("height"));
+                boolean square = "logo_colour_square".equals(type) || (w > 0 && w == h);
+                if (!square || url.toLowerCase(Locale.ROOT).endsWith(".svg")) continue;
+                int side = w > 0 ? w : 32;
+                boolean better = best == null
+                        || (side >= MAX_SIDE && (bestSide < MAX_SIDE || side < bestSide))
+                        || (side < MAX_SIDE && bestSide < MAX_SIDE && side > bestSide);
+                if (better) { best = url.replace("&amp;", "&"); bestSide = side; }
+            }
+            if (best != null) return best;
+        }
+        return null;
+    }
+
+    private static int num(String s) {
+        try { return s == null ? 0 : Integer.parseInt(s.trim()); } catch (NumberFormatException e) { return 0; }
+    }
+
+    static boolean isPng(byte[] b) {
+        return b.length > 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
+    }
+
+    /** Pays de réception : MG4Dash (relu à chaque recherche), sinon le réseau mobile. */
+    static String country(Context c) {
+        String v = null;
+        try { v = Settings.Global.getString(c.getContentResolver(), COUNTRY_KEY); } catch (Throwable ignored) {}
+        v = iso(v);
+        if (v != null) return v;
+        try {
+            TelephonyManager t = (TelephonyManager) c.getSystemService(Context.TELEPHONY_SERVICE);
+            if (t != null) v = iso(t.getNetworkCountryIso());
+        } catch (Throwable ignored) {}
+        return v;
+    }
+
+    static String iso(String v) {
+        if (v == null) return null;
+        v = v.trim().toUpperCase(Locale.ROOT);
+        return v.matches("[A-Z]{2}") ? v : null;
+    }
+
+    // ── Image ────────────────────────────────────────────────────────────────
+
+    /** Logo entier, centré dans un carré transparent de 320 px au plus (contrat avec MG4Dash). */
+    private static Bitmap square(Bitmap b) {
+        if (b == null || b.getWidth() < 16 || b.getHeight() < 16) return null;
+        int side = Math.min(MAX_SIDE, Math.max(b.getWidth(), b.getHeight()));
+        float k = (float) side / Math.max(b.getWidth(), b.getHeight());
+        int w = Math.max(1, Math.round(b.getWidth() * k)), h = Math.max(1, Math.round(b.getHeight() * k));
+        Bitmap out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+        new Canvas(out).drawBitmap(b, null, new Rect((side - w) / 2, (side - h) / 2, (side - w) / 2 + w, (side - h) / 2 + h),
+                new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG));
+        return out;
+    }
+
+    // ── Cache sur la mémoire ─────────────────────────────────────────────────
+
+    private static File dir(Context c) {
+        File d = new File(c.getFilesDir(), "fm_logos");
+        if (!d.isDirectory()) d.mkdirs();
+        return d;
+    }
+
+    private static void store(Context c, String key, Bitmap b, File miss) {
+        try {
+            if (b == null) {
+                if (!miss.createNewFile()) miss.setLastModified(System.currentTimeMillis());
+                return;
+            }
+            File f = new File(dir(c), key + ".png");
+            try (FileOutputStream o = new FileOutputStream(f)) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+            miss.delete();
+            trim(dir(c));
+        } catch (Throwable t) { Log.w(TAG, "logo FM (cache) : " + t); }
+    }
+
+    /** Cache plafonné : les logos les plus anciens partent d'abord. */
+    static void trim(File d) {
+        File[] fs = d.listFiles();
+        if (fs == null) return;
+        long total = 0;
+        for (File f : fs) total += f.length();
+        if (total <= CACHE_BYTES) return;
+        Arrays.sort(fs, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+        for (File f : fs) {
+            if (total <= CACHE_BYTES) break;
+            total -= f.length();
+            f.delete();
+        }
+    }
+
+    // ── Outils ───────────────────────────────────────────────────────────────
+
+    private static boolean online(Context c) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkInfo n = cm == null ? null : cm.getActiveNetworkInfo();
+            return n != null && n.isConnected();
+        } catch (Throwable t) { return false; }
+    }
+
+    private static List<InetAddress> dnsServers(Context c) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network n = cm.getActiveNetwork();
+            LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
+            if (lp != null) return lp.getDnsServers();
+        } catch (Throwable ignored) {}
+        return new ArrayList<>();
+    }
+
+    /** Fréquence FM écoutée, en kHz (-1 hors FM ou inconnue). */
+    private static int currentKhz(Context c) {
+        try {
+            Object st = Class.forName("com.saicmotor.radio.model.RadioStorage")
+                    .getMethod("getInstance", Context.class).invoke(null, c.getApplicationContext());
+            Object band = st.getClass().getMethod("getStoredRadioBand").invoke(st);
+            if (!(band instanceof Number) || ((Number) band).intValue() != 1) return -1;
+            Object ch = st.getClass().getMethod("getStoredRadioChannel", int.class).invoke(st, 1);
+            return ch instanceof Number ? khz(((Number) ch).intValue()) : -1;
+        } catch (Throwable t) { return -1; }
+    }
+
+    private static MediaSession session(Context svc) throws Exception {
+        Field f = svc.getClass().getDeclaredField("mSession");
+        f.setAccessible(true);
+        return (MediaSession) f.get(svc);
+    }
+
+    /** Requêtes DNS minimales (CNAME, SRV) pour RadioDNS : Android 9 n'a pas d'API pour ces types. */
+    static final class Dns {
+        static String cname(List<InetAddress> servers, String name) {
+            byte[] r = ask(servers, name, 5);
+            return r == null ? null : (String) answer(r, 5);
+        }
+
+        static String[] srv(List<InetAddress> servers, String name) {
+            byte[] r = ask(servers, name, 33);
+            return r == null ? null : (String[]) answer(r, 33);
+        }
+
+        private static byte[] ask(List<InetAddress> servers, String name, int type) {
+            byte[] q = query(0x4d47, name, type);
+            for (InetAddress s : servers) {
+                try (DatagramSocket sock = new DatagramSocket()) {
+                    sock.setSoTimeout(3000);
+                    sock.send(new DatagramPacket(q, q.length, s, 53));
+                    byte[] buf = new byte[1500];
+                    DatagramPacket p = new DatagramPacket(buf, buf.length);
+                    sock.receive(p);
+                    return Arrays.copyOf(buf, p.getLength());
+                } catch (Throwable ignored) {}
+            }
+            return null;
+        }
+
+        static byte[] query(int id, String name, int type) {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            o.write(id >> 8); o.write(id & 0xFF);
+            o.write(0x01); o.write(0x00);           // récursion demandée
+            o.write(0); o.write(1);                 // une question
+            for (int i = 0; i < 6; i++) o.write(0);
+            for (String label : name.split("\\.")) {
+                byte[] l = label.getBytes(StandardCharsets.US_ASCII);
+                o.write(l.length);
+                o.write(l, 0, l.length);
+            }
+            o.write(0);
+            o.write(type >> 8); o.write(type & 0xFF);
+            o.write(0); o.write(1);
+            return o.toByteArray();
+        }
+
+        /** Premier enregistrement du type voulu : nom (CNAME) ou {cible, port} (SRV). */
+        static Object answer(byte[] r, int type) {
+            if (r.length < 12 || (r[3] & 0x0F) != 0) return null;
+            int qd = u16(r, 4), an = u16(r, 6);
+            int p = 12;
+            for (int i = 0; i < qd; i++) p = skipName(r, p) + 4;
+            for (int i = 0; i < an; i++) {
+                p = skipName(r, p);
+                int t = u16(r, p), len = u16(r, p + 8);
+                int data = p + 10;
+                if (t == type) {
+                    if (type == 5) return name(r, data);
+                    return new String[]{name(r, data + 6), String.valueOf(u16(r, data + 4))};
+                }
+                p = data + len;
+            }
+            return null;
+        }
+
+        private static int u16(byte[] r, int p) { return ((r[p] & 0xFF) << 8) | (r[p + 1] & 0xFF); }
+
+        private static int skipName(byte[] r, int p) {
+            while (true) {
+                int l = r[p] & 0xFF;
+                if (l == 0) return p + 1;
+                if ((l & 0xC0) == 0xC0) return p + 2;
+                p += l + 1;
+            }
+        }
+
+        static String name(byte[] r, int p) {
+            StringBuilder b = new StringBuilder();
+            for (int hops = 0; hops < 20; ) {
+                int l = r[p] & 0xFF;
+                if (l == 0) break;
+                if ((l & 0xC0) == 0xC0) { p = ((l & 0x3F) << 8) | (r[p + 1] & 0xFF); hops++; continue; }
+                if (b.length() > 0) b.append('.');
+                b.append(new String(r, p + 1, l, StandardCharsets.US_ASCII));
+                p += l + 1;
+            }
+            return b.toString();
+        }
+    }
+
+    /** Dossiers FM-DX : code ITU de chaque pays (Belgique = BEL ; B est le Brésil). */
+    static final Map<String, String> ITU = new HashMap<>();
+    /** Code pays étendu RDS (ECC, IEC 62106) : sert à RadioDNS. */
+    static final Map<String, String> ECC = new HashMap<>();
+    static {
+        String[] itu = {"FR", "F", "DE", "D", "IT", "I", "ES", "E", "GB", "G", "NL", "HOL", "BE", "BEL", "CH", "SUI",
+                "AT", "AUT", "PT", "POR", "LU", "LUX", "TR", "TUR", "CZ", "CZE", "PL", "POL", "SE", "S", "NO", "NOR",
+                "DK", "DNK", "FI", "FIN", "IE", "IRL", "SK", "SVK", "HU", "HNG", "SI", "SVN", "HR", "HRV", "GR", "GRC",
+                "RO", "ROU", "BG", "BUL", "MC", "MCO", "AD", "AND"};
+        for (int i = 0; i < itu.length; i += 2) ITU.put(itu[i], itu[i + 1]);
+        String[] ecc = {"DE", "e0", "IT", "e0", "BE", "e0", "AT", "e0", "HU", "e0", "MT", "e0", "AD", "e0",
+                "FR", "e1", "GB", "e1", "CH", "e1", "LU", "e1", "DK", "e1", "FI", "e1", "GR", "e1", "CY", "e1",
+                "RO", "e1", "BG", "e1", "SM", "e1",
+                "ES", "e2", "CZ", "e2", "PL", "e2", "SK", "e2", "NO", "e2", "IS", "e2", "MC", "e2", "LT", "e2",
+                "RS", "e2", "LI", "e2",
+                "NL", "e3", "IE", "e3", "TR", "e3", "SE", "e3", "HR", "e3", "LV", "e3",
+                "PT", "e4", "SI", "e4", "EE", "e4", "UA", "e4"};
+        for (int i = 0; i < ecc.length; i += 2) ECC.put(ecc[i], ecc[i + 1]);
+    }
+}

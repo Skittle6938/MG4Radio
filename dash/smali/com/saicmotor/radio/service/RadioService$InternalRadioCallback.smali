@@ -1204,6 +1204,9 @@
 
     invoke-static {v0, v1}, Lapp/mg4dash/radiodash/RadioDash;->rdsName(Landroid/content/Context;[C)V
 
+    # MG4Radio : fréquence et code PI (lus par réflexion : getPiCode peut manquer sur un firmware) pour le logo de la station FM (MG4Dash #210)
+    invoke-static {v0, p1}, Lapp/mg4dash/radiodash/FmLogo;->rds(Landroid/content/Context;Ljava/lang/Object;)V
+
     .line 2262
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
 
