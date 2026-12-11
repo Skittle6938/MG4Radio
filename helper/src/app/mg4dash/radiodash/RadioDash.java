@@ -1964,6 +1964,8 @@ public final class RadioDash {
                     logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
                     round(logo, dp(a, 12));
                     logo.setImageBitmap(fmLogo);
+                    // Un peu plus petit que la case : le logo, carré et centré, s'arrête avant l'étoile du coin
+                    logo.setPadding(dp(a, 10), dp(a, 10), dp(a, 10), dp(a, 6));
                     if (label.isEmpty()) label = ch < 30000 ? ch + " kHz" : String.format(Locale.getDefault(), "%.1f MHz", ch / 1000f);
                     fmLogoTile = true;
                     face = logo;
