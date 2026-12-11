@@ -30,7 +30,7 @@ On the player, **◀ ▶** go to the previous / next station of the list; a **lo
 
 ### What's new in this fork
 
-**[1.6.5 beta 4](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.4)**: FM station logos (MG4Dash #210), found from the RDS station code and the country of reception, kept on the head unit, shown in the FM player, on the tiles and on MG4Dash's media card. Needs the next MG4Dash beta after 1.9.2 beta 3.
+**[1.6.5 beta 5](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.5)**: FM station logos (MG4Dash #210), found from the RDS station code and the country of reception, kept on the head unit, shown in the FM player, on the tiles and on MG4Dash's media card. SVG logos included (Europe 1, Europe 2...). Needs MG4Dash 1.9.2 beta 4 or later. Replaces beta 4.
 
 **[1.6.5 beta 3](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.3)**: the vertical bar exactly like MG4Dash's (same width, wide bar and Grand affichage included, same icon sizes and placement).
 
