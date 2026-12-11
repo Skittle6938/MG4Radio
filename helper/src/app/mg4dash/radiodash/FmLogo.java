@@ -111,6 +111,23 @@ public final class FmLogo {
     }
     private static boolean piMissingLogged;
 
+    /**
+     * onProgramInfoChanged : RadioManager.ProgramInfo. Certaines stations (Radio Classique, nom RDS qui défile) ne
+     * donnent jamais de MainInfo ; leur code PI n'arrive que dans les métadonnées du programme (RDS_PI).
+     */
+    public static void program(Context c, Object info) {
+        try {
+            if (info == null) return;
+            Object ch = info.getClass().getMethod("getChannel").invoke(info);
+            Object md = info.getClass().getMethod("getMetadata").invoke(info);
+            if (!(ch instanceof Number) || md == null) return;
+            int f = ((Number) ch).intValue();
+            if (!fmBand(khz(f))) return;
+            Object pi = md.getClass().getMethod("getInt", String.class).invoke(md, "android.hardware.radio.metadata.RDS_PI");
+            if (pi instanceof Number) rds(c, f, ((Number) pi).intValue());
+        } catch (Throwable ignored) { }
+    }
+
     static void rds(final Context c, final int frequency, final int pi) {
         try {
             final int khz = khz(frequency);
@@ -200,9 +217,16 @@ public final class FmLogo {
             Run.net.execute(new Runnable() {
                 @Override public void run() {
                     // L'ancien logo reste tant qu'un nouveau n'est pas arrivé entier ; inchangé sur le serveur (304) : rien n'est téléchargé
-                    byte[] png;
-                    since = had;
-                    try { png = find(c, cc, khz, pi); } finally { since = 0; }
+                    netError = false;
+                    byte[] png = null;
+                    String[] tag = parseTag(readText(new File(dir(c), key + ".etag")));
+                    if (tag != null) {
+                        // Même adresse, avec l'empreinte reçue la dernière fois : « 304 » = inchangé, rien n'est téléchargé
+                        ifNoneMatch = tag[1];
+                        try { png = fetch(tag[0]); } finally { ifNoneMatch = null; }
+                        if (unchanged || netError) return;
+                    }
+                    if (png == null) png = find(c, cc, khz, pi);
                     final Bitmap bmp = png == null ? null : square(decode(png));
                     if (bmp == null) return;
                     store(c, key, bmp, miss);
@@ -314,6 +338,22 @@ public final class FmLogo {
         return index;
     }
 
+    /** Adresse et empreinte d'un logo gardé, sur deux lignes ; null si l'une manque (alors recherche complète). */
+    static String tagLine(String url, String etag) {
+        if (url == null || etag == null || etag.trim().isEmpty() || etag.indexOf('\n') >= 0 || etag.indexOf('\r') >= 0) return null;
+        return url + "\n" + etag.trim();
+    }
+
+    static String[] parseTag(String text) {
+        if (text == null) return null;
+        String[] p = text.split("\n");
+        if (p.length != 2 || !p[0].startsWith("https://") || p[1].trim().isEmpty()) return null;
+        return new String[]{p[0].trim(), p[1].trim()};
+    }
+
+    /** Bande FM (kHz) : le PI d'un programme n'est lu que là. */
+    static boolean fmBand(int khz) { return khz >= 64_000 && khz <= 108_000; }
+
     /** Code PI d'une entrée de l'index (« FR_F21D » → 0xF21D), 0 si illisible. */
     static int piOf(String key) {
         if (key == null || !key.matches("[A-Z]{2}_[0-9A-F]{4}")) return 0;
@@ -368,14 +408,11 @@ public final class FmLogo {
     // ── Recherche ────────────────────────────────────────────────────────────
 
     private static byte[] find(Context c, String cc, int khz, int pi) {
-        unchanged = false;
         for (String u : fmdxUrls(cc, pi)) {
-            byte[] b = get(u, MAX_LOGO_BYTES);
-            if (unchanged) return null;
-            if (b == null) continue;
-            if (u.endsWith(".svg")) b = svgToPng(b);
-            if (b != null && (isPng(b) || isJpeg(b))) { Log.i(TAG, "logo FM : " + u); return b; }
+            byte[] b = fetch(u);
+            if (b != null) { Log.i(TAG, "logo FM : " + u); return b; }
         }
+        foundUrl = foundTag = null;
         try {
             String host = radioDnsName(khz, pi, cc);
             if (host == null) return null;
@@ -397,18 +434,34 @@ public final class FmLogo {
         }
     }
 
+    /** Un logo de la collection (PNG, JPEG, ou SVG dessiné en PNG) ; retient son adresse et son empreinte (ETag). */
+    private static byte[] fetch(String url) {
+        unchanged = false;
+        foundUrl = foundTag = null;
+        byte[] b = get(url, MAX_LOGO_BYTES);
+        String tag = lastTag;
+        if (b == null) return null;
+        if (url.endsWith(".svg")) b = svgToPng(b);
+        if (b == null || !(isPng(b) || isJpeg(b))) return null;
+        foundUrl = url;
+        foundTag = tag;
+        return b;
+    }
+
     private static byte[] get(String url, int max) {
+        lastTag = null;
         HttpURLConnection h = null;
         try {
             h = (HttpURLConnection) new URL(url).openConnection();
             h.setConnectTimeout(TIMEOUT_MS);
             h.setReadTimeout(TIMEOUT_MS);
             h.setRequestProperty("User-Agent", "RadioDash");
-            if (since > 0) h.setIfModifiedSince(since);
+            if (ifNoneMatch != null) h.setRequestProperty("If-None-Match", ifNoneMatch);
             int code = h.getResponseCode();
             if (code == 304) { unchanged = true; return null; }
             if (code != 200) { if (!definitive(code)) netError = true; return null; }
             if (h.getContentLength() > max) return null;
+            lastTag = h.getHeaderField("ETag");
             InputStream in = h.getInputStream();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
@@ -428,8 +481,8 @@ public final class FmLogo {
 
     /** Vrai si un téléchargement de la recherche en cours a échoué sans réponse nette du serveur (fil réseau unique). */
     private static volatile boolean netError;
-    /** Vérification mensuelle : date du logo gardé, envoyée au serveur pour ne rien télécharger s'il n'a pas changé. */
-    private static volatile long since;
+    /** Vérification mensuelle : empreinte (ETag) du logo gardé, renvoyée au serveur pour ne rien télécharger s'il n'a pas changé. */
+    private static volatile String ifNoneMatch, lastTag, foundUrl, foundTag;
     private static volatile boolean unchanged;
 
     /** Dernières recherches (fréquence, code PI, résultat), lisibles par « settings get global » : seul moyen de voir le PI reçu. */
@@ -668,6 +721,10 @@ public final class FmLogo {
             boolean ok;
             try (FileOutputStream o = new FileOutputStream(tmp)) { ok = b.compress(Bitmap.CompressFormat.PNG, 100, o); }
             if (!ok || !tmp.renameTo(f)) { tmp.delete(); return; }
+            File tag = new File(dir(c), key + ".etag");
+            String line = tagLine(foundUrl, foundTag);
+            if (line == null) tag.delete();
+            else try (FileOutputStream o = new FileOutputStream(tag)) { o.write(line.getBytes(StandardCharsets.UTF_8)); }
             miss.delete();
             trim(dir(c));
         } catch (Throwable t) { Log.w(TAG, "logo FM (cache) : " + t); }

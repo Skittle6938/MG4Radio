@@ -198,4 +198,25 @@ public class FmLogoTest {
         assertEquals(4, FmLogo.sample(4000, 4000));
         assertEquals(1, FmLogo.sample(0, 0));
     }
+
+    @Test public void monthlyCheckSendsTheFingerprintOfTheKeptLogo() {
+        String line = FmLogo.tagLine("https://tef.noobish.eu/logos/F/F211.png", "\"669f7012-6512\"");
+        String[] t = FmLogo.parseTag(line);
+        assertEquals("https://tef.noobish.eu/logos/F/F211.png", t[0]);
+        assertEquals("\"669f7012-6512\"", t[1]);
+        assertNull(FmLogo.tagLine("https://x/y.png", null));
+        assertNull(FmLogo.tagLine(null, "\"a\""));
+        assertNull(FmLogo.tagLine("https://x/y.png", "a\nb"));
+        assertNull(FmLogo.parseTag(""));
+        assertNull(FmLogo.parseTag("http://x/y.png\n\"a\""));
+        assertNull(FmLogo.parseTag("https://x/y.png"));
+    }
+
+    @Test public void stationCodeOfAProgramIsReadOnFmOnly() {
+        assertTrue(FmLogo.fmBand(FmLogo.khz(10110)));
+        assertTrue(FmLogo.fmBand(87_500));
+        assertFalse(FmLogo.fmBand(FmLogo.khz(1548)));
+        assertFalse(FmLogo.fmBand(-1));
+        assertFalse(FmLogo.fmBand(174_928));
+    }
 }

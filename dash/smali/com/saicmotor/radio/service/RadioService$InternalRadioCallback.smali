@@ -534,6 +534,11 @@
 .method public onProgramInfoChanged(Landroid/hardware/radio/RadioManager$ProgramInfo;)V
     .locals 10
 
+    # MG4Radio : code PI des métadonnées du programme (RDS_PI), pour les stations qui n'envoient jamais de MainInfo (logo FM, MG4Dash #210)
+    iget-object v0, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
+
+    invoke-static {v0, p1}, Lapp/mg4dash/radiodash/FmLogo;->program(Landroid/content/Context;Ljava/lang/Object;)V
+
     .line 2051
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
 
