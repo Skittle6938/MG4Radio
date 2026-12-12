@@ -128,13 +128,54 @@ public final class FmLogo {
         }
     }
 
+    /**
+     * onRdsMainInfoChanged, avant tout le reste : le message RDS du tuner dit pour quelle fréquence il vaut. Le nom
+     * qu'il porte n'est posé que sur cette fréquence (RadioDash.rdsName, rdsFavoriteName) : un nom arrivé après un
+     * changement de station restait sinon sur la suivante (favori 100.3, NRJ, nommé « EUROPE 2 », 12/12/2026).
+     */
+    public static void heard(Context c, Object info) {
+        try {
+            heardKhz = 0;
+            if (info == null) return;
+            Object f = info.getClass().getMethod("getFrequency").invoke(info);
+            if (!(f instanceof Number)) return;
+            int khz = khz(((Number) f).intValue());
+            if (khz <= 0) return;
+            String name = psOf(info);
+            heardKhz = khz;
+            if (name.length() >= 2) synchronized (heardNames) { heardNames.put(khz, name); }
+        } catch (Throwable ignored) { heardKhz = 0; }
+    }
+
+    /** Fréquence (kHz) du message RDS en cours de traitement ; 0 si le tuner ne la donne pas (alors rien n'est filtré). */
+    static int heardKhz() { return heardKhz; }
+    private static volatile int heardKhz;
+    /** Dernier nom que le tuner a donné pour chaque fréquence, depuis le démarrage. */
+    private static final Map<Integer, String> heardNames = new HashMap<>();
+
+    /** Vrai si le tuner a bien donné ce nom pour cette fréquence (à la casse, aux espaces et aux signes près). */
+    static boolean heardFor(int channel, String name) {
+        String n;
+        synchronized (heardNames) { n = heardNames.get(khz(channel)); }
+        return sameName(n, name);
+    }
+
+    static boolean sameName(String a, String b) {
+        if (a == null || b == null) return false;
+        String x = a.replaceAll("[^\\p{L}\\p{N}]", "").toUpperCase(Locale.ROOT), y = b.replaceAll("[^\\p{L}\\p{N}]", "").toUpperCase(Locale.ROOT);
+        return !x.isEmpty() && x.equals(y);
+    }
+
+    private static String psOf(Object info) throws Exception {
+        Object ps = info.getClass().getMethod("getPsName").invoke(info);
+        return ps instanceof char[] ? Rds.decode(new String((char[]) ps)).replace('\0', ' ').trim() : ps == null ? "" : ps.toString().trim();
+    }
+
     /** Nom RDS reçu dans le même message que le code PI : le seul nom sûr d'une station (voir « lien par le nom »). */
     private static void named(final Context c, final int pi, Object info) {
         try {
             if (!validPi(pi)) return;
-            Object ps = info.getClass().getMethod("getPsName").invoke(info);
-            final String name = ps instanceof char[] ? Rds.decode(new String((char[]) ps)).replace('\0', ' ').trim()
-                    : ps == null ? "" : ps.toString().trim();
+            final String name = psOf(info);
             if (brand(name).isEmpty()) return;
             Run.main.post(new Runnable() {
                 @Override public void run() {
@@ -569,6 +610,32 @@ public final class FmLogo {
             else if (len != size) return null;
         }
         return found;
+    }
+
+    /**
+     * Vrai si le nom affiché pour une fréquence FM est celui d'une autre station : le tuner l'a donné pour un autre
+     * code PI, et pas pour celui de cette fréquence. La case montre alors sa fréquence en attendant son vrai nom.
+     */
+    static boolean misnamed(Context c, int channel, String name) {
+        try {
+            if (c == null || brand(name).isEmpty()) return false;
+            if (heardFor(channel, name)) return false;   // le tuner vient de donner ce nom pour cette fréquence
+            synchronized (FmLogo.class) { return wrongName(index(c).get(khz(channel)), name, names(c)); }
+        } catch (Throwable t) { return false; }
+    }
+
+    static boolean wrongName(String key, String name, Map<String, String> fmNames) {
+        String b = brand(name);
+        // Fréquence sans code connu (aucun RDS reçu, comme NRJ 100.3 au garage) : le nom d'une station connue
+        // ailleurs n'est pas le sien non plus, tant que le tuner ne l'a pas donné pour elle
+        if (b.isEmpty() || fmNames == null) return false;
+        boolean other = false;
+        for (Map.Entry<String, String> e : fmNames.entrySet()) {
+            if (!b.equals(brand(e.getValue()))) continue;
+            if (e.getKey().equals(key)) return false;   // c'est bien le nom de cette station
+            other = true;
+        }
+        return other;
     }
 
     /** Entrée du cache → nom RDS reçu avec ce code PI ; "" = nom qui défile, à ne plus suivre. Fichier « names ». */

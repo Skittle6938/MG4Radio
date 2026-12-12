@@ -1203,6 +1203,9 @@
     # MG4Radio : nom de station RDS transmis à MG4Dash (la session média de la radio ne le reçoit pas)
     iget-object v0, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
 
+    # MG4Radio : fréquence pour laquelle vaut ce message RDS, lue avant de poser son nom (un nom arrivé en retard n'est plus posé sur la station suivante)
+    invoke-static {v0, p1}, Lapp/mg4dash/radiodash/FmLogo;->heard(Landroid/content/Context;Ljava/lang/Object;)V
+
     invoke-virtual {p1}, Landroid/hardware/radio/RadioRdsInfo$MainInfo;->getPsName()[C
 
     move-result-object v1

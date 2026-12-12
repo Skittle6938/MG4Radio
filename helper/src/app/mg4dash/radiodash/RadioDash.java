@@ -836,6 +836,12 @@ public final class RadioDash {
             Object band = storage == null ? null : callQuiet(storage, "getStoredRadioBand");
             if (!(band instanceof Number) || ((Number) band).intValue() != 1) return;
             int ch = currentFmChannel(storage, 1);
+            // Le tuner dit pour quelle fréquence vaut ce nom : s'il n'est plus celui de la station écoutée, il est ignoré
+            int from = FmLogo.heardKhz();
+            if (from > 0 && ch > 0 && FmLogo.khz(ch) != from) {
+                Log.i(TAG, "nom RDS de " + from + " reçu sur " + ch + " : ignoré");
+                return;
+            }
             if (ch <= 0 || n.equals(lastPs) && ch == lastPsCh) return;
             if (n.equals(lastPs) && ch != lastPsCh && android.os.SystemClock.uptimeMillis() - lastPsAt < PS_STALE_MS) {
                 Log.i(TAG, "nom RDS de " + lastPsCh + " renvoyé sur " + ch + " : ignoré");
@@ -2142,6 +2148,9 @@ public final class RadioDash {
             if (!ps.equals(rdsLastPs)) { rdsLastPs = ps; rdsSeenAt = now; }
             // Nom reçu après l'accord (pas un reste de la station d'avant), fréquence écoutée assez longtemps
             if (ps.length() < 2 || rdsSeenAt < rdsTunedAt || rdsSeenAt == 0 || now - rdsTunedAt < RDS_SETTLE_MS) return;
+            // Seulement un nom que le tuner a donné pour cette fréquence : celui de la station d'avant, arrivé en
+            // retard, restait sinon sur le favori (100.3, NRJ, nommé « EUROPE 2 »)
+            if (!FmLogo.heardFor(ch, ps)) return;
             Method forBand = storage.getClass().getMethod("getFavoriteForBand", int.class);
             List<?> favs = (List<?>) forBand.invoke(storage, 1);
             if (favs == null) return;

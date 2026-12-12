@@ -228,9 +228,11 @@ final class Stations {
         Object rds = callQuiet(st, "getRds");
         Object ps = rds == null ? null : callQuiet(rds, "getProgramService");
         String n = ps == null ? "" : ps.toString().trim();
-        if (n.length() >= 2 || c == null) return n;
         Object ch = callQuiet(st, "getChannelNumber");
-        return ch instanceof Number ? prefs(c).getString(NAME_KEY + ((Number) ch).intValue(), "").trim() : n;
+        if (n.length() < 2 && c != null && ch instanceof Number) n = prefs(c).getString(NAME_KEY + ((Number) ch).intValue(), "").trim();
+        // Nom d'une autre station resté sur cette fréquence : la fréquence s'affiche en attendant le vrai nom
+        if (c != null && ch instanceof Number && FmLogo.misnamed(c, ((Number) ch).intValue(), n)) return "";
+        return n;
     }
 
     static void rememberName(Context c, int ch, String ps) {

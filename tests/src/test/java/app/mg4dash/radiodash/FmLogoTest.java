@@ -444,4 +444,50 @@ public class FmLogoTest {
         assertFalse(src.substring(from, to).contains("Stations."));
         assertTrue(src.contains("index = new HashMap<>(); names = new HashMap<>();"));   // « Tout effacer » oublie aussi les noms
     }
+
+    /** Un nom RDS n'est rapproché d'un autre qu'à la casse, aux espaces et aux signes près. */
+    @Test public void sameRdsName() {
+        assertTrue(FmLogo.sameName("EUROPE 2", "Europe 2 "));
+        assertTrue(FmLogo.sameName("FG.DANCE", "FG DANCE"));
+        assertFalse(FmLogo.sameName("EUROPE 2", "EUROPE 1"));
+        assertFalse(FmLogo.sameName("", ""));
+        assertFalse(FmLogo.sameName(null, "NRJ"));
+        assertFalse(FmLogo.sameName(" . ", "."));
+    }
+
+    /** Favori 100.3 (NRJ) resté nommé « EUROPE 2 » : le nom d'une autre station n'est pas affiché. */
+    @Test public void nameOfAnotherStationIsNotShown() {
+        Map<String, String> names = new HashMap<>();
+        names.put("FR_F2E2", "EUROPE 2");
+        names.put("FR_F211", "RTL");
+        // Fréquence sans code connu (aucun RDS reçu) qui porte le nom d'une station connue ailleurs
+        assertTrue(FmLogo.wrongName(null, "EUROPE 2", names));
+        // Fréquence d'une autre station (code connu) qui porte ce nom
+        assertTrue(FmLogo.wrongName("FR_F220", "Europe 2", names));
+        // La station elle-même garde son nom
+        assertFalse(FmLogo.wrongName("FR_F2E2", "EUROPE 2", names));
+        // Un nom que personne d'autre ne porte n'est jamais caché
+        assertFalse(FmLogo.wrongName(null, "NRJ", names));
+        assertFalse(FmLogo.wrongName("FR_F220", "NRJ", names));
+        assertFalse(FmLogo.wrongName("FR_F220", "", names));
+        assertFalse(FmLogo.wrongName("FR_F220", "EUROPE 2", null));
+        // Même réseau sur deux codes : le nom reste le sien
+        names.put("FR_F2E3", "EUROPE 2");
+        assertFalse(FmLogo.wrongName("FR_F2E3", "EUROPE 2", names));
+    }
+
+    /** Le nom RDS n'est posé que sur la fréquence pour laquelle le tuner l'a donné. */
+    @Test public void rdsNameIsTiedToItsFrequency() throws Exception {
+        String smali = new String(java.nio.file.Files.readAllBytes(Repo.file("dash/smali/com/saicmotor/radio/service/RadioService$InternalRadioCallback.smali").toPath()), "UTF-8");
+        int heard = smali.indexOf("Lapp/mg4dash/radiodash/FmLogo;->heard(Landroid/content/Context;Ljava/lang/Object;)V");
+        int name = smali.indexOf("Lapp/mg4dash/radiodash/RadioDash;->rdsName(");
+        assertTrue(heard > 0 && name > heard);   // la fréquence du message est lue avant de poser son nom
+        String rd = new String(java.nio.file.Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
+        assertTrue(rd.contains("if (from > 0 && ch > 0 && FmLogo.khz(ch) != from) {"));
+        assertTrue(rd.contains("if (!FmLogo.heardFor(ch, ps)) return;"));
+        String st = new String(java.nio.file.Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Stations.java").toPath()), "UTF-8");
+        assertTrue(st.contains("FmLogo.misnamed(c, ((Number) ch).intValue(), n)) return \"\";"));
+        String fm = new String(java.nio.file.Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/FmLogo.java").toPath()), "UTF-8");
+        assertTrue(fm.contains("if (heardFor(channel, name)) return false;"));
+    }
 }
