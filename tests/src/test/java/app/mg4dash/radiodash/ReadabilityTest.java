@@ -38,6 +38,26 @@ public class ReadabilityTest {
         assertTrue(src.contains("if (selected) tileBg.setStroke(dp(a, 3), ACTION);"));
     }
 
+    /** Un logo blanc sur une case claire (franceinfo), ou noir sur une case sombre, est posé sur son fond uni. */
+    @Test public void logoLostOnItsTileGetsABacking() throws Exception {
+        int lightTile = Immersive.luma(0xFFF2F4F7), darkTile = Immersive.luma(0xFF1C2231);
+        assertTrue(lightTile >= 128 && darkTile < 128);
+        assertTrue(Immersive.lost(Immersive.luma(0xFFFFFFFF), lightTile));    // blanc sur clair
+        assertTrue(Immersive.lost(Immersive.luma(0xFFFFDD00), lightTile));    // jaune vif sur clair
+        assertTrue(!Immersive.lost(Immersive.luma(0xFFE2001A), lightTile));   // rouge sur clair : rien à faire
+        assertTrue(!Immersive.lost(Immersive.luma(0xFF003399), lightTile));   // bleu foncé sur clair
+        assertTrue(Immersive.lost(Immersive.luma(0xFF000000), darkTile));     // noir sur sombre
+        assertTrue(!Immersive.lost(Immersive.luma(0xFFFFFFFF), darkTile));    // blanc sur sombre
+        assertTrue(!Immersive.lost(Immersive.luma(0xFFE2001A), darkTile));    // rouge sur sombre : laissé tel quel
+        assertTrue(!Immersive.lost(-1, lightTile));                           // logo vide
+        // Le fond choisi contraste toujours avec le logo : presque noir sous un logo clair, blanc sous un sombre
+        assertTrue(Immersive.backing(Immersive.luma(0xFFFFFFFF)) == 0xFF0B0E14);
+        assertTrue(Immersive.backing(Immersive.luma(0xFF000000)) == 0xFFFFFFFF);
+        String src = read("helper/src/app/mg4dash/radiodash/RadioDash.java");
+        assertTrue(src.contains("if (b != null && FmLogo.isLogo(b)) b = tileLogo(b);"));   // cases DAB+
+        assertTrue(src.contains("fmLogo = tileLogo(fmLogo);"));                             // cases FM
+    }
+
     /** #18 : l'icône lecture / pause occupe plus de la moitié de la hauteur du bouton (100 dp). */
     @Test public void playPauseIconIsLarge() throws Exception {
         for (String n : new String[]{"radio_btn_play", "radio_btn_pause"}) {

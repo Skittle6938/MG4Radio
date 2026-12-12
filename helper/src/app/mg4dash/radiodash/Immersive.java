@@ -99,15 +99,45 @@ final class Immersive {
      */
     private static final java.util.Map<Bitmap, Bitmap> opaqued = new java.util.WeakHashMap<>();
 
-    static int background(Bitmap logo) {
+    static int background(Bitmap logo) { return backing(luma(logo)); }
+
+    /** Fond uni d'un logo selon sa luminosité moyenne : blanc sous un logo sombre, presque noir sinon. */
+    static int backing(int logoLuma) { return logoLuma >= 0 && logoLuma < DARK_LOGO ? 0xFFFFFFFF : 0xFF0B0E14; }
+
+    /** Sous cette luminosité moyenne (0 à 255) un logo est sombre ; au-dessus de LIGHT_LOGO il est clair. */
+    static final int DARK_LOGO = 70, LIGHT_LOGO = 180;
+
+    /** Luminosité moyenne (0 à 255) des points opaques d'un logo ; -1 s'il n'en a aucun. Gardée avec le logo. */
+    static int luma(Bitmap logo) {
+        synchronized (lumas) {
+            Integer known = lumas.get(logo);
+            if (known != null) return known;
+        }
         long lum = 0, n = 0;
         int step = Math.max(1, logo.getWidth() / 40);
         for (int x = 0; x < logo.getWidth(); x += step) for (int y = 0; y < logo.getHeight(); y += step) {
             int c = logo.getPixel(x, y);
-            if (Color.alpha(c) < 128) continue;
-            lum += (Color.red(c) * 30 + Color.green(c) * 59 + Color.blue(c) * 11) / 100; n++;
+            if ((c >>> 24) < 128) continue;
+            lum += luma(c); n++;
         }
-        return n > 0 && lum / n < 70 ? 0xFFFFFFFF : 0xFF0B0E14;
+        int out = n > 0 ? (int) (lum / n) : -1;
+        synchronized (lumas) { lumas.put(logo, out); }
+        return out;
+    }
+    private static final java.util.Map<Bitmap, Integer> lumas = new java.util.WeakHashMap<>();
+
+    /** Luminosité (0 à 255) d'une couleur. */
+    static int luma(int color) {
+        return (((color >> 16) & 0xFF) * 30 + ((color >> 8) & 0xFF) * 59 + (color & 0xFF) * 11) / 100;
+    }
+
+    /**
+     * Vrai si un logo transparent se perdrait sur ce fond : logo clair sur fond clair (franceinfo, blanc, sur une case
+     * du thème clair) ou logo sombre sur fond sombre. Il est alors montré sur son fond uni, comme dans le lecteur.
+     */
+    static boolean lost(int logoLuma, int backLuma) {
+        if (logoLuma < 0) return false;
+        return backLuma >= 128 ? logoLuma >= LIGHT_LOGO : logoLuma < DARK_LOGO;
     }
 
     /** Appelé à chaque rafraîchissement, après la recoloration du thème. */

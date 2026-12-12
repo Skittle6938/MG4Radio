@@ -1933,6 +1933,7 @@ public final class RadioDash {
                 label = Stations.dabLabel(st);
                 // Logo SPI de la station (gardé), sinon la dernière image du diaporama, sinon le nom seul
                 Bitmap b = Art.forTile(a, id);
+                if (b != null && FmLogo.isLogo(b)) b = tileLogo(b);
                 if (b != null || label.isEmpty()) {
                     ImageView logo = new ImageView(a);
                     logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1967,6 +1968,7 @@ public final class RadioDash {
                 label = Stations.name(a, st);
                 Bitmap fmLogo = FmLogo.forChannel(a, ch);
                 if (fmLogo != null) {
+                    fmLogo = tileLogo(fmLogo);
                     // Logo connu (station déjà écoutée) : la même case qu'en DAB+, le logo entier et le nom dessous
                     ImageView logo = new ImageView(a);
                     logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -2380,6 +2382,16 @@ public final class RadioDash {
             }
         });
         v.setClipToOutline(true);
+    }
+
+    /**
+     * Logo téléchargé d'une case : tel quel, sauf s'il se perdrait sur la case (logo blanc en thème clair, logo noir
+     * en thème sombre) ; il est alors posé sur son fond uni, comme dans le lecteur.
+     */
+    private static Bitmap tileLogo(Bitmap logo) {
+        try {
+            return Immersive.lost(Immersive.luma(logo), Immersive.luma(Palette.map(BUTTON))) ? Immersive.opaque(logo) : logo;
+        } catch (Throwable t) { return logo; }
     }
 
     private static GradientDrawable panel(Context c, int fill, int radiusDp) {
