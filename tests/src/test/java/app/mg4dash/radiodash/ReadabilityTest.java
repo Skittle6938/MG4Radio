@@ -82,6 +82,18 @@ public class ReadabilityTest {
         assertEquals(0, Immersive.shades(white, 10)[2]);
         assertEquals(Immersive.CARD_LIGHT, backing(fullWhite, 10, true));
         assertEquals(Immersive.CARD_DARK, backing(fullBlack, 10, false));
+        // Carré à coins arrondis transparents (Voltage, environ 5 %) : plein, comme dans MG4Dash ; 10 % et plus : transparent
+        int[] rounded = grid(20, 20, WHITE);
+        for (int i : new int[] {0, 1, 2, 3, 4, 20, 21, 22, 40, 41, 60, 15, 16, 17, 18, 19, 37, 38, 39, 58, 59, 79})
+            rounded[i] = T;
+        assertEquals(1, Immersive.shades(rounded, 20)[2]);
+        assertEquals(Immersive.CARD_LIGHT, backing(rounded, 20, true));
+        int[] tenPercent = grid(10, 10, WHITE);
+        for (int i = 1; i <= 10; i++) tenPercent[i * 9 - 1] = T;   // 10 points sur 100, pas sur les bords du cadre
+        assertEquals(0, Immersive.shades(tenPercent, 10)[2]);
+        int[] ninePercent = grid(10, 10, WHITE);
+        for (int i = 1; i <= 9; i++) ninePercent[i * 9 - 1] = T;
+        assertEquals(1, Immersive.shades(ninePercent, 10)[2]);
         // Logo vide : pas de plantage, fond du thème
         assertEquals(Immersive.CARD_LIGHT, backing(grid(4, 4, T), 4, true));
         assertEquals(-1, Immersive.shades(grid(4, 4, T), 4)[3]);

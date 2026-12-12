@@ -120,8 +120,8 @@ final class Immersive {
 
     /**
      * Ce qu'il faut savoir d'un logo pour lui choisir un fond, gardé avec lui : part des points opaques clairs et
-     * part des points sombres (en millièmes), 1 si le logo est plein (aucune transparence dans son cadre : il porte
-     * déjà son fond), et sa luminosité moyenne (-1 s'il n'a aucun point opaque).
+     * part des points sombres (en millièmes), 1 si le logo est plein (moins de CLEAR_SHARE % de transparence dans
+     * son cadre : il porte déjà son fond), et sa luminosité moyenne (-1 s'il n'a aucun point opaque).
      */
     static int[] shades(Bitmap logo) {
         synchronized (shadesOf) {
@@ -141,6 +141,13 @@ final class Immersive {
     }
     private static final java.util.Map<Bitmap, int[]> shadesOf = new java.util.WeakHashMap<>();
 
+    /**
+     * Sous cette part (en %) de points transparents dans son cadre, un logo est plein : des coins arrondis
+     * transparents (Voltage, environ 5 %) n'en font pas un logo transparent. Même règle que MG4Dash (12/12/2026) ;
+     * les vrais logos transparents en ont 20 % et plus.
+     */
+    static final int CLEAR_SHARE = 10;
+
     /** Même calcul sur une grille de luminosités (-1 = point transparent), rangée ligne par ligne. */
     static int[] shades(int[] lumas, int cols) {
         int n = 0, light = 0, dark = 0, x0 = Integer.MAX_VALUE, x1 = -1, y0 = Integer.MAX_VALUE, y1 = -1;
@@ -155,7 +162,7 @@ final class Immersive {
         }
         if (n == 0) return new int[]{0, 0, 0, -1};
         int box = (x1 - x0 + 1) * (y1 - y0 + 1);
-        return new int[]{light * 1000 / n, dark * 1000 / n, n * 100 >= box * 97 ? 1 : 0, (int) (sum / n)};
+        return new int[]{light * 1000 / n, dark * 1000 / n, (box - n) * 100 < box * CLEAR_SHARE ? 1 : 0, (int) (sum / n)};
     }
 
     /** Fonds unis d'une case : celui du thème sombre et celui du thème clair. */
