@@ -1,5 +1,6 @@
 package app.mg4dash.radiodash;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -38,24 +39,63 @@ public class ReadabilityTest {
         assertTrue(src.contains("if (selected) tileBg.setStroke(dp(a, 3), ACTION);"));
     }
 
-    /** Un logo blanc sur une case claire (franceinfo), ou noir sur une case sombre, est posé sur son fond uni. */
-    @Test public void logoLostOnItsTileGetsABacking() throws Exception {
-        int lightTile = Immersive.luma(0xFFF2F4F7), darkTile = Immersive.luma(0xFF1C2231);
-        assertTrue(lightTile >= 128 && darkTile < 128);
-        assertTrue(Immersive.lost(Immersive.luma(0xFFFFFFFF), lightTile));    // blanc sur clair
-        assertTrue(Immersive.lost(Immersive.luma(0xFFFFDD00), lightTile));    // jaune vif sur clair
-        assertTrue(!Immersive.lost(Immersive.luma(0xFFE2001A), lightTile));   // rouge sur clair : rien à faire
-        assertTrue(!Immersive.lost(Immersive.luma(0xFF003399), lightTile));   // bleu foncé sur clair
-        assertTrue(Immersive.lost(Immersive.luma(0xFF000000), darkTile));     // noir sur sombre
-        assertTrue(!Immersive.lost(Immersive.luma(0xFFFFFFFF), darkTile));    // blanc sur sombre
-        assertTrue(!Immersive.lost(Immersive.luma(0xFFE2001A), darkTile));    // rouge sur sombre : laissé tel quel
-        assertTrue(!Immersive.lost(-1, lightTile));                           // logo vide
-        // Le fond choisi contraste toujours avec le logo : presque noir sous un logo clair, blanc sous un sombre
-        assertTrue(Immersive.backing(Immersive.luma(0xFFFFFFFF)) == 0xFF0B0E14);
-        assertTrue(Immersive.backing(Immersive.luma(0xFF000000)) == 0xFFFFFFFF);
+    private static int[] grid(int cols, int rows, int... rgbOrMinus1) {
+        // Grille remplie avec les couleurs données en boucle (-1 = transparent)
+        int[] g = new int[cols * rows];
+        for (int i = 0; i < g.length; i++) {
+            int c = rgbOrMinus1[i % rgbOrMinus1.length];
+            g[i] = c == -1 ? -1 : Immersive.luma(c);
+        }
+        return g;
+    }
+
+    private static int backing(int[] lumas, int cols, boolean lightTheme) {
+        int[] s = Immersive.shades(lumas, cols);
+        return Immersive.tileBacking(s[0], s[1], s[2] == 1, lightTheme);
+    }
+
+    /**
+     * Cases FM et DAB+ : tout logo téléchargé est posé sur un fond uni (Marc, 12/12/2026), celui du thème, sauf si le
+     * logo s'y perdrait : un logo blanc (franceinfo) va sur fond sombre en thème clair, un logo noir sur fond blanc
+     * en thème sombre.
+     */
+    @Test public void downloadedLogoSitsOnAPlainBackingThatShowsIt() throws Exception {
+        final int T = -1, WHITE = 0xFFFFFF, RED = 0xE2001A, BLACK = 0x000000, NAVY = 0x003399, YELLOW = 0xFFDD00;
+        int[] white = grid(10, 10, WHITE, T), red = grid(10, 10, RED, T), black = grid(10, 10, BLACK, T);
+        int[] redAndWhite = grid(10, 10, RED, RED, WHITE, T), navy = grid(10, 10, NAVY, T), yellow = grid(10, 10, YELLOW, T);
+        // Thème clair : fond blanc, sauf sous un logo clair ou en partie blanc
+        assertEquals(Immersive.CARD_DARK, backing(white, 10, true));
+        assertEquals(Immersive.CARD_DARK, backing(yellow, 10, true));
+        assertEquals(Immersive.CARD_DARK, backing(redAndWhite, 10, true));
+        assertEquals(Immersive.CARD_LIGHT, backing(red, 10, true));
+        assertEquals(Immersive.CARD_LIGHT, backing(black, 10, true));
+        assertEquals(Immersive.CARD_LIGHT, backing(navy, 10, true));
+        // Thème sombre : fond presque noir, sauf sous un logo sombre
+        assertEquals(Immersive.CARD_DARK, backing(white, 10, false));
+        assertEquals(Immersive.CARD_DARK, backing(red, 10, false));
+        assertEquals(Immersive.CARD_DARK, backing(redAndWhite, 10, false));
+        assertEquals(Immersive.CARD_LIGHT, backing(black, 10, false));
+        assertEquals(Immersive.CARD_LIGHT, backing(navy, 10, false));
+        // Logo plein (aucune transparence dans son cadre) : il porte son fond, la case garde celui du thème
+        int[] fullWhite = grid(10, 10, WHITE), fullBlack = grid(10, 10, BLACK);
+        assertEquals(1, Immersive.shades(fullWhite, 10)[2]);
+        assertEquals(0, Immersive.shades(white, 10)[2]);
+        assertEquals(Immersive.CARD_LIGHT, backing(fullWhite, 10, true));
+        assertEquals(Immersive.CARD_DARK, backing(fullBlack, 10, false));
+        // Logo vide : pas de plantage, fond du thème
+        assertEquals(Immersive.CARD_LIGHT, backing(grid(4, 4, T), 4, true));
+        assertEquals(-1, Immersive.shades(grid(4, 4, T), 4)[3]);
+        // Le fond contraste : presque noir et blanc
+        assertTrue(Immersive.luma(Immersive.CARD_DARK) < 30 && Immersive.luma(Immersive.CARD_LIGHT) > 240);
+        // Lecteur : règle inchangée (blanc sous un logo sombre, presque noir sinon)
+        assertEquals(0xFFFFFFFF, Immersive.backing(Immersive.luma(0xFF000000)));
+        assertEquals(0xFF0B0E14, Immersive.backing(Immersive.luma(0xFFFFFFFF)));
+        // La même image dans les deux bandes, et un fond que la recoloration du thème ne touche pas
         String src = read("helper/src/app/mg4dash/radiodash/RadioDash.java");
-        assertTrue(src.contains("if (b != null && FmLogo.isLogo(b)) b = tileLogo(b);"));   // cases DAB+
-        assertTrue(src.contains("fmLogo = tileLogo(fmLogo);"));                             // cases FM
+        assertTrue(src.contains("if (b != null && FmLogo.isLogo(b)) {"));
+        assertEquals(2, src.split("face = logoFace\\(a, ", -1).length - 1);
+        assertTrue(src.contains("new android.graphics.drawable.PaintDrawable(fill)"));
+        assertTrue(src.contains("+ \"|\" + Palette.isLight();"));   // case refaite au changement de thème
     }
 
     /** #18 : l'icône lecture / pause occupe plus de la moitié de la hauteur du bouton (100 dp). */

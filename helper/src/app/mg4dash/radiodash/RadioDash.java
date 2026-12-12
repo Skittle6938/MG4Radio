@@ -1880,7 +1880,8 @@ public final class RadioDash {
         int curFm = dab ? -1 : currentFmChannel(storage, band == 0 ? 0 : 1);
         boolean noStations = list.isEmpty() && (!favOnly || Stations.all(a, storage, band).isEmpty());
         String key = band + "|" + favOnly + "|" + noStations + "|" + signature(list, dab) + "|" + signature(favs, dab) + "|" + curDab + "|" + curFm
-                + "|" + grid.getWidth() + "x" + ((View) grid.getParent()).getHeight() + (dab ? "|" + artStamp(a, list) : "|" + rdsStamp(a, list));
+                + "|" + grid.getWidth() + "x" + ((View) grid.getParent()).getHeight() + (dab ? "|" + artStamp(a, list) : "|" + rdsStamp(a, list))
+                + "|" + Palette.isLight();   // le fond des logos suit le thème
         if (key.equals(grid.getContentDescription())) return;   // rien n'a changé
         grid.setContentDescription(key);
         grid.removeAllViews();
@@ -1933,8 +1934,10 @@ public final class RadioDash {
                 label = Stations.dabLabel(st);
                 // Logo SPI de la station (gardé), sinon la dernière image du diaporama, sinon le nom seul
                 Bitmap b = Art.forTile(a, id);
-                if (b != null && FmLogo.isLogo(b)) b = tileLogo(b);
-                if (b != null || label.isEmpty()) {
+                if (b != null && FmLogo.isLogo(b)) {
+                    // Logo téléchargé (la base de la FM) : la même image qu'en FM, le logo entier sur son fond uni
+                    face = logoFace(a, b);
+                } else if (b != null || label.isEmpty()) {
                     ImageView logo = new ImageView(a);
                     logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
                     round(logo, dp(a, 12));
@@ -1968,17 +1971,10 @@ public final class RadioDash {
                 label = Stations.name(a, st);
                 Bitmap fmLogo = FmLogo.forChannel(a, ch);
                 if (fmLogo != null) {
-                    fmLogo = tileLogo(fmLogo);
                     // Logo connu (station déjà écoutée) : la même case qu'en DAB+, le logo entier et le nom dessous
-                    ImageView logo = new ImageView(a);
-                    logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    round(logo, dp(a, 12));
-                    logo.setImageBitmap(fmLogo);
-                    // Un peu plus petit que la case : le logo, carré et centré, s'arrête avant l'étoile du coin
-                    logo.setPadding(dp(a, 10), dp(a, 10), dp(a, 10), dp(a, 6));
                     if (label.isEmpty()) label = ch < 30000 ? ch + " kHz" : String.format(Locale.getDefault(), "%.1f MHz", ch / 1000f);
                     fmLogoTile = true;
-                    face = logo;
+                    face = logoFace(a, fmLogo);
                 } else {
                 // Pas d'image pour une station FM : vignette moins haute, nom RDS en grand et en blanc
                 // au-dessus de la fréquence (la fréquence seule si aucun nom n'est reçu).
@@ -2385,13 +2381,22 @@ public final class RadioDash {
     }
 
     /**
-     * Logo téléchargé d'une case : tel quel, sauf s'il se perdrait sur la case (logo blanc en thème clair, logo noir
-     * en thème sombre) ; il est alors posé sur son fond uni, comme dans le lecteur.
+     * Image d'un logo téléchargé dans une case, la même en FM et en DAB+ : le logo entier, un peu en retrait, sur un
+     * fond uni aux coins ronds. Sans ce fond un logo transparent se perd sur la case (logo blanc en thème clair).
+     * Le fond est un PaintDrawable : la recoloration du thème (Palette.recolor) ne le touche pas.
      */
-    private static Bitmap tileLogo(Bitmap logo) {
-        try {
-            return Immersive.lost(Immersive.luma(logo), Immersive.luma(Palette.map(BUTTON))) ? Immersive.opaque(logo) : logo;
-        } catch (Throwable t) { return logo; }
+    private static ImageView logoFace(Activity a, Bitmap logo) {
+        ImageView v = new ImageView(a);
+        v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        v.setImageBitmap(logo);
+        v.setPadding(dp(a, 10), dp(a, 10), dp(a, 10), dp(a, 10));
+        int fill = Immersive.CARD_DARK;
+        try { fill = Immersive.tileBacking(logo, Palette.isLight()); } catch (Throwable ignored) { }
+        android.graphics.drawable.PaintDrawable card = new android.graphics.drawable.PaintDrawable(fill);
+        card.setCornerRadius(dp(a, 12));
+        v.setBackground(card);
+        round(v, dp(a, 12));
+        return v;
     }
 
     private static GradientDrawable panel(Context c, int fill, int radiusDp) {

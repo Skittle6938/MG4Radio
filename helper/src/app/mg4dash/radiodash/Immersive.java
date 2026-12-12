@@ -104,40 +104,79 @@ final class Immersive {
     /** Fond uni d'un logo selon sa luminosité moyenne : blanc sous un logo sombre, presque noir sinon. */
     static int backing(int logoLuma) { return logoLuma >= 0 && logoLuma < DARK_LOGO ? 0xFFFFFFFF : 0xFF0B0E14; }
 
-    /** Sous cette luminosité moyenne (0 à 255) un logo est sombre ; au-dessus de LIGHT_LOGO il est clair. */
-    static final int DARK_LOGO = 70, LIGHT_LOGO = 180;
+    /** Sous cette luminosité moyenne (0 à 255) un logo est sombre. */
+    static final int DARK_LOGO = 70;
 
-    /** Luminosité moyenne (0 à 255) des points opaques d'un logo ; -1 s'il n'en a aucun. Gardée avec le logo. */
-    static int luma(Bitmap logo) {
-        synchronized (lumas) {
-            Integer known = lumas.get(logo);
-            if (known != null) return known;
-        }
-        long lum = 0, n = 0;
-        int step = Math.max(1, logo.getWidth() / 40);
-        for (int x = 0; x < logo.getWidth(); x += step) for (int y = 0; y < logo.getHeight(); y += step) {
-            int c = logo.getPixel(x, y);
-            if ((c >>> 24) < 128) continue;
-            lum += luma(c); n++;
-        }
-        int out = n > 0 ? (int) (lum / n) : -1;
-        synchronized (lumas) { lumas.put(logo, out); }
-        return out;
-    }
-    private static final java.util.Map<Bitmap, Integer> lumas = new java.util.WeakHashMap<>();
+    /** Luminosité moyenne (0 à 255) des points opaques d'un logo ; -1 s'il n'en a aucun. */
+    static int luma(Bitmap logo) { return shades(logo)[3]; }
 
     /** Luminosité (0 à 255) d'une couleur. */
     static int luma(int color) {
         return (((color >> 16) & 0xFF) * 30 + ((color >> 8) & 0xFF) * 59 + (color & 0xFF) * 11) / 100;
     }
 
+    /** Au-dessus de LIGHT_POINT un point est clair (blanc, jaune vif), sous DARK_POINT il est sombre (noir, bleu nuit). */
+    static final int LIGHT_POINT = 200, DARK_POINT = 60;
+
     /**
-     * Vrai si un logo transparent se perdrait sur ce fond : logo clair sur fond clair (franceinfo, blanc, sur une case
-     * du thème clair) ou logo sombre sur fond sombre. Il est alors montré sur son fond uni, comme dans le lecteur.
+     * Ce qu'il faut savoir d'un logo pour lui choisir un fond, gardé avec lui : part des points opaques clairs et
+     * part des points sombres (en millièmes), 1 si le logo est plein (aucune transparence dans son cadre : il porte
+     * déjà son fond), et sa luminosité moyenne (-1 s'il n'a aucun point opaque).
      */
-    static boolean lost(int logoLuma, int backLuma) {
-        if (logoLuma < 0) return false;
-        return backLuma >= 128 ? logoLuma >= LIGHT_LOGO : logoLuma < DARK_LOGO;
+    static int[] shades(Bitmap logo) {
+        synchronized (shadesOf) {
+            int[] known = shadesOf.get(logo);
+            if (known != null) return known;
+        }
+        int w = logo.getWidth(), h = logo.getHeight(), step = Math.max(1, Math.max(w, h) / 40);
+        int[] lumas = new int[((w + step - 1) / step) * ((h + step - 1) / step)];
+        int cols = (w + step - 1) / step, k = 0;
+        for (int y = 0; y < h; y += step) for (int x = 0; x < w; x += step) {
+            int c = logo.getPixel(x, y);
+            lumas[k++] = (c >>> 24) < 128 ? -1 : luma(c);
+        }
+        int[] out = shades(lumas, cols);
+        synchronized (shadesOf) { shadesOf.put(logo, out); }
+        return out;
+    }
+    private static final java.util.Map<Bitmap, int[]> shadesOf = new java.util.WeakHashMap<>();
+
+    /** Même calcul sur une grille de luminosités (-1 = point transparent), rangée ligne par ligne. */
+    static int[] shades(int[] lumas, int cols) {
+        int n = 0, light = 0, dark = 0, x0 = Integer.MAX_VALUE, x1 = -1, y0 = Integer.MAX_VALUE, y1 = -1;
+        long sum = 0;
+        for (int i = 0; i < lumas.length; i++) {
+            int l = lumas[i];
+            if (l < 0) continue;
+            n++; sum += l;
+            if (l >= LIGHT_POINT) light++; else if (l < DARK_POINT) dark++;
+            int x = i % cols, y = i / cols;
+            x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        if (n == 0) return new int[]{0, 0, 0, -1};
+        int box = (x1 - x0 + 1) * (y1 - y0 + 1);
+        return new int[]{light * 1000 / n, dark * 1000 / n, n * 100 >= box * 97 ? 1 : 0, (int) (sum / n)};
+    }
+
+    /** Fonds unis d'une case : celui du thème sombre et celui du thème clair. */
+    static final int CARD_DARK = 0xFF0B0E14, CARD_LIGHT = 0xFFFFFFFF;
+    /** À partir de cette part (en millièmes) de points clairs, ou sombres, un logo se perdrait sur un fond du même ton. */
+    static final int LOST_SHARE = 150;
+
+    /**
+     * Fond uni posé sous un logo téléchargé dans une case (FM comme DAB+) : celui du thème, blanc en clair et presque
+     * noir en sombre, sauf si le logo s'y perdrait. Un logo blanc (franceinfo) reste donc sur fond sombre en thème
+     * clair, un logo noir sur fond blanc en thème sombre. Un logo plein porte déjà son fond : celui du thème.
+     */
+    static int tileBacking(int lightShare, int darkShare, boolean filled, boolean lightTheme) {
+        if (filled) return lightTheme ? CARD_LIGHT : CARD_DARK;
+        if (lightTheme) return lightShare >= LOST_SHARE && lightShare >= darkShare ? CARD_DARK : CARD_LIGHT;
+        return darkShare >= LOST_SHARE && darkShare > lightShare ? CARD_LIGHT : CARD_DARK;
+    }
+
+    static int tileBacking(Bitmap logo, boolean lightTheme) {
+        int[] s = shades(logo);
+        return tileBacking(s[0], s[1], s[2] == 1, lightTheme);
     }
 
     /** Appelé à chaque rafraîchissement, après la recoloration du thème. */
