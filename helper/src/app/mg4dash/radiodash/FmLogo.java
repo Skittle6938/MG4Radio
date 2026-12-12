@@ -90,7 +90,8 @@ public final class FmLogo {
                 }, "RadioDash-logos");
             }
         });
-        static final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        // 24 Mo : une soixantaine de logos de 320 px, assez pour la liste de toutes les stations DAB+ d'une région
+        static final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
             @Override protected int sizeOf(String k, Bitmap v) { return v.getByteCount(); }
         };
     }
@@ -218,6 +219,7 @@ public final class FmLogo {
                     wipe(dir(c));
                     synchronized (FmLogo.class) { index = new HashMap<>(); }
                     Run.memory.evictAll();
+                    synchronized (askedSids) { askedSids.clear(); }
                     try (FileOutputStream o = new FileOutputStream(done)) { o.write(asked.trim().getBytes(StandardCharsets.UTF_8)); }
                     catch (Throwable t) { Log.w(TAG, "logo FM (effacement) : " + t); }
                     stamp++;
@@ -404,6 +406,111 @@ public final class FmLogo {
         } catch (Throwable t) { Log.w(TAG, "logo FM (retrait) : " + t); }
     }
 
+    // ── Stations DAB+ : la même base que la FM ───────────────────────────────
+
+    /**
+     * Code de station d'un service DAB+ (SId audio, 16 bits) : le même que le PI de la station en FM quand elle y est
+     * aussi diffusée, donc le même fichier de la collection et la même entrée du cache. 0 si ce n'est pas un tel code.
+     */
+    static int sidCode(long sid) {
+        if (sid <= 0 || sid > 0xFFFFFFL) return 0;   // SId de données sur 32 bits : pas une station de radio
+        int code = (int) (sid & 0xFFFF);             // un éventuel ECC devant (E1 F201) est retiré
+        return validPi(code) ? code : 0;
+    }
+
+    /** Recherches DAB+ déjà lancées (clé du cache → heure) : une par station, nouvel essai au plus tôt 10 min après. */
+    private static final Map<String, Long> askedSids = new HashMap<>();
+    static final long ASK_AGAIN_MS = 10 * 60 * 1000L;
+
+    static boolean askNow(Long last, long now) { return last == null || now - last >= ASK_AGAIN_MS || now < last; }
+
+    /** Logo du cache pour une station DAB+, sans réseau ; null s'il n'y est pas. */
+    static Bitmap forSid(Context c, long sid) {
+        try {
+            int pi = sidCode(sid);
+            if (pi == 0) return null;
+            String cc = country(c);
+            if (cc == null) return null;
+            String key = cacheKey(cc, pi);
+            Bitmap b = Run.memory.get(key);
+            if (b != null) return b;
+            if (!onDisk(c, key)) return null;
+            b = BitmapFactory.decodeFile(new File(dir(c), key + ".png").getPath());
+            if (b != null) Run.memory.put(key, b);
+            return b;
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Vrai si le logo de cette station DAB+ est dans le cache (sans le lire : pour l'empreinte de la liste). */
+    static boolean hasSid(Context c, long sid) {
+        try {
+            int pi = sidCode(sid);
+            String cc = pi == 0 ? null : country(c);
+            return cc != null && onDisk(c, cacheKey(cc, pi));
+        } catch (Throwable t) { return false; }
+    }
+
+    /** Présence du fichier, retenue jusqu'au prochain changement du cache : pas d'accès disque à chaque rafraîchissement. */
+    private static boolean onDisk(Context c, String key) {
+        synchronized (seen) {
+            if (seenStamp != stamp) { seen.clear(); seenStamp = stamp; }
+            Boolean known = seen.get(key);
+            if (known != null) return known;
+            boolean there = new File(dir(c), key + ".png").isFile();
+            seen.put(key, there);
+            return there;
+        }
+    }
+    private static final Map<String, Boolean> seen = new HashMap<>();
+    private static int seenStamp = -1;
+
+    /** Vrai si cette image est un logo téléchargé (fond transparent), pas une image diffusée par la station. */
+    static boolean isLogo(Bitmap b) {
+        if (b == null) return false;
+        try { return Run.memory.snapshot().containsValue(b); } catch (Throwable t) { return false; }
+    }
+
+    /**
+     * Station DAB+ sans logo diffusé : cherche son logo dans la collection, en tâche de fond, une station après
+     * l'autre. Rien si le téléchargement est coupé, si la station a déjà été cherchée sans succès (14 jours) ou si
+     * le logo est déjà là. À l'arrivée, la liste et la session média se mettent à jour.
+     */
+    static void wantSid(final Context ctx, final long sid) {
+        try {
+            final int pi = sidCode(sid);
+            if (pi == 0 || ctx == null) return;
+            final Context c = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+            init(c);
+            final String cc = country(c);
+            if (cc == null) return;
+            final String key = cacheKey(cc, pi);
+            long now = android.os.SystemClock.elapsedRealtime();
+            synchronized (askedSids) {
+                if (!askNow(askedSids.get(key), now)) return;
+                askedSids.put(key, now);
+            }
+            Run.net.execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        if (new File(dir(c), key + ".png").isFile()) return;
+                        File miss = new File(dir(c), key + ".nologo");
+                        if (miss.isFile() && System.currentTimeMillis() - miss.lastModified() < MISS_TTL) return;
+                        if (!online(c)) return;
+                        netError = false;
+                        byte[] png = find(c, cc, 0, pi);
+                        Bitmap bmp = png == null ? null : square(decode(png));
+                        if (bmp == null && netError) return;   // réseau raté : nouvel essai plus tard
+                        store(c, key, bmp, miss);
+                        if (bmp == null) return;
+                        Run.memory.put(key, bmp);
+                        stamp++;
+                        Run.main.post(new Runnable() { @Override public void run() { Art.logoArrived(sid); } });
+                    } catch (Throwable t) { Log.w(TAG, "logo DAB+ : " + t); }
+                }
+            });
+        } catch (Throwable t) { Log.w(TAG, "logo DAB+ : " + t); }
+    }
+
     // ── Affichage dans Radio Dash ────────────────────────────────────────────
 
     /** Lecteur FM : le logo de la fréquence écoutée, sinon null. */
@@ -517,6 +624,7 @@ public final class FmLogo {
             if (b != null) { Log.i(TAG, "logo FM : " + u); return b; }
         }
         foundUrl = foundTag = null;
+        if (khz <= 0) return null;   // station DAB+ : pas de recherche RadioDNS par fréquence FM
         try {
             String host = radioDnsName(khz, pi, cc);
             if (host == null) return null;

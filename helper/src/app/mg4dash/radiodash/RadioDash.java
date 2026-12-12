@@ -1065,16 +1065,32 @@ public final class RadioDash {
         if (b == null) b = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
         if (b == null) b = md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
         // Station sans image : on oublie celle de la station précédente (cache de la station, sinon fond uni)
+        artLogo = b != null && "logo".equals(md.getString(FmLogo.KIND_KEY));
         art = b;
         if (current != null) applyArt(current);
+    }
+
+    private static boolean artLogo;
+
+    /**
+     * Image du lecteur DAB+ : celle de la session, sinon diaporama de moins de 5 min, sinon logo. Un logo téléchargé
+     * (fond transparent) est posé sur un fond uni, comme dans le lecteur FM.
+     */
+    private static Bitmap playerArt(Activity a) {
+        Bitmap b = art;
+        boolean logo = artLogo;
+        if (b == null) {
+            b = Art.forPlayer(a, currentDabServiceId(a));
+            logo = FmLogo.isLogo(b);
+        }
+        return b != null && logo ? Immersive.opaque(b) : b;
     }
 
     /** Lecteur Immersif (réglage de MG4Dash) : l'image de la station derrière tout le panneau. */
     private static void immersive(Activity a) {
         List<View> views = new ArrayList<>();
         findTagged(a.getWindow().getDecorView(), "rd_art", views);
-        Bitmap b = art;
-        if (b == null) b = Art.forPlayer(a, currentDabServiceId(a));   // diaporama de moins de 5 min, sinon logo
+        Bitmap b = playerArt(a);
         for (View v : views) {
             // Lecteur FM : le logo de la station derrière le panneau, comme l'image en DAB+ ; sans logo, l'écran FM habituel
             if (v.getParent() instanceof View && "rd_fm_art".equals(((View) v.getParent()).getTag())) Immersive.applyFm(a, v, FmLogo.shown(a));
@@ -1085,8 +1101,7 @@ public final class RadioDash {
     private static void applyArt(Activity a) {
         List<View> views = new ArrayList<>();
         findTagged(a.getWindow().getDecorView(), "rd_art", views);
-        Bitmap b = art;
-        if (b == null) b = Art.forPlayer(a, currentDabServiceId(a));   // diaporama de moins de 5 min, sinon logo
+        Bitmap b = playerArt(a);
         for (View v : views) {
             if (!(v instanceof ImageView)) continue;
             ImageView iv = (ImageView) v;

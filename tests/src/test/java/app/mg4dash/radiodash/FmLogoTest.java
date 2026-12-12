@@ -280,4 +280,42 @@ public class FmLogoTest {
         }
         assertEquals(2, n);
     }
+
+    /** DAB+ : le code du service est celui de la station en FM, donc la même entrée du cache et le même fichier. */
+    @Test public void dabStationsShareTheFmBase() {
+        assertEquals(0xF201, FmLogo.sidCode(0xF201));
+        assertEquals(0xF211, FmLogo.sidCode(0xE1F211L));          // ECC devant
+        assertEquals(0, FmLogo.sidCode(0));
+        assertEquals(0, FmLogo.sidCode(-1));
+        assertEquals(0, FmLogo.sidCode(0xE0F20101L));             // service de données sur 32 bits
+        assertEquals(0, FmLogo.sidCode(0x0201));                  // pas de code de pays
+        assertEquals(FmLogo.cacheKey("FR", 0xF201), FmLogo.cacheKey("FR", FmLogo.sidCode(0xF201)));
+        assertEquals(FmLogo.fmdxUrls("FR", 0xF201), FmLogo.fmdxUrls("FR", FmLogo.sidCode(0xE1F201L)));
+    }
+
+    @Test public void dabLogoIsAskedOnceThenAfterTenMinutes() {
+        assertTrue(FmLogo.askNow(null, 5_000));
+        assertFalse(FmLogo.askNow(5_000L, 6_000));
+        assertFalse(FmLogo.askNow(5_000L, 5_000 + FmLogo.ASK_AGAIN_MS - 1));
+        assertTrue(FmLogo.askNow(5_000L, 5_000 + FmLogo.ASK_AGAIN_MS));
+        assertTrue(FmLogo.askNow(5_000L, 100));                   // horloge repartie de zéro
+    }
+
+    /** Lecteur, session et liste : logo diffusé d'abord, sinon logo téléchargé, et la marque « logo » pour MG4Dash. */
+    @Test public void dabUsesTheDownloadedLogoWhenTheStationSendsNone() throws Exception {
+        String art = new String(Files.readAllBytes(new File("../helper/src/app/mg4dash/radiodash/Art.java").toPath()), "UTF-8");
+        int at = art.indexOf("private static Bitmap stationLogo(");
+        assertTrue(at > 0);
+        String body = art.substring(at, art.indexOf("\n    }\n", at));
+        assertTrue(body.indexOf("logo(c, sid)") < body.indexOf("FmLogo.forSid(c, sid)"));
+        assertTrue(body.contains("FmLogo.wantSid(c, sid)"));
+        assertEquals(3, art.split("stationLogo\\(c, sid\\)", -1).length);   // forPlayer et forTile
+        assertTrue(art.contains("putString(FmLogo.KIND_KEY"));
+        String smali = new String(Files.readAllBytes(new File("../dash/smali/com/saicmotor/radio/service/RadioMBService.smali").toPath()), "UTF-8");
+        int hook = smali.indexOf("Lapp/mg4dash/radiodash/Art;->kind(Landroid/content/Context;Ljava/lang/Object;)V");
+        assertTrue(hook > 0 && hook < smali.indexOf("MediaMetadata$Builder;->build()", hook));
+        // Station DAB+ : aucune recherche RadioDNS par fréquence FM
+        String fm = new String(Files.readAllBytes(new File("../helper/src/app/mg4dash/radiodash/FmLogo.java").toPath()), "UTF-8");
+        assertTrue(fm.indexOf("if (khz <= 0) return null;") < fm.indexOf("String host = radioDnsName(khz, pi, cc);"));
+    }
 }

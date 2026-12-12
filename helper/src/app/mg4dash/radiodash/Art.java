@@ -75,6 +75,7 @@ public final class Art {
                 main.postDelayed(expire, SLIDE_TTL + 1000);
                 return incoming;
             }
+            service = new WeakReference<Object>(svc);
             Bitmap b = current(svc, station);
             if (b != incoming) Log.i(TAG, "image DAB+ " + sid + " : " + (b == null ? "aucune" : b == liveBitmap ? "diaporama" : "logo ou diaporama en cache"));
             return b;
@@ -121,8 +122,49 @@ public final class Art {
         if (sid <= 0) return null;
         Bitmap s = slide(c, sid);
         if (s != null) return s;
-        Bitmap l = logo(c, sid);
+        Bitmap l = stationLogo(c, sid);
         return l != null ? l : lastSlide(c, sid);
+    }
+
+    /**
+     * Logo de la station : celui qu'elle diffuse (SPI), sinon celui de la collection de logos (la même base que la
+     * FM, FmLogo), demandé en tâche de fond s'il n'est pas encore là.
+     */
+    private static Bitmap stationLogo(Context c, long sid) {
+        Bitmap l = logo(c, sid);
+        if (l != null) return l;
+        l = FmLogo.forSid(c, sid);
+        if (l == null) FmLogo.wantSid(c, sid);
+        return l;
+    }
+
+    /** Un logo téléchargé vient d'arriver : la session média de la station écoutée est remise à jour (cases : FmLogo.stamp). */
+    static void logoArrived(long sid) {
+        Object svc = service.get();
+        if (svc == null) return;
+        try {
+            Field f = svc.getClass().getDeclaredField("mRadioDabStation");
+            f.setAccessible(true);
+            if (sid(f.get(svc)) != sid) return;
+            main.removeCallbacks(refresh);
+            main.post(refresh);
+        } catch (Throwable t) { Log.w(TAG, "logo DAB+ arrivé : " + t); }
+    }
+    private static final Runnable refresh = new Runnable() { @Override public void run() { expire.run(); } };
+
+    /**
+     * RadioMBService.toSetSessionMetadataDabBitmap, juste avant build() : dit à MG4Dash que l'image publiée est un logo
+     * téléchargé (fond transparent, à traiter comme en FM), ou retire la marque pour une image diffusée.
+     */
+    public static void kind(Context svc, Object builder) {
+        try {
+            if (!(builder instanceof android.media.MediaMetadata.Builder)) return;
+            Field f = svc.getClass().getDeclaredField("mBitmap");
+            f.setAccessible(true);
+            Object b = f.get(svc);
+            ((android.media.MediaMetadata.Builder) builder).putString(FmLogo.KIND_KEY,
+                    b instanceof Bitmap && FmLogo.isLogo((Bitmap) b) ? "logo" : null);
+        } catch (Throwable t) { Log.w(TAG, "image DAB+ (genre) : " + t); }
     }
 
     /**
@@ -131,7 +173,7 @@ public final class Art {
      */
     static Bitmap forTile(Context c, long sid) {
         if (sid <= 0) return null;
-        Bitmap l = logo(c, sid);
+        Bitmap l = stationLogo(c, sid);
         return l != null ? l : lastSlide(c, sid);
     }
 
@@ -142,6 +184,7 @@ public final class Art {
             byte[] buf = (byte[]) callQuiet(bean, "getmLogoBuffer");
             return "L" + (buf == null ? 0 : buf.length);
         }
+        if (FmLogo.hasSid(c, sid)) return "F";   // logo téléchargé
         long m = file(c, sid).lastModified();
         return m > 0 ? "S" + m : "-";
     }
