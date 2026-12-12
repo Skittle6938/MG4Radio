@@ -1,5 +1,5 @@
 # Vérification hebdomadaire des branches : liste celles déjà fusionnées dans main ou sans commit depuis 30 jours,
-# dans une issue « Branches à supprimer » assignée au propriétaire. Rien n'est supprimé : Marc choisit.
+# dans une issue « Branches à supprimer » assignée au propriétaire. Rien n'est supprimé : le propriétaire choisit.
 # L'issue est fermée quand la liste est vide.
 name: Branch check
 on:
