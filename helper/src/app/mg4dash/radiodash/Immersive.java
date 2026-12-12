@@ -143,7 +143,7 @@ final class Immersive {
             holder.addView(fade, new FrameLayout.LayoutParams(0, -1, Gravity.START));
             View shade = new View(a);
             shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x55000000, 0x66000000, 0xC8000000}));
+                    new int[]{0x73000000, 0x73000000, 0xD0000000}));   // assez sombre pour lire le texte sur toute image (MG4Radio #19)
             holder.addView(shade, new FrameLayout.LayoutParams(-1, -1));
             final FrameLayout h = holder;
             holder.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> placeFade(h));
@@ -304,7 +304,7 @@ final class Immersive {
         if (v instanceof TextView && !(v instanceof android.widget.Button)) {
             TextView t = (TextView) v;
             if (t.getCurrentTextColor() != IMG_WHITE && !isAccentText(t)) t.setTextColor(0xFFF2F2F2);
-            t.setShadowLayer(6f, 0f, 2f, 0x99000000);
+            t.setShadowLayer(8f, 0f, 2f, 0xE6000000);
         }
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;

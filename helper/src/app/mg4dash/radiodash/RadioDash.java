@@ -97,6 +97,10 @@ public final class RadioDash {
     private static final int PANEL = 0xD912161F, BORDER = 0xFF2A3142, BUTTON = 0xFF1C2231;
     private static final int TEXT = 0xFFFFFFFF, SUB = 0xFFA0AEC0, TITLE = 0xFF8A94A6;
     private static final int ACTION = 0xFF2979FF, COLD = 0xFF00D2FF;
+    /** Fond de la case de la station écoutée : la couleur d'action à 40 %. */
+    static final int SELECTED_FILL = 0x662979FF;
+    /** Taille du nom sous l'image d'une case (DAB+ et logo FM). */
+    static final int TILE_NAME_SP = 21;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static Activity current;
@@ -1886,7 +1890,7 @@ public final class RadioDash {
         int labelH = 0;   // légende du nom sous l'image en DAB+
         if (dab) {
             android.text.TextPaint tp = new android.text.TextPaint();
-            tp.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16, a.getResources().getDisplayMetrics()));
+            tp.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TILE_NAME_SP, a.getResources().getDisplayMetrics()));
             Paint.FontMetricsInt fm = tp.getFontMetricsInt();
             labelH = fm.bottom - fm.top + dp(a, 6);
         }
@@ -1990,15 +1994,19 @@ public final class RadioDash {
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER_HORIZONTAL);
             tile.setPadding(dp(a, 8), dp(a, 8), dp(a, 8), dp(a, 6));
-            tile.setBackground(panel(a, selected ? 0x262979FF : BUTTON, 16, selected ? ACTION : BORDER));
+            // Station écoutée : case remplie à la couleur du thème et bord épais, pour la trouver d'un coup d'œil (MG4Radio #17)
+            GradientDrawable tileBg = panel(a, selected ? SELECTED_FILL : BUTTON, 16, selected ? ACTION : BORDER);
+            if (selected) tileBg.setStroke(dp(a, 3), ACTION);
+            tile.setBackground(tileBg);
             // Carte du nom seul en DAB+ : la hauteur de l'image et de sa légende, pour garder les rangées alignées
             boolean nameCard = dab && label == null;
             // Logo FM : la légende prend sa place dans la hauteur de la case (les rangées FM n'en prévoient pas)
-            int fmLabelH = fmLogoTile ? dp(a, 28) : 0;
+            int fmLabelH = fmLogoTile ? dp(a, 34) : 0;
             tile.addView(face, new LinearLayout.LayoutParams(dab && !nameCard ? logoSide : tileW - dp(a, 16),
                     nameCard ? logoSide + labelH : logoSide - fmLabelH));
             if (label != null) {
-                TextView t = text(a, label, 16, selected ? TEXT : SUB);
+                // Nom sous l'image : grand, gras et dans la couleur du texte principal, lisible en roulant (MG4Radio #16)
+                TextView t = text(a, label, TILE_NAME_SP, TEXT);
                 t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));   // DAB+ : nom en gras, plus lisible
                 t.setSingleLine(true);
                 t.setEllipsize(android.text.TextUtils.TruncateAt.END);
