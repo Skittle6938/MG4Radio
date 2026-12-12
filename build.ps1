@@ -23,8 +23,11 @@ New-Item -ItemType Directory -Force "$h\classes", "$h\dex" | Out-Null
 $src = Get-ChildItem "$root\helper\src" -Recurse -Filter *.java | ForEach-Object FullName
 & "$jdk\bin\javac.exe" --release 8 -encoding UTF-8 -cp $androidJar -d "$h\classes" $src
 if ($LASTEXITCODE -ne 0) { throw "Échec de compilation du module d'aide" }
-$classes = Get-ChildItem "$h\classes" -Recurse -Filter *.class | ForEach-Object FullName
-& "$($bt.FullName)\d8.bat" --min-api 28 --lib $androidJar --output "$h\dex" $classes
+# Les classes passent à d8 dans un seul jar : la liste des fichiers .class dépassait la longueur de commande de Windows
+& "$jdk\bin\jar.exe" cf "$h\classes.jar" -C "$h\classes" .
+if ($LASTEXITCODE -ne 0) { throw "Échec de l'archive des classes du module d'aide" }
+& "$($bt.FullName)\d8.bat" --min-api 28 --lib $androidJar --output "$h\dex" "$h\classes.jar"
+if ($LASTEXITCODE -ne 0) { throw "Échec de d8 sur le module d'aide" }
 Compress-Archive -Force -Path "$h\dex\classes.dex" -DestinationPath "$h\helper.zip"
 Copy-Item "$h\helper.zip" "$h\helper.apk" -Force
 & $java -jar $Apktool d -r -f -o "$h\decoded" "$h\helper.apk" | Out-Null
