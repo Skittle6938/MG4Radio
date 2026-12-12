@@ -522,7 +522,7 @@ public final class FmLogo {
     }
 
     // ── Même station en DAB+ sous un autre code qu'en FM : lien par le nom ───
-    // Vu sur la voiture (Paris, 12/12/2026) : RTL et RFI ont le même code en DAB+ et en FM, mais EUROPE 2 (F20E en
+    // Vu sur la voiture d'essai (12/12/2026) : RTL et RFI ont le même code en DAB+ et en FM, mais EUROPE 2 (F20E en
     // DAB+, F2E2 en FM) et RTL2 (F2F6, F215) non, et la collection ne connaît que les codes FM.
     // Le nom FM vient du message RDS qui porte aussi le code PI (named), pas du nom gardé par fréquence : celui-ci
     // peut rester d'une autre station (favori 100.3 nommé « EUROPE 2 » avec le logo NRJ : EUROPE 2 en DAB+ prenait
@@ -643,7 +643,7 @@ public final class FmLogo {
 
     static boolean wrongName(String key, String name, Map<String, String> fmNames) {
         String b = brand(name);
-        // Fréquence sans code connu (aucun RDS reçu, comme NRJ 100.3 au garage) : le nom d'une station connue
+        // Fréquence sans code connu (aucun RDS reçu, comme NRJ 100.3 dans un parking couvert) : le nom d'une station connue
         // ailleurs n'est pas le sien non plus, tant que le tuner ne l'a pas donné pour elle
         if (b.isEmpty() || fmNames == null) return false;
         boolean other = false;

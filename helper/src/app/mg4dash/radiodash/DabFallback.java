@@ -16,12 +16,12 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Bascule DAB+ → FM faite par Radio Dash, avec retour au DAB+ (MG4Radio #22 ; Marc, 12/12/2026 : « il faudra le faire
+ * Bascule DAB+ → FM faite par Radio Dash, avec retour au DAB+ (MG4Radio #22 ; choix du propriétaire, 12/12/2026 : « il faudra le faire
  * nous-même la bascule automatique et que ça revienne tout seul en DAB quand la réception est suffisante »).
  *
  * Seul signe de réception en DAB+ : la trame 0c du tuner, toutes les 2 s (voir Reception). Octet 1 = qualité du son
  * en % (100 reçu, 0 coupé), octet 2 = état (0 bon, 1 dégradé, 2 perdu). Relevé du trajet du 12/12/2026 : 100 % sur
- * toute la route ; à l'entrée du garage 69, 93, 92, 76 % (état 1) puis 0 (état 2) ; après chaque accord, 0 % avec
+ * toute la route ; à l'entrée d'un parking couvert 69, 93, 92, 76 % (état 1) puis 0 (état 2) ; après chaque accord, 0 % avec
  * l'état 0 pendant 2 à 4 s, le temps de caler. Le « Service suivant » du tuner n'est pas passé en FM.
  *
  * Station perdue (état 2 ou qualité 0) pendant 4 s, hors des 8 s qui suivent un accord, radio en lecture : la radio
@@ -32,7 +32,7 @@ import java.util.TreeMap;
  * toutes les 8 min) ; l'essai réussit dès une mesure à 90 % ou plus, il échoue après deux mesures « perdu » ou 6 s,
  * et la radio repasse en FM. Une action de l'utilisateur (autre station, autre bande) arrête tout.
  *
- * Éteint par défaut (Marc, 12/12/2026). Interrupteur « Bascule FM » en haut à droite des stations en DAB+
+ * Éteint par défaut (choix du propriétaire, 12/12/2026). Interrupteur « Bascule FM » en haut à droite des stations en DAB+
  * (RadioDash.fallbackSwitch), qui écrit la clé Settings.Global « radiodash_dab_fallback » : 1 allumé, 0 éteint.
  */
 public final class DabFallback {
@@ -63,7 +63,7 @@ public final class DabFallback {
     static final int GOOD_QUALITY = 90;
     /** Essai de retour raté après ce temps sans bonne mesure. */
     static final long TRY_MS = 6_000;
-    /** Attente avant chaque essai de retour (choix recommandé à Marc : 1, 2, 4, 8 min, puis 8 min). */
+    /** Attente avant chaque essai de retour (choix retenu : 1, 2, 4, 8 min, puis 8 min). */
     static final long[] RETRY_MS = {60_000, 120_000, 240_000, 480_000};
     /** Après une action de Radio Dash, la radio met une à deux secondes à enregistrer la bande : pas lue avant. */
     static final long OWN_ACTION_MS = 6_000;

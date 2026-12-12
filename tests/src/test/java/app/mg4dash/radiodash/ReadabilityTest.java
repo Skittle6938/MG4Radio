@@ -55,7 +55,7 @@ public class ReadabilityTest {
     }
 
     /**
-     * Cases FM et DAB+ : tout logo téléchargé est posé sur un fond uni (Marc, 12/12/2026), celui du thème, sauf si le
+     * Cases FM et DAB+ : tout logo téléchargé est posé sur un fond uni (choix du propriétaire, 12/12/2026), celui du thème, sauf si le
      * logo s'y perdrait : un logo blanc (franceinfo) va sur fond sombre en thème clair, un logo noir sur fond blanc
      * en thème sombre.
      */

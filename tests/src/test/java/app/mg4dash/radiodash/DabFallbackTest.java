@@ -11,7 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Bascule DAB+ → FM et retour : décisions rejouées sur les mesures du trajet du 12/12/2026 (MG4 SWI69, Paris).
+ * Bascule DAB+ → FM et retour : décisions rejouées sur les mesures du trajet du 12/12/2026 (MG4 SWI69).
  * Une mesure 0c toutes les 2 s : qualité en %, état 0 bon, 1 dégradé, 2 perdu.
  */
 public class DabFallbackTest {
@@ -34,8 +34,8 @@ public class DabFallbackTest {
         assertEquals(DabFallback.NORMAL, m.state);
     }
 
-    /** Entrée du garage, EUROPE 2 : 69, 93, 92, 76 % (état 1) puis 0 (état 2) ; bascule à la troisième mesure perdue. */
-    @Test public void lossAtTheGarageEntrySwitches() {
+    /** Entrée d'un parking couvert, EUROPE 2 : 69, 93, 92, 76 % (état 1) puis 0 (état 2) ; bascule à la troisième mesure perdue. */
+    @Test public void lossAtACarParkEntrySwitches() {
         DabFallback.Machine m = machine();
         m.tuned(0);
         long t = 100 * S;
@@ -58,7 +58,7 @@ public class DabFallbackTest {
         assertEquals(DabFallback.TO_FM, m.frame(0, 2, t + 10 * S, true));
     }
 
-    /** Station choisie mais pas reçue (garage) : bascule après le temps de calage puis 4 s. */
+    /** Station choisie mais pas reçue (parking couvert) : bascule après le temps de calage puis 4 s. */
     @Test public void stationNotReceivedAfterTuningSwitchesOnceSettled() {
         DabFallback.Machine m = machine();
         m.tuned(0);
@@ -175,7 +175,7 @@ public class DabFallbackTest {
         assertEquals(103500, DabFallback.fallbackKhz("FR_F20E", FmLogo.brand("EUROPE 2"), index, names, 1611));
     }
 
-    /** Éteinte par défaut (Marc, 12/12/2026) : seul l'interrupteur « Bascule FM » (clé à 1) l'allume. */
+    /** Éteinte par défaut (choix du propriétaire, 12/12/2026) : seul l'interrupteur « Bascule FM » (clé à 1) l'allume. */
     @Test public void offByDefault() {
         assertFalse(DabFallback.enabled(null));
         assertFalse(DabFallback.enabled(""));
@@ -196,7 +196,7 @@ public class DabFallbackTest {
 
     /**
      * L'interrupteur est au bout droit de l'en-tête des stations (rangée Favoris / Scan), en DAB+ seulement ; plus
-     * dans la rangée des onglets, où l'AM prend la place sur certaines voitures (Marc, 12/12/2026).
+     * dans la rangée des onglets, où l'AM prend la place sur certaines voitures (choix du propriétaire, 12/12/2026).
      */
     @Test public void switchInTheStationsHeader() throws Exception {
         String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");

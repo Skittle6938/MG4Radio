@@ -1278,7 +1278,7 @@ public final class RadioDash {
     private static final String FALLBACK_TAG = "rd_fallback";
 
     /**
-     * « Bascule FM » (Marc, 12/12/2026) : éteint par défaut, au bout droit de l'en-tête des stations (même rangée que
+     * « Bascule FM » (choix du propriétaire, 12/12/2026) : éteint par défaut, au bout droit de l'en-tête des stations (même rangée que
      * Favoris et Scan), en DAB+ seulement. Pas dans la rangée des onglets, où l'AM prend la place sur certaines
      * voitures. Allumé : fond et bord à la couleur d'action, comme le choix « Favoris ». La bascule elle-même est
      * DabFallback.
