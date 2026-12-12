@@ -271,7 +271,7 @@ public class DabFallbackTest {
     }
 
     /** Suivi RDS (AF) : la radio garde la station sur une autre fréquence ; ce n'est pas un choix de l'utilisateur. */
-    @Test public void automaticFrequencyChangeIsNotAManualChoice() {
+    @Test public void automaticFrequencyChangeIsNotAManualChoice() throws Exception {
         assertEquals(1, FmLogo.sameStation("F211", "f211"));
         assertEquals(0, FmLogo.sameStation("F211", "F201"));
         assertEquals(-1, FmLogo.sameStation(null, "F211"));
@@ -281,6 +281,9 @@ public class DabFallbackTest {
         assertEquals(DabFallback.USER, DabFallback.fmChange(0, 0));
         assertEquals(DabFallback.WAIT, DabFallback.fmChange(-1, 9_999));
         assertEquals(DabFallback.USER, DabFallback.fmChange(-1, 10_000));
+        // Pas d'essai de retour pendant l'attente du code : il perdrait un choix de l'utilisateur
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/DabFallback.java").toPath()), "UTF-8");
+        assertTrue(src.contains("if (watchUser(storage, band(storage), now)) return;\n                act(c, storage, machine.tick("));
     }
 
     /** Après une panne de lecture réparée, l'état « error;logcat » est remplacé. */

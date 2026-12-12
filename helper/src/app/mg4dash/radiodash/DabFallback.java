@@ -344,7 +344,9 @@ public final class DabFallback {
                 if (c == null || !on || machine.state == NORMAL) return;
                 long now = SystemClock.elapsedRealtime();
                 Object storage = storage(c);
-                watchUser(storage, band(storage), now);
+                // Pendant l'attente du code PI d'une autre fréquence FM, pas d'essai de retour : s'il s'agit d'un
+                // choix de l'utilisateur, l'essai le perdrait
+                if (watchUser(storage, band(storage), now)) return;
                 act(c, storage, machine.tick(now, playing()), now);
             } catch (Throwable t) { Log.w(TAG, "bascule DAB/FM : " + t); }
             finally { schedule(); }
@@ -375,13 +377,15 @@ public final class DabFallback {
     private static int otherKhz;
     private static long otherSince;
 
-    private static void watchUser(Object storage, int band, long now) {
+    /** Vrai pendant l'attente du code PI d'une autre fréquence FM (rien d'autre à faire jusque-là). */
+    private static boolean watchUser(Object storage, int band, long now) {
         int ch = FmLogo.khz(channel(storage, 1));
+        if (ch == fmKhz) otherKhz = 0;   // de retour sur la fréquence de la bascule : prochaine attente depuis zéro
         if (machine.state != NORMAL && band == 1 && ch > 0 && fmKhz > 0 && ch != fmKhz) {
             if (ch != otherKhz) { otherKhz = ch; otherSince = now; }
             Context c = service.get();
             int d = fmChange(FmLogo.sameStation(FmLogo.stationOf(c, ch), FmLogo.stationOf(c, fmKhz)), now - otherSince);
-            if (d == WAIT) return;
+            if (d == WAIT) return true;
             if (d == AF) {
                 fmKhz = ch;
                 savePending(c, pendingValue(userFmChannel, ch, fallbackSid));
@@ -389,12 +393,13 @@ public final class DabFallback {
             }
         }
         if (!userTookOver(machine.state, band, ch, fmKhz, dabSid(storage), fallbackSid,
-                now - ownActionAt < OWN_ACTION_MS)) return;
+                now - ownActionAt < OWN_ACTION_MS)) return false;
         machine.userTook();
         // Choix à la main en DAB+ : la station FM d'avant la bascule redevient celle de la bande FM
         if (band == 4) restoreFm(storage);
         else if (userFmChannel <= 0) dropPending();   // rien à remettre : la bascule notée est oubliée
         Reception.note("B;user");
+        return false;
     }
 
     private static long dabSid(Object storage) {
