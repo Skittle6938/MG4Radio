@@ -6,6 +6,7 @@ import android.media.session.PlaybackState;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 
 import java.lang.ref.WeakReference;
@@ -31,14 +32,28 @@ import java.util.TreeMap;
  * toutes les 8 min) ; l'essai réussit dès une mesure à 90 % ou plus, il échoue après deux mesures « perdu » ou 6 s,
  * et la radio repasse en FM. Une action de l'utilisateur (autre station, autre bande) arrête tout.
  *
- * Allumé par défaut ; la clé Settings.Global « radiodash_dab_fallback » = 0 l'éteint.
+ * Éteint par défaut (Marc, 12/12/2026). Interrupteur « Bascule FM » dans la barre du haut de Radio Dash en DAB+
+ * (RadioDash.fallbackButton), qui écrit la clé Settings.Global « radiodash_dab_fallback » : 1 allumé, 0 éteint.
  */
 public final class DabFallback {
     private static final String TAG = "RadioDash";
 
     static final String KEY = "radiodash_dab_fallback";
 
-    static boolean enabled(String value) { return value == null || !value.trim().equals("0"); }
+    static boolean enabled(String value) { return value != null && value.trim().equals("1"); }
+
+    /** État de l'interrupteur (éteint si la clé manque ou ne se lit pas). */
+    static boolean isOn(Context c) {
+        try { return enabled(Settings.Global.getString(c.getContentResolver(), KEY)); } catch (Throwable t) { return false; }
+    }
+
+    /** Interrupteur : la clé change, Reception.apply allume ou éteint la bascule et la lecture du tuner. */
+    static void setOn(Context c, boolean value) {
+        try {
+            Settings.Global.putString(c.getContentResolver(), KEY, value ? "1" : "0");
+            Log.i(TAG, "bascule DAB+ vers FM " + (value ? "allumée" : "éteinte"));
+        } catch (Throwable t) { Log.w(TAG, "bascule DAB+ vers FM : " + t); }
+    }
 
     /** Après un accord, la qualité reste à 0 le temps de caler : 2 à 4 s vus sur la route. */
     static final long SETTLE_MS = 8_000;
@@ -162,7 +177,7 @@ public final class DabFallback {
     // ── Sur la voiture ───────────────────────────────────────────────────────
 
     private static final Machine machine = new Machine(RETRY_MS);
-    private static volatile boolean on = true;
+    private static volatile boolean on;
     private static WeakReference<Context> service = new WeakReference<>(null);
     private static WeakReference<MediaSession> session = new WeakReference<>(null);
     private static Handler main;

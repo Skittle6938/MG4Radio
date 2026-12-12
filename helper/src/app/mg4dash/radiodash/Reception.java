@@ -43,8 +43,8 @@ import java.util.regex.Pattern;
  *   hh:mm:ss;M;kHz;signalStrength;usn;wam        une mesure FM, toutes les 2 s
  *   hh:mm:ss;B;évènement                         bascule DAB+ → FM (DabFallback) : fm, try, fail, dab, user, nofm
  *
- * Le même fil de lecture donne ses mesures à la bascule DAB+ → FM, allumée par défaut : le journal du tuner est
- * alors lu même relevé éteint, sans rien écrire.
+ * Le même fil de lecture donne ses mesures à la bascule DAB+ → FM (éteinte par défaut) : allumée, le journal du
+ * tuner est lu même relevé éteint, sans rien écrire.
  */
 public final class Reception {
     private static final String TAG = "RadioDash";
@@ -252,7 +252,7 @@ public final class Reception {
 
     /**
      * Une fois par démarrage de la radio : suit les deux clés. Le journal du tuner n'est lu que si le relevé ou la
-     * bascule DAB+ → FM (allumée par défaut) le demande ; le fichier n'est écrit que si le relevé est à 1.
+     * bascule DAB+ → FM (éteinte par défaut, interrupteur en DAB+) le demande ; le fichier n'est écrit que si le relevé est à 1.
      */
     static synchronized void watch(Context ctx) {
         if (watching || ctx == null) return;

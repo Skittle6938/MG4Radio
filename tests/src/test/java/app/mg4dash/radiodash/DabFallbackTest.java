@@ -175,11 +175,33 @@ public class DabFallbackTest {
         assertEquals(103500, DabFallback.fallbackKhz("FR_F20E", FmLogo.brand("EUROPE 2"), index, names, 1611));
     }
 
-    @Test public void onByDefault() {
-        assertTrue(DabFallback.enabled(null));
-        assertTrue(DabFallback.enabled("1"));
+    /** Éteinte par défaut (Marc, 12/12/2026) : seul l'interrupteur « Bascule FM » (clé à 1) l'allume. */
+    @Test public void offByDefault() {
+        assertFalse(DabFallback.enabled(null));
+        assertFalse(DabFallback.enabled(""));
         assertFalse(DabFallback.enabled("0"));
         assertFalse(DabFallback.enabled(" 0 "));
+        assertFalse(DabFallback.enabled("true"));
+        assertTrue(DabFallback.enabled("1"));
+        assertTrue(DabFallback.enabled(" 1 "));
+    }
+
+    /** L'interrupteur écrit 1 ou 0 dans la clé, et l'état se lit par enabled (éteint si elle manque). */
+    @Test public void switchWritesTheKey() throws Exception {
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/DabFallback.java").toPath()), "UTF-8");
+        assertTrue(src.contains("Settings.Global.putString(c.getContentResolver(), KEY, value ? \"1\" : \"0\");"));
+        assertTrue(src.contains("return enabled(Settings.Global.getString(c.getContentResolver(), KEY)); } catch (Throwable t) { return false; }"));
+        assertTrue(src.contains("private static volatile boolean on;"));
+    }
+
+    /** L'interrupteur est dans la barre du haut, à côté de la roue dentée (DAB+ seulement), et les onglets lui font place. */
+    @Test public void switchInTheDabTopBar() throws Exception {
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
+        assertTrue(src.contains("moved |= gearButton(a);\n                moved |= fallbackButton(a);"));
+        assertTrue(src.contains("boolean show = gear != null && gear.getVisibility() == View.VISIBLE"));
+        assertTrue(src.contains("- fallbackRoom(a) - panelLeft"));
+        assertTrue(src.contains("- fallbackRoom(a) - p[0]"));
+        assertTrue(src.contains("DabFallback.setOn(a, value);"));
     }
 
     /** Branché sur la session de la radio, et la fréquence FM est enregistrée avant le changement de bande. */

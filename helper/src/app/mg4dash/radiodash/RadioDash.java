@@ -85,6 +85,8 @@ public final class RadioDash {
                     "Nog geen zenders bekend: kies hierboven Alle zenders en tik op Scannen"},
             {"Scan done: %d stations", "Scan terminé : %d stations", "Suchlauf beendet: %d Sender",
                     "Búsqueda terminada: %d emisoras", "Scansione finita: %d stazioni", "Scan klaar: %d zenders"},
+            // 17 : interrupteur de la bascule automatique DAB+ → FM (barre du haut, en DAB+)
+            {"Auto FM", "Bascule FM", "Auto-UKW", "FM auto", "FM auto", "Auto FM"},
     };
 
     private static String tr(int i) {
@@ -501,6 +503,7 @@ public final class RadioDash {
                 moved |= fmStrip(a, band);
                 moved |= alignTabs(a);
                 moved |= gearButton(a);
+                moved |= fallbackButton(a);
                 moved |= centerControls(a);
                 moved |= alignFavsTop(a);
                 moved |= alignWait(a);
@@ -923,7 +926,7 @@ public final class RadioDash {
             }
         }
         // Trois onglets (AM sur SWI68) : ils rétrécissent pour tenir entre le bord gauche du lecteur et la roue dentée
-        int room = panelRight - dp(a, GEAR_DP) - dp(a, 12) - panelLeft;
+        int room = panelRight - dp(a, GEAR_DP) - dp(a, 12) - fallbackRoom(a) - panelLeft;
         if (minL < maxR && bar instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) bar;
             List<View> tabs = new ArrayList<>();
@@ -950,7 +953,7 @@ public final class RadioDash {
         int mid = minL < maxR ? (minL + maxR) / 2 : bar.getWidth() / 2;
         int start = Math.max(0, (panelLeft + panelRight) / 2 - mid - p[0]);
         // La roue dentée occupe le bout droit de la rangée : les onglets s'arrêtent 12 dp avant elle
-        int clear = panelRight - dp(a, GEAR_DP) - dp(a, 12) - p[0];
+        int clear = panelRight - dp(a, GEAR_DP) - dp(a, 12) - fallbackRoom(a) - p[0];
         if (minL < maxR && start + maxR > clear) start = Math.max(0, clear - maxR);
         int top = Math.max(0, (Math.min(space, rowH) - bar.getHeight()) / 2);
         if (lp.getMarginStart() != start || lp.topMargin != top) {
@@ -1005,6 +1008,7 @@ public final class RadioDash {
         fmStrip(a, band);
         alignTabs(a);
         gearButton(a);
+        fallbackButton(a);
         // AM : la radio écrit « KHz », les cartes et le cadran disent « kHz »
         View hz = byName(a, "tx_radio_hz_type");
         if (hz instanceof TextView && "KHz".contentEquals(((TextView) hz).getText())) ((TextView) hz).setText("kHz");
@@ -1270,6 +1274,81 @@ public final class RadioDash {
         return moved;
     }
     private static final int ICON_TAG = 0x7f7a0009;
+
+    // ── Interrupteur de la bascule DAB+ → FM, à gauche de la roue dentée ─────
+
+    private static final String FALLBACK_TAG = "rd_fallback";
+    private static final int FALLBACK_GAP_DP = 10;
+
+    /**
+     * « Bascule FM » (Marc, 12/12/2026) : dans la barre du haut en DAB+, éteint par défaut. Même hauteur que la roue
+     * dentée, 10 dp à sa gauche, visible avec elle. Allumé : fond et bord à la couleur d'action, comme le choix
+     * « Favoris ». La bascule elle-même est DabFallback.
+     * @return true si la mise en page a changé
+     */
+    private static boolean fallbackButton(final Activity a) {
+        View content = a.findViewById(android.R.id.content);
+        if (!(content instanceof FrameLayout)) return false;
+        FrameLayout root = (FrameLayout) content;
+        View gear = root.findViewWithTag(GEAR_TAG);
+        View old = root.findViewWithTag(FALLBACK_TAG);
+        TextView b;
+        if (old instanceof TextView) b = (TextView) old;
+        else {
+            if (gear == null) return false;
+            b = text(a, tr(17), 21, SUB);
+            b.setTag(FALLBACK_TAG);
+            b.setGravity(Gravity.CENTER);
+            b.setSingleLine(true);
+            b.setPadding(dp(a, 18), 0, dp(a, 18), 0);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    boolean value = !DabFallback.isOn(a);
+                    DabFallback.setOn(a, value);
+                    paintFallback(a, (TextView) v, value);
+                }
+            });
+            root.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(a, GEAR_DP)));
+        }
+        paintFallback(a, b, DabFallback.isOn(a));
+        boolean show = gear != null && gear.getVisibility() == View.VISIBLE
+                && gear.getLayoutParams() instanceof FrameLayout.LayoutParams;
+        boolean moved = false;
+        int vis = show ? View.VISIBLE : View.GONE;
+        if (b.getVisibility() != vis) { b.setVisibility(vis); moved = true; }
+        if (!show) return moved;
+        int w = fallbackWidth(a, b);
+        FrameLayout.LayoutParams g = (FrameLayout.LayoutParams) gear.getLayoutParams();
+        int left = g.leftMargin - dp(a, FALLBACK_GAP_DP) - w, top = g.topMargin;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) b.getLayoutParams();
+        if (lp.leftMargin != left || lp.topMargin != top) { lp.leftMargin = left; lp.topMargin = top; b.setLayoutParams(lp); moved = true; }
+        return moved;
+    }
+
+    /** Largeur de l'interrupteur, mesurée avant sa première mise en page pour le placer tout de suite. */
+    private static int fallbackWidth(Activity a, TextView b) {
+        if (b.getWidth() > 0) return b.getWidth();
+        b.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(dp(a, GEAR_DP), View.MeasureSpec.EXACTLY));
+        return b.getMeasuredWidth();
+    }
+
+    /** Place prise à droite des onglets par l'interrupteur (0 hors DAB+) : les onglets s'arrêtent avant lui. */
+    private static int fallbackRoom(Activity a) {
+        View b = a.getWindow().getDecorView().findViewWithTag(FALLBACK_TAG);
+        if (!(b instanceof TextView) || b.getVisibility() != View.VISIBLE) return 0;
+        return fallbackWidth(a, (TextView) b) + dp(a, FALLBACK_GAP_DP);
+    }
+
+    /** Couleurs selon l'état et le thème, refaites seulement quand l'un des deux change. */
+    private static void paintFallback(Activity a, TextView b, boolean on) {
+        String state = on + "|" + Palette.isLight();
+        if (state.equals(b.getTag(MODE_TAG))) return;
+        b.setTag(MODE_TAG, state);
+        b.setTextColor(on ? TEXT : SUB);
+        b.setBackground(on ? panel(a, 0x262979FF, 16, ACTION) : panel(a, BUTTON, 16, BORDER));
+        Palette.recolor(b);
+    }
 
     private static final int MODE_TAG = 0x7f7a0005;
 
