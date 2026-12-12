@@ -337,11 +337,16 @@ public final class Reception {
         }
     }
 
-    /** Fil de lecture du journal du tuner (logcat relancé s'il s'arrête, 5 fois de suite au plus). */
+    /**
+     * Fil de lecture du journal du tuner, relancé s'il s'arrête : toutes les 10 s, puis toutes les 5 minutes après
+     * 5 arrêts rapides de suite. Il ne s'arrête jamais de lui-même tant que le relevé ou la bascule le demande :
+     * sinon la bascule resterait allumée sans plus rien surveiller. Un arrêt durable est écrit dans
+     * radiodash_reception_state (« error;logcat »).
+     */
     private static void read(Context c, Object r) {
         Frames frames = new Frames();
         int restarts = 0;
-        while (reader == r && restarts <= RESTARTS_MAX) {
+        while (reader == r) {
             Process p = null;
             long began = SystemClock.elapsedRealtime();
             try {
@@ -373,15 +378,13 @@ public final class Reception {
             }
             if (reader != r) break;
             restarts = SystemClock.elapsedRealtime() - began < 60_000 ? restarts + 1 : 0;
-            try { Thread.sleep(10_000); } catch (InterruptedException e) { break; }
+            if (restarts > RESTARTS_MAX) state(c, "error;logcat");
+            try { Thread.sleep(restartDelayMs(restarts)); } catch (InterruptedException e) { break; }
         }
-        synchronized (Reception.class) {
-            if (reader != r) return;
-            reader = null;   // lecture impossible : plus de mesure DAB+, ni pour le relevé ni pour la bascule
-            logcat = null;
-        }
-        if (journal != null) state(c, "error;logcat");
     }
+
+    /** Attente avant de relancer la lecture : 10 s, puis 5 minutes après trop d'arrêts rapides de suite. */
+    static long restartDelayMs(int restarts) { return restarts > RESTARTS_MAX ? 300_000 : 10_000; }
 
     /** Évènement de la bascule DAB+ → FM, ajouté au relevé s'il est allumé (« hh:mm:ss;B;… »). */
     static void note(String row) {

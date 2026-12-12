@@ -156,23 +156,98 @@ public class DabFallbackTest {
         names.put("FR_F215", "RTL2");
         names.put("FR_F21D", "OUI FM");
         // RTL : même code en DAB+ et en FM
-        assertEquals(104300, DabFallback.fallbackKhz("FR_F211", FmLogo.brand("RTL"), index, names, 0));
+        assertEquals(104300, DabFallback.fallbackKhz("FR_F211", FmLogo.brand("RTL"), index, names, null, 0));
         // EUROPE 2 : code DAB+ F20E inconnu en FM, même nom
-        assertEquals(103500, DabFallback.fallbackKhz("FR_F20E", FmLogo.brand("EUROPE 2"), index, names, 0));
+        assertEquals(103500, DabFallback.fallbackKhz("FR_F20E", FmLogo.brand("EUROPE 2"), index, names, null, 0));
         // RTL2 DAB+ (F2F6) : « RTL2 DAB+ » a la marque RTL2
-        assertEquals(105900, DabFallback.fallbackKhz("FR_F2F6", FmLogo.brand("RTL2 DAB+"), index, names, 0));
+        assertEquals(105900, DabFallback.fallbackKhz("FR_F2F6", FmLogo.brand("RTL2 DAB+"), index, names, null, 0));
         // NRJ PARIS (FEEA) : aucun nom FM « NRJ PARIS » entendu avec son code : rien
-        assertEquals(0, DabFallback.fallbackKhz("FR_FEEA", FmLogo.brand("NRJ PARIS"), index, names, 0));
-        assertEquals(0, DabFallback.fallbackKhz(null, "", index, names, 0));
-        assertEquals(0, DabFallback.fallbackKhz("FR_F211", "RTL", new HashMap<Integer, String>(), names, 0));
+        assertEquals(0, DabFallback.fallbackKhz("FR_FEEA", FmLogo.brand("NRJ PARIS"), index, names, null, 0));
+        assertEquals(0, DabFallback.fallbackKhz(null, "", index, names, null, 0));
+        assertEquals(0, DabFallback.fallbackKhz("FR_F211", "RTL", new HashMap<Integer, String>(), names, null, 0));
         // Deux fréquences pour le même code : celle écoutée en dernier, sinon la plus basse
         index.put(87800, "FR_F211");
-        assertEquals(87800, DabFallback.fallbackKhz("FR_F211", "RTL", index, names, 0));
-        assertEquals(104300, DabFallback.fallbackKhz("FR_F211", "RTL", index, names, 104300));
-        assertEquals(87800, DabFallback.fallbackKhz("FR_F211", "RTL", index, names, 103500));
+        assertEquals(87800, DabFallback.fallbackKhz("FR_F211", "RTL", index, names, null, 0));
+        assertEquals(104300, DabFallback.fallbackKhz("FR_F211", "RTL", index, names, null, 104300));
+        assertEquals(87800, DabFallback.fallbackKhz("FR_F211", "RTL", index, names, null, 103500));
         // Hors bande FM : ignoré
         index.put(1611, "FR_F2E2");
-        assertEquals(103500, DabFallback.fallbackKhz("FR_F20E", FmLogo.brand("EUROPE 2"), index, names, 1611));
+        assertEquals(103500, DabFallback.fallbackKhz("FR_F20E", FmLogo.brand("EUROPE 2"), index, names, null, 1611));
+    }
+
+    /** Station nationale entendue sur plusieurs fréquences : celle de la région où l'on roule, entendue en dernier. */
+    @Test public void nationalStationTakesTheFrequencyHeardLast() {
+        Map<Integer, String> index = new HashMap<>();
+        index.put(87800, "FR_F211");    // RTL, autre région, entendue il y a longtemps
+        index.put(104300, "FR_F211");   // RTL ici
+        index.put(105900, "FR_F215");   // RTL2
+        Map<Integer, Long> seen = new HashMap<>();
+        seen.put(87800, 1_000L);
+        seen.put(104300, 50_000L);
+        seen.put(105900, 60_000L);
+        assertEquals(104300, DabFallback.fallbackKhz("FR_F211", "RTL", index, null, seen, 0));
+        // La FM écoutée en dernier reste prioritaire si c'est la même station
+        assertEquals(87800, DabFallback.fallbackKhz("FR_F211", "RTL", index, null, seen, 87800));
+        // Une autre station écoutée en dernier ne compte pas
+        assertEquals(104300, DabFallback.fallbackKhz("FR_F211", "RTL", index, null, seen, 105900));
+        // Date inconnue pour l'une : celle qui a une date
+        seen.remove(104300);
+        assertEquals(87800, DabFallback.fallbackKhz("FR_F211", "RTL", index, null, seen, 0));
+        // Aucune date : la plus basse
+        assertEquals(87800, DabFallback.fallbackKhz("FR_F211", "RTL", index, null, new HashMap<Integer, Long>(), 0));
+    }
+
+    /** Fichier des écoutes : lu ligne à ligne, et réécrit au plus toutes les 6 h par fréquence. */
+    @Test public void seenFileAndWriteBudget() {
+        Map<Integer, Long> m = FmLogo.parseSeen("104300=29000000\nbad\n87800=x\n105900=29000100\n");
+        assertEquals(2, m.size());
+        assertEquals(Long.valueOf(29_000_000L), m.get(104300));
+        assertTrue(FmLogo.seenWorthWriting(null, 29_000_000L));
+        assertFalse(FmLogo.seenWorthWriting(29_000_000L, 29_000_000L + 6 * 60 - 1));
+        assertTrue(FmLogo.seenWorthWriting(29_000_000L, 29_000_000L + 6 * 60));
+        assertTrue(FmLogo.KEPT.contains("seen"));
+        assertTrue(FmLogo.KEPT.contains("names"));
+        assertTrue(FmLogo.KEPT.contains("index"));
+    }
+
+    /** Reprise de la main : une autre station DAB+ choisie pendant un essai de retour est vue tout de suite. */
+    @Test public void userChoosingAnotherDabStationDuringATryIsSeen() {
+        long lost = 0xF20EL, other = 0xF211L;
+        // Pendant l'essai, juste après l'action de Radio Dash : même station = l'essai, autre station = l'utilisateur
+        assertFalse(DabFallback.userTookOver(DabFallback.TRYING, 4, 103500, 103500, lost, lost, true));
+        assertTrue(DabFallback.userTookOver(DabFallback.TRYING, 4, 103500, 103500, other, lost, true));
+        // Pendant l'essai, bande pas encore enregistrée (FM, même fréquence) : rien
+        assertFalse(DabFallback.userTookOver(DabFallback.TRYING, 1, 103500, 103500, lost, lost, true));
+        assertFalse(DabFallback.userTookOver(DabFallback.TRYING, 1, 103500, 103500, lost, lost, false));
+        // Autre fréquence FM pendant l'essai, après les 6 s
+        assertTrue(DabFallback.userTookOver(DabFallback.TRYING, 1, 105900, 103500, lost, lost, false));
+        // En FM après la bascule : autre bande ou autre fréquence
+        assertTrue(DabFallback.userTookOver(DabFallback.ON_FM, 4, 103500, 103500, lost, lost, false));
+        assertTrue(DabFallback.userTookOver(DabFallback.ON_FM, 1, 105900, 103500, lost, lost, false));
+        assertFalse(DabFallback.userTookOver(DabFallback.ON_FM, 1, 103500, 103500, lost, lost, false));
+        assertFalse(DabFallback.userTookOver(DabFallback.ON_FM, 1, 105900, 103500, lost, lost, true));
+        // État normal : jamais
+        assertFalse(DabFallback.userTookOver(DabFallback.NORMAL, 4, 0, 0, other, lost, false));
+    }
+
+    /** La station FM choisie à la main avant la bascule est remise quand le DAB+ reprend (retour réussi ou choix DAB+). */
+    @Test public void manualFmStationIsRestored() throws Exception {
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/DabFallback.java").toPath()), "UTF-8");
+        int save = src.indexOf("userFmChannel = channel(storage, 1);");
+        int to = src.indexOf("toFm(c, storage, now);", save);
+        assertTrue(save > 0 && to > save);
+        assertTrue(src.contains("case BACK_ON_DAB:\n                restoreFm(storage);"));
+        assertTrue(src.contains("if (band == 4) restoreFm(storage);"));
+    }
+
+    /** La lecture du tuner ne s'arrête jamais d'elle-même : sinon la bascule resterait allumée sans rien surveiller. */
+    @Test public void tunerReaderNeverGivesUp() throws Exception {
+        assertEquals(10_000, Reception.restartDelayMs(0));
+        assertEquals(10_000, Reception.restartDelayMs(5));
+        assertEquals(300_000, Reception.restartDelayMs(6));
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Reception.java").toPath()), "UTF-8");
+        assertTrue(src.contains("while (reader == r) {"));
+        assertFalse(src.contains("restarts <= RESTARTS_MAX"));
     }
 
     /** Éteinte par défaut (choix du propriétaire, 12/12/2026) : seul l'interrupteur « Bascule FM » (clé à 1) l'allume. */

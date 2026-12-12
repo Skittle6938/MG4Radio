@@ -376,6 +376,7 @@ public final class FmLogo {
         // station est retenu même sans logo : le tuner ne le redonne pas toujours en revenant sur la fréquence.
         if (forget(c, khz, key)) clear(khz);
         remember(c, khz, key);
+        heardAt(c, khz, System.currentTimeMillis() / 60_000);
         final File miss = new File(dir(c), key + ".nologo");   // « .none » et « .miss » : anciens échecs (avant les SVG, ou réseau raté compté à tort), ignorés
         if (b != null) {
             show(gen, khz, b);
@@ -623,9 +624,10 @@ public final class FmLogo {
             if (cc == null) return 0;
             Map<Integer, String> idx;
             Map<String, String> fm;
-            synchronized (FmLogo.class) { idx = new HashMap<>(index(c)); fm = new HashMap<>(names(c)); }
+            Map<Integer, Long> when;
+            synchronized (FmLogo.class) { idx = new HashMap<>(index(c)); fm = new HashMap<>(names(c)); when = new HashMap<>(heardAt(c)); }
             int code = sidCode(sid);
-            return DabFallback.fallbackKhz(code == 0 ? null : cacheKey(cc, code), brand(dabName), idx, fm, preferKhz);
+            return DabFallback.fallbackKhz(code == 0 ? null : cacheKey(cc, code), brand(dabName), idx, fm, when, preferKhz);
         } catch (Throwable t) { return 0; }
     }
 
@@ -861,6 +863,44 @@ public final class FmLogo {
         writeIndex(c, m);
         stamp++;
         return true;
+    }
+
+    /**
+     * Fréquence (kHz) → dernière écoute avec son code (minutes depuis 1970) : la bascule DAB+ → FM prend, pour une
+     * station nationale, la fréquence entendue en dernier, donc celle de la région où l'on roule.
+     */
+    private static Map<Integer, Long> heardAt;
+    /** Une écriture au plus par fréquence toutes les 6 h : assez pour suivre un changement de région. */
+    static final long SEEN_WRITE_MIN = 6 * 60;
+
+    private static synchronized Map<Integer, Long> heardAt(Context c) {
+        if (heardAt == null) heardAt = parseSeen(readText(new File(dir(c), "seen")));
+        return heardAt;
+    }
+
+    static Map<Integer, Long> parseSeen(String text) {
+        Map<Integer, Long> m = new HashMap<>();
+        for (String line : text.split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            try { m.put(Integer.parseInt(line.substring(0, eq).trim()), Long.parseLong(line.substring(eq + 1).trim())); }
+            catch (NumberFormatException ignored) {}
+        }
+        return m;
+    }
+
+    /** Vrai s'il faut écrire : fréquence jamais notée, ou notée il y a 6 h ou plus. */
+    static boolean seenWorthWriting(Long had, long nowMin) { return had == null || nowMin - had >= SEEN_WRITE_MIN; }
+
+    private static synchronized void heardAt(Context c, int khz, long nowMin) {
+        Map<Integer, Long> m = heardAt(c);
+        if (!seenWorthWriting(m.get(khz), nowMin)) return;
+        m.put(khz, nowMin);
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<Integer, Long> e : m.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
+        try (FileOutputStream o = new FileOutputStream(new File(dir(c), "seen"))) {
+            o.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable t) { Log.w(TAG, "logo FM (écoutes) : " + t); }
     }
 
     private static void writeIndex(Context c, Map<Integer, String> m) {
@@ -1203,6 +1243,9 @@ public final class FmLogo {
         } catch (Throwable t) { Log.w(TAG, "logo FM (cache) : " + t); }
     }
 
+    /** Fichiers de suivi jamais retirés par le ménage du cache (petits, et la bascule DAB+ → FM s'en sert). */
+    static final java.util.Set<String> KEPT = new java.util.HashSet<>(Arrays.asList("index", "names", "seen"));
+
     /** Cache plafonné : les logos les plus anciens partent d'abord. */
     static void trim(File d) {
         File[] fs = d.listFiles();
@@ -1213,7 +1256,7 @@ public final class FmLogo {
         Arrays.sort(fs, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
         for (File f : fs) {
             if (total <= CACHE_BYTES) break;
-            if (f.getName().equals("index")) continue;
+            if (KEPT.contains(f.getName())) continue;
             total -= f.length();
             f.delete();
         }

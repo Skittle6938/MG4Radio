@@ -157,9 +157,12 @@ public final class DabFallback {
     /**
      * Fréquence FM (kHz) de la station d'un service DAB+ : celle de l'index des logos (fréquence → code déjà entendu)
      * sous le même code, sinon sous un code dont le nom RDS a la même marque. La fréquence FM écoutée en dernier
-     * passe en premier si elle convient, sinon la plus basse. 0 si aucune n'est connue.
+     * passe en premier si elle convient ; sinon, parmi plusieurs fréquences d'une station nationale, celle entendue
+     * le plus récemment (seen : kHz → minutes), donc celle de la région où l'on roule ; à égalité, la plus basse.
+     * 0 si aucune n'est connue.
      */
-    static int fallbackKhz(String ownKey, String brand, Map<Integer, String> index, Map<String, String> names, int preferKhz) {
+    static int fallbackKhz(String ownKey, String brand, Map<Integer, String> index, Map<String, String> names,
+                           Map<Integer, Long> seen, int preferKhz) {
         if (index == null || index.isEmpty()) return 0;
         Set<String> keys = new HashSet<>();
         if (ownKey != null && index.containsValue(ownKey)) keys.add(ownKey);
@@ -169,9 +172,15 @@ public final class DabFallback {
         }
         if (keys.isEmpty()) return 0;
         if (preferKhz > 0 && FmLogo.fmBand(preferKhz) && keys.contains(index.get(preferKhz))) return preferKhz;
-        for (Map.Entry<Integer, String> e : new TreeMap<>(index).entrySet())
-            if (FmLogo.fmBand(e.getKey()) && keys.contains(e.getValue())) return e.getKey();
-        return 0;
+        int best = 0;
+        long bestSeen = Long.MIN_VALUE;
+        for (Map.Entry<Integer, String> e : new TreeMap<>(index).entrySet()) {
+            if (!FmLogo.fmBand(e.getKey()) || !keys.contains(e.getValue())) continue;
+            Long t = seen == null ? null : seen.get(e.getKey());
+            long when = t == null ? -1 : t;
+            if (best == 0 || when > bestSeen) { best = e.getKey(); bestSeen = when; }
+        }
+        return best;
     }
 
     // ── Sur la voiture ───────────────────────────────────────────────────────
@@ -182,6 +191,9 @@ public final class DabFallback {
     private static WeakReference<MediaSession> session = new WeakReference<>(null);
     private static Handler main;
     private static int fmKhz;
+    /** Service DAB+ perdu au moment de la bascule, et station FM enregistrée avant elle (0 = rien à remettre). */
+    private static long fallbackSid;
+    private static int userFmChannel;
     private static long ownActionAt = Long.MIN_VALUE / 2;
     private static boolean ticking;
 
@@ -240,15 +252,39 @@ public final class DabFallback {
         main.postDelayed(tick, 2_000);
     }
 
-    /** Hors de l'état normal, une autre station ou une autre bande que celles de Radio Dash : l'utilisateur reprend la main. */
+    /**
+     * Vrai si l'utilisateur a repris la main hors de l'état normal. Une autre station DAB+ que celle de la bascule se
+     * voit tout de suite, même pendant un essai de retour (l'essai remet la même station). Une autre bande ou une
+     * autre fréquence FM se voit après les 6 s où la radio enregistre l'action de Radio Dash.
+     */
+    static boolean userTookOver(int state, int band, int fmChannelKhz, int fmKhz, long dabSid, long fallbackSid, boolean ownActionRecent) {
+        if (state == NORMAL) return false;
+        if (band == 4 && fallbackSid != 0 && dabSid != 0 && dabSid != fallbackSid) return true;
+        if (ownActionRecent) return false;
+        return state == ON_FM ? band != 1 || fmChannelKhz != fmKhz : band == 1 && fmChannelKhz != fmKhz;
+    }
+
     private static void watchUser(Object storage, int band, long now) {
-        if (machine.state == NORMAL || now - ownActionAt < OWN_ACTION_MS) return;
-        boolean user = machine.state == ON_FM
-                ? band != 1 || FmLogo.khz(channel(storage, 1)) != fmKhz
-                : band == 1 && FmLogo.khz(channel(storage, 1)) != fmKhz;
-        if (!user) return;
+        if (!userTookOver(machine.state, band, FmLogo.khz(channel(storage, 1)), fmKhz, dabSid(storage), fallbackSid,
+                now - ownActionAt < OWN_ACTION_MS)) return;
         machine.userTook();
+        // Choix à la main en DAB+ : la station FM d'avant la bascule redevient celle de la bande FM
+        if (band == 4) restoreFm(storage);
         Reception.note("B;user");
+    }
+
+    private static long dabSid(Object storage) {
+        Object id = call(call(storage, "getCurrentDabStation"), "getServiceId");
+        return id instanceof Number ? ((Number) id).longValue() : 0;
+    }
+
+    /** Station FM choisie à la main avant la bascule : remise dans la bande FM (sans l'accorder) quand le DAB+ reprend. */
+    private static void restoreFm(Object storage) {
+        int ch = userFmChannel;
+        userFmChannel = 0;
+        if (ch <= 0) return;
+        try { storage.getClass().getMethod("storeRadioChannel", int.class, int.class).invoke(storage, 1, ch); }
+        catch (Throwable t) { Log.w(TAG, "bascule FM (station d'avant) : " + t); }
     }
 
     private static void act(Context c, Object storage, int action, long now) {
@@ -265,6 +301,8 @@ public final class DabFallback {
                     return;
                 }
                 fmKhz = khz;
+                fallbackSid = sid;
+                userFmChannel = channel(storage, 1);
                 toFm(c, storage, now);
                 machine.fellBack(now);
                 Reception.note("B;fm;" + khz + ";" + Long.toHexString(sid).toUpperCase(java.util.Locale.ROOT));
@@ -284,6 +322,7 @@ public final class DabFallback {
                 schedule();
                 return;
             case BACK_ON_DAB:
+                restoreFm(storage);
                 Reception.note("B;dab");
                 Log.i(TAG, "DAB+ revenu");
                 return;
