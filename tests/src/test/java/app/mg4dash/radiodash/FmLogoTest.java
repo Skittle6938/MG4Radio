@@ -350,33 +350,81 @@ public class FmLogoTest {
 
     /** Même station sous un autre code en DAB+ (EUROPE 2 : F20E en DAB+, F2E2 en FM) : le logo FM, trouvé par le nom. */
     @Test public void dabStationTakesTheFmLogoOfTheSameName() {
-        Map<Integer, String> keys = new HashMap<>(), names = new HashMap<>();
-        keys.put(103500, "FR_F2E2"); names.put(103500, "EUROPE 2");
-        keys.put(105900, "FR_F215"); names.put(105900, "RTL2");
-        keys.put(104300, "FR_F211"); names.put(104300, "RTL");
-        keys.put(100300, "FR_F220"); names.put(100300, "NRJ");
-        keys.put(91300, "FR_F224"); names.put(91300, "CHERIEFM");
-        keys.put(90400, "FR_F208"); names.put(90400, "NOSTALGI");
-        java.util.Set<String> logos = new java.util.HashSet<>(java.util.Arrays.asList("FR_F2E2", "FR_F215", "FR_F211", "FR_F220", "FR_F224"));
-        assertEquals("FR_F2E2", FmLogo.linkedKey("EUROPE 2", keys, names, logos));
-        assertEquals("FR_F215", FmLogo.linkedKey("RTL2 DAB+", keys, names, logos));
-        assertEquals("FR_F224", FmLogo.linkedKey("CHERIE FM", keys, names, logos));
-        assertEquals("FR_F220", FmLogo.linkedKey("NRJ", keys, names, logos));
+        Map<String, String> names = new HashMap<>();
+        Map<String, Long> logos = new HashMap<>();
+        names.put("FR_F2E2", "EUROPE 2"); logos.put("FR_F2E2", 4000L);
+        names.put("FR_F215", "RTL2"); logos.put("FR_F215", 5000L);
+        names.put("FR_F211", "RTL"); logos.put("FR_F211", 6000L);
+        names.put("FR_F220", "NRJ"); logos.put("FR_F220", 7000L);
+        names.put("FR_F224", "CHERIEFM"); logos.put("FR_F224", 8000L);
+        names.put("FR_F208", "NOSTALGI");   // pas de logo dans la collection
+        assertEquals("FR_F2E2", FmLogo.linkedKey("EUROPE 2", names, logos));
+        assertEquals("FR_F215", FmLogo.linkedKey("RTL2 DAB+", names, logos));
+        assertEquals("FR_F224", FmLogo.linkedKey("CHERIE FM", names, logos));
+        assertEquals("FR_F220", FmLogo.linkedKey("NRJ", names, logos));
         // Seulement le même nom : jamais le logo d'une autre station
-        assertNull(FmLogo.linkedKey("NRJ PARIS", keys, names, logos));
-        assertNull(FmLogo.linkedKey("RTL2 DAB+", keys, new HashMap<Integer, String>(), logos));
-        assertNull(FmLogo.linkedKey("RT", keys, names, logos));
-        assertNull(FmLogo.linkedKey("FRANCE INTER", keys, names, logos));
+        assertNull(FmLogo.linkedKey("NRJ PARIS", names, logos));
+        assertNull(FmLogo.linkedKey("RTL2 DAB+", new HashMap<String, String>(), logos));
+        assertNull(FmLogo.linkedKey("RT", names, logos));
+        assertNull(FmLogo.linkedKey("FRANCE INTER", names, logos));
         // Station FM connue mais sans logo dans le cache : rien
-        assertNull(FmLogo.linkedKey("NOSTALGIE", keys, names, logos));
-        names.put(90400, "NOSTALGIE");
-        assertNull(FmLogo.linkedKey("NOSTALGIE", keys, names, logos));
-        // Deux fréquences de la même marque : la plus basse qui a un logo
-        keys.put(88000, "FR_F2E3"); names.put(88000, "EUROPE 2");
-        assertEquals("FR_F2E2", FmLogo.linkedKey("EUROPE 2", keys, names, logos));
-        logos.add("FR_F2E3");
-        assertEquals("FR_F2E3", FmLogo.linkedKey("EUROPE 2", keys, names, logos));
-        assertNull(FmLogo.linkedKey("EUROPE 2", null, names, logos));
+        assertNull(FmLogo.linkedKey("NOSTALGIE", names, logos));
+        names.put("FR_F208", "NOSTALGIE");
+        assertNull(FmLogo.linkedKey("NOSTALGIE", names, logos));
+        assertNull(FmLogo.linkedKey("EUROPE 2", null, logos));
+        assertNull(FmLogo.linkedKey("EUROPE 2", names, null));
+        // Nom qui défile, plus suivi (valeur vide) : jamais relié
+        names.put("FR_F221", ""); logos.put("FR_F221", 9000L);
+        assertNull(FmLogo.linkedKey("", names, logos));
+    }
+
+    /**
+     * Vu sur la voiture le 12/12/2026 : EUROPE 2 en DAB+ montrait le logo NRJ, parce qu'un nom « EUROPE 2 » était
+     * resté sur la station NRJ. Deux stations FM du même nom avec des logos différents : aucune n'est prise.
+     */
+    @Test public void twoFmStationsWithTheSameNameAndDifferentLogosGiveNoLink() {
+        Map<String, String> names = new HashMap<>();
+        Map<String, Long> logos = new HashMap<>();
+        names.put("FR_F220", "EUROPE 2"); logos.put("FR_F220", 7000L);   // NRJ, nom resté d'EUROPE 2
+        names.put("FR_F2E2", "EUROPE 2"); logos.put("FR_F2E2", 4000L);   // la vraie
+        assertNull(FmLogo.linkedKey("EUROPE 2", names, logos));
+        // Le vrai nom de NRJ arrive : le lien revient, vers la bonne station
+        names.put("FR_F220", "NRJ");
+        assertEquals("FR_F2E2", FmLogo.linkedKey("EUROPE 2", names, logos));
+        // Même logo sous deux codes (antennes régionales de la même station) : pas d'ambiguïté, le premier
+        names.put("FR_F221", "NRJ"); logos.put("FR_F221", 7000L);
+        assertEquals("FR_F220", FmLogo.linkedKey("NRJ", names, logos));
+    }
+
+    /** Le nom gardé pour une station FM : celui reçu avec son code, pas le reste de la station d'avant. */
+    @Test public void fmNameKeptForTheLink() {
+        // Premier nom d'une station : gardé
+        assertEquals(1, FmLogo.nameAction("FR_F2E2", "EUROPE 2", null, null, null, 0));
+        // Le même nom déjà gardé : rien à écrire
+        assertEquals(0, FmLogo.nameAction("FR_F2E2", "EUROPE 2", "EUROPE 2", "FR_F2E2", "EUROPE2", 0));
+        // Changement de fréquence : le nom d'EUROPE 2 revient avec le code de NRJ, c'est un reste
+        assertEquals(0, FmLogo.nameAction("FR_F220", "EUROPE 2", null, "FR_F2E2", "EUROPE2", 0));
+        assertEquals(0, FmLogo.nameAction("FR_F220", "EUROPE 2", "NRJ", "FR_F2E2", "EUROPE2", 0));
+        // Puis le vrai nom
+        assertEquals(1, FmLogo.nameAction("FR_F220", "NRJ", null, "FR_F2E2", "EUROPE2", 0));
+        // Nom trop court ou vide : rien
+        assertEquals(0, FmLogo.nameAction("FR_F220", "FG", null, null, null, 0));
+        assertEquals(0, FmLogo.nameAction("FR_F220", "  ", null, null, null, 0));
+        // Nom qui défile : quelques changements gardés, puis la station n'est plus suivie, et plus rien n'est écrit
+        assertEquals(1, FmLogo.nameAction("FR_F221", "CLASSIQUE", "RADIO", "FR_F221", "RADIO", 1));
+        assertEquals(1, FmLogo.nameAction("FR_F221", "MOZART", "CLASSIQUE", "FR_F221", "CLASSIQUE", FmLogo.NAME_CHANGES_MAX - 1));
+        assertEquals(2, FmLogo.nameAction("FR_F221", "CONCERTO", "MOZART", "FR_F221", "MOZART", FmLogo.NAME_CHANGES_MAX));
+        assertEquals(0, FmLogo.nameAction("FR_F221", "SYMPHONIE", "", "FR_F221", "CONCERTO", FmLogo.NAME_CHANGES_MAX + 1));
+        assertTrue(FmLogo.NAME_CHANGES_MAX <= 3);   // écritures bornées par station et par démarrage
+    }
+
+    @Test public void namesFileRoundTrip() {
+        Map<String, String> m = FmLogo.parseNames("FR_F2E2=EUROPE 2\nFR_F221=\nbad line\nxx_F211=RTL\nFR_F211= RTL \n");
+        assertEquals(3, m.size());
+        assertEquals("EUROPE 2", m.get("FR_F2E2"));
+        assertEquals("", m.get("FR_F221"));
+        assertEquals("RTL", m.get("FR_F211"));
+        assertEquals(0, FmLogo.parseNames(null).size());
     }
 
     /** Le lien par le nom passe après le code propre de la station, et la liste comme le lecteur donnent le nom. */
@@ -389,5 +437,11 @@ public class FmLogoTest {
         String rd = new String(java.nio.file.Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
         assertTrue(rd.contains("FmLogo.label(id, label);"));
         assertTrue(rd.contains("FmLogo.label(((Number) id).longValue(), Stations.dabLabel(o));"));
+        // Le nom FM vient du message RDS qui porte le code PI, pas du nom gardé par fréquence (peut rester d'une autre station)
+        assertTrue(src.contains("named(c, ((Number) pi).intValue(), info);"));
+        int from = src.indexOf("private static String link(Context c, long sid)"), to = src.indexOf("static String brand(String name)");
+        assertTrue(from > 0 && to > from);
+        assertFalse(src.substring(from, to).contains("Stations."));
+        assertTrue(src.contains("index = new HashMap<>(); names = new HashMap<>();"));   // « Tout effacer » oublie aussi les noms
     }
 }
