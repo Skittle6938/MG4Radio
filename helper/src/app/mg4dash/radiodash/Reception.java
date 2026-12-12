@@ -54,6 +54,8 @@ public final class Reception {
     static final String HEADER = "# time;D;service;frame09;frame0c;following | time;T;kHz;ensemble;service"
             + " | time;F;following | time;X;type;bytes | time;M;kHz;signalStrength;usn;wam\n";
     private static final int RESTARTS_MAX = 5;
+    static final int OPEN_TRIES = 20;
+    static final long OPEN_RETRY_MS = 15_000;
     private static final String MARK = "Respond#86: ";
 
     private Reception() {}
@@ -163,7 +165,7 @@ public final class Reception {
      * Premier dossier de la liste où l'écriture réussit ; un dossier refusé avant toute écriture passe au suivant.
      */
     static final class Journal {
-        private final File[] dirs;
+        private File[] dirs;
         private int at;
         private final StringBuilder pending = new StringBuilder();
         private long lastFlush = -1;
@@ -172,7 +174,14 @@ public final class Reception {
 
         Journal(File... dirs) { this.dirs = dirs; }
 
-        File file() { return new File(dirs[at], FILE); }
+        /** Dossiers possibles, redonnés tant que rien n'a été écrit (au démarrage la carte peut ne pas être prête). */
+        synchronized void dirs(File... d) {
+            if (writes > 0) return;
+            dirs = d;
+            at = 0;
+        }
+
+        synchronized File file() { return dirs.length == 0 ? null : new File(dirs[at], FILE); }
 
         /** Ligne ajoutée sans écrire : le fichier n'est touché que par tick ou flush. */
         synchronized void add(String row, long now) {
@@ -192,6 +201,7 @@ public final class Reception {
         synchronized boolean flush() {
             if (pending.length() == 0) return error == null;
             boolean ok = false;
+            if (dirs.length == 0) { error = "no folder"; failures++; pending.setLength(0); return false; }
             while (true) {
                 try {
                     write(dirs[at]);
@@ -254,7 +264,7 @@ public final class Reception {
         try { on = enabled(Settings.Global.getString(c.getContentResolver(), KEY)); } catch (Throwable t) { on = false; }
         if (on == (journal != null)) return;
         if (!on) { stop(c, "off"); return; }
-        final Journal j = new Journal(dirs(c));
+        final Journal j = new Journal();
         journal = j;
         Thread t = new Thread(new Runnable() { @Override public void run() { read(c, j); } }, "RadioDash-reception");
         t.setDaemon(true);
@@ -275,21 +285,28 @@ public final class Reception {
         }, "RadioDash-reception-stop").start();
     }
 
+    /** Dossier externe de l'appli, puis /sdcard/RadioDash : lisibles par adb. Vide si la carte n'est pas prête. */
     private static File[] dirs(Context c) {
         File own = null, shared = null;
         try { own = c.getExternalFilesDir(null); } catch (Throwable ignored) {}
         try { shared = new File(android.os.Environment.getExternalStorageDirectory(), "RadioDash"); } catch (Throwable ignored) {}
-        if (own == null) own = shared;
-        if (shared == null) shared = own;
-        if (own == null) own = shared = new File(c.getFilesDir(), "reception");
-        return own.equals(shared) ? new File[] {own} : new File[] {own, shared};
+        if (own == null && shared == null) return new File[0];
+        if (own == null || shared == null || own.equals(shared)) return new File[] {own != null ? own : shared};
+        return new File[] {own, shared};
     }
 
     /** Fil du relevé : lit le journal du tuner tant que la clé est à 1 (logcat relancé s'il s'arrête, 5 fois au plus). */
     private static void read(Context c, Journal j) {
-        j.add("# " + stamp("yyyy-MM-dd HH:mm:ss") + " start", SystemClock.elapsedRealtime());
-        boolean ok = j.flush();
-        state(c, ok ? "on;" + j.file().getPath() : "error;" + j.error);
+        // Au démarrage de la voiture la radio peut partir avant que la carte soit prête : nouvel essai toutes les
+        // 15 s pendant 5 minutes, pour qu'un trajet ne soit pas perdu
+        boolean ok = false;
+        for (int tries = 0; journal == j && !ok && tries < OPEN_TRIES; tries++) {
+            if (tries > 0) try { Thread.sleep(OPEN_RETRY_MS); } catch (InterruptedException e) { break; }
+            j.dirs(dirs(c));
+            j.add("# " + stamp("yyyy-MM-dd HH:mm:ss") + " start", SystemClock.elapsedRealtime());
+            ok = j.flush();
+            if (journal == j) state(c, ok ? "on;" + j.file().getPath() : "error;" + j.error);
+        }
         Frames frames = new Frames();
         int restarts = 0;
         while (ok && journal == j && restarts <= RESTARTS_MAX) {

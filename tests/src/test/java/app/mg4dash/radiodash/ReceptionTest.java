@@ -159,6 +159,32 @@ public class ReceptionTest {
         assertEquals(0, none.writes);
     }
 
+    /** Démarrage de la voiture, carte pas encore prête : le relevé réessaie, et prend le dossier quand il existe. */
+    @Test public void storageNotReadyAtStartIsRetried() throws Exception {
+        File blocked = Files.createTempFile("reception", "file").toFile();
+        File dir = Files.createTempDirectory("reception").toFile();
+        Reception.Journal j = new Reception.Journal();
+        j.add("# start", 0);
+        assertFalse(j.flush());                       // aucun dossier : rien d'écrit, pas d'exception
+        assertNull(j.file());
+        j.dirs(new File(blocked, "a"));
+        j.add("# start", 0);
+        assertFalse(j.flush());
+        j.dirs(dir);                                  // la carte est prête
+        j.add("# start", 0);
+        assertTrue(j.flush());
+        assertEquals(new File(dir, Reception.FILE), j.file());
+        j.dirs(new File(blocked, "a"));               // une fois le fichier commencé, il ne change plus de dossier
+        j.add("13:44:01;D;FE10;b20a;64000000;02", 0);
+        assertTrue(j.flush());
+        assertEquals(new File(dir, Reception.FILE), j.file());
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Reception.java").toPath()), "UTF-8");
+        assertTrue(src.contains("for (int tries = 0; journal == j && !ok && tries < OPEN_TRIES; tries++) {"));
+        assertTrue(Reception.OPEN_TRIES * Reception.OPEN_RETRY_MS >= 5 * 60_000);
+        // Jamais dans le dossier privé de l'appli : adb ne pourrait pas le lire après le trajet
+        assertFalse(src.contains("getFilesDir()"));
+    }
+
     /** Le relevé est suivi dès le démarrage du service, et la mesure FM passe par le rappel du tuner. */
     @Test public void wiring() throws Exception {
         String bands = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Bands.java").toPath()), "UTF-8");
