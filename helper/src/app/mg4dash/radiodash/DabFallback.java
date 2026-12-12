@@ -39,6 +39,11 @@ public final class DabFallback {
     private static final String TAG = "RadioDash";
 
     static final String KEY = "radiodash_dab_fallback";
+    /**
+     * Station FM à remettre quand le DAB+ reprend (« canal;kHz de la bascule »), gardée hors de la mémoire du processus
+     * pour survivre à un redémarrage de la radio pendant la bascule. Écrite à la bascule et au retour seulement.
+     */
+    static final String PENDING_KEY = "radiodash_dab_fallback_fm";
 
     static boolean enabled(String value) { return value != null && value.trim().equals("1"); }
 
@@ -202,12 +207,55 @@ public final class DabFallback {
         service = new WeakReference<>(mbService);
         session = new WeakReference<>(s);
         if (main == null) main = new Handler(Looper.getMainLooper());
+        loadPending(mbService);
+    }
+
+    /** « canal;kHz » → {canal, kHz}, null si vide ou illisible. */
+    static int[] parsePending(String value) {
+        if (value == null) return null;
+        String[] p = value.trim().split(";");
+        if (p.length != 2) return null;
+        try {
+            int ch = Integer.parseInt(p[0].trim()), khz = Integer.parseInt(p[1].trim());
+            return ch > 0 && khz > 0 ? new int[] {ch, khz} : null;
+        } catch (NumberFormatException e) { return null; }
+    }
+
+    /** Après un redémarrage de la radio pendant une bascule : la station FM d'avant reste à remettre. */
+    private static void loadPending(Context c) {
+        if (c == null || userFmChannel > 0) return;
+        try {
+            int[] p = parsePending(Settings.Global.getString(c.getContentResolver(), PENDING_KEY));
+            if (p != null && machine.state == NORMAL) { userFmChannel = p[0]; fmKhz = p[1]; }
+        } catch (Throwable t) { Log.w(TAG, "bascule FM (station d'avant, lecture) : " + t); }
+    }
+
+    private static void savePending(Context c, String value) {
+        if (c == null) return;
+        try { Settings.Global.putString(c.getContentResolver(), PENDING_KEY, value); }
+        catch (Throwable t) { Log.w(TAG, "bascule FM (station d'avant, écriture) : " + t); }
     }
 
     static void setEnabled(boolean enabled) {
         on = enabled;
         Handler h = main;
-        if (!enabled && h != null) h.post(new Runnable() { @Override public void run() { machine.userTook(); } });
+        if (!enabled && h != null) h.post(new Runnable() { @Override public void run() { switchedOff(); } });
+    }
+
+    /**
+     * Interrupteur éteint : plus de bascule. En DAB+ (pendant un essai), la station FM d'avant est remise tout de
+     * suite. En FM, la station de la bascule reste celle qu'on écoute : rien à remettre.
+     */
+    private static void switchedOff() {
+        machine.userTook();
+        if (userFmChannel <= 0) return;
+        try {
+            Context c = service.get();
+            if (c == null) return;
+            Object storage = storage(c);
+            if (band(storage) == 4) restoreFm(storage);
+            else dropPending();
+        } catch (Throwable t) { Log.w(TAG, "bascule DAB/FM : " + t); }
     }
 
     /** Fil de lecture du tuner (Reception) : chaque trame « Respond#86 » ; traitée sur le fil principal. */
@@ -225,6 +273,7 @@ public final class DabFallback {
             Object storage = storage(c);
             int band = band(storage);
             watchUser(storage, band, now);
+            if (machine.state == NORMAL && userFmChannel > 0) settlePending(storage, band);
             if (f[0] == 0x01) { machine.tuned(now); return; }
             if (machine.state == NORMAL && band != 4) return;
             act(c, storage, machine.frame(f.length > 1 ? f[1] : 0, f.length > 2 ? f[2] : 0, now, playing()), now);
@@ -260,6 +309,9 @@ public final class DabFallback {
     static boolean userTookOver(int state, int band, int fmChannelKhz, int fmKhz, long dabSid, long fallbackSid, boolean ownActionRecent) {
         if (state == NORMAL) return false;
         if (band == 4 && fallbackSid != 0 && dabSid != 0 && dabSid != fallbackSid) return true;
+        // Pendant un essai, Radio Dash ne touche pas à la fréquence FM : une autre fréquence est le choix de
+        // l'utilisateur, à garder même dans les 6 s de l'essai (sinon l'échec de l'essai la remplacerait).
+        if (state == TRYING && band == 1 && fmChannelKhz > 0 && fmChannelKhz != fmKhz) return true;
         if (ownActionRecent) return false;
         return state == ON_FM ? band != 1 || fmChannelKhz != fmKhz : band == 1 && fmChannelKhz != fmKhz;
     }
@@ -278,10 +330,26 @@ public final class DabFallback {
         return id instanceof Number ? ((Number) id).longValue() : 0;
     }
 
+    /**
+     * Station FM d'avant encore à remettre hors d'une bascule (radio redémarrée, ou reprise par l'utilisateur) :
+     * remise en DAB+ si la bande FM est toujours sur la fréquence de la bascule ; oubliée si l'utilisateur a choisi
+     * une autre fréquence FM entre-temps.
+     */
+    private static void settlePending(Object storage, int band) {
+        int khz = FmLogo.khz(channel(storage, 1));
+        if (khz > 0 && khz != fmKhz) dropPending();
+        else if (band == 4) restoreFm(storage);
+    }
+
+    private static void dropPending() {
+        userFmChannel = 0;
+        savePending(service.get(), "");
+    }
+
     /** Station FM choisie à la main avant la bascule : remise dans la bande FM (sans l'accorder) quand le DAB+ reprend. */
     private static void restoreFm(Object storage) {
         int ch = userFmChannel;
-        userFmChannel = 0;
+        dropPending();
         if (ch <= 0) return;
         try { storage.getClass().getMethod("storeRadioChannel", int.class, int.class).invoke(storage, 1, ch); }
         catch (Throwable t) { Log.w(TAG, "bascule FM (station d'avant) : " + t); }
@@ -303,6 +371,7 @@ public final class DabFallback {
                 fmKhz = khz;
                 fallbackSid = sid;
                 userFmChannel = channel(storage, 1);
+                if (userFmChannel > 0) savePending(c, userFmChannel + ";" + khz);
                 toFm(c, storage, now);
                 machine.fellBack(now);
                 Reception.note("B;fm;" + khz + ";" + Long.toHexString(sid).toUpperCase(java.util.Locale.ROOT));

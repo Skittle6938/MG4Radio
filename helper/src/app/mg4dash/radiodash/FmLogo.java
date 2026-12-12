@@ -889,12 +889,25 @@ public final class FmLogo {
         return m;
     }
 
-    /** Vrai s'il faut écrire : fréquence jamais notée, ou notée il y a 6 h ou plus. */
-    static boolean seenWorthWriting(Long had, long nowMin) { return had == null || nowMin - had >= SEEN_WRITE_MIN; }
+    /** Retour sur une fréquence après en avoir écouté une autre : noté si la dernière note a 10 min ou plus. */
+    static final long SEEN_SWITCH_MIN = 10;
+
+    /**
+     * Vrai s'il faut écrire : fréquence jamais notée, notée il y a 6 h ou plus, ou une autre fréquence notée depuis
+     * (aller-retour A → B → A : sans cela, B resterait la plus récente pendant 6 h). Pas plus d'une fois toutes les
+     * 10 min, pour qu'un va-et-vient entre deux stations n'écrive pas à chaque fois.
+     */
+    static boolean seenWorthWriting(Long had, long newestOther, long nowMin) {
+        if (had == null || nowMin - had >= SEEN_WRITE_MIN) return true;
+        return newestOther > had && nowMin - had >= SEEN_SWITCH_MIN;
+    }
 
     private static synchronized void heardAt(Context c, int khz, long nowMin) {
         Map<Integer, Long> m = heardAt(c);
-        if (!seenWorthWriting(m.get(khz), nowMin)) return;
+        long newestOther = Long.MIN_VALUE;
+        for (Map.Entry<Integer, Long> e : m.entrySet())
+            if (e.getKey() != khz && e.getValue() > newestOther) newestOther = e.getValue();
+        if (!seenWorthWriting(m.get(khz), newestOther, nowMin)) return;
         m.put(khz, nowMin);
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<Integer, Long> e : m.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');

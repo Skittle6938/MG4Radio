@@ -1,7 +1,9 @@
 package app.mg4dash.radiodash;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -202,9 +204,16 @@ public class DabFallbackTest {
         Map<Integer, Long> m = FmLogo.parseSeen("104300=29000000\nbad\n87800=x\n105900=29000100\n");
         assertEquals(2, m.size());
         assertEquals(Long.valueOf(29_000_000L), m.get(104300));
-        assertTrue(FmLogo.seenWorthWriting(null, 29_000_000L));
-        assertFalse(FmLogo.seenWorthWriting(29_000_000L, 29_000_000L + 6 * 60 - 1));
-        assertTrue(FmLogo.seenWorthWriting(29_000_000L, 29_000_000L + 6 * 60));
+        long t = 29_000_000L, none = Long.MIN_VALUE;
+        assertTrue(FmLogo.seenWorthWriting(null, none, t));
+        assertFalse(FmLogo.seenWorthWriting(t, none, t + 6 * 60 - 1));
+        assertTrue(FmLogo.seenWorthWriting(t, none, t + 6 * 60));
+        // Aller-retour A → B → A en moins de 6 h : le retour sur A est noté (B ne reste pas la plus récente)
+        assertTrue(FmLogo.seenWorthWriting(t, t + 30, t + 90));
+        // Va-et-vient rapide entre deux stations : pas d'écriture à chaque fois
+        assertFalse(FmLogo.seenWorthWriting(t, t + 3, t + 9));
+        // Aucune autre fréquence notée depuis : on attend les 6 h
+        assertFalse(FmLogo.seenWorthWriting(t, t - 5, t + 90));
         assertTrue(FmLogo.KEPT.contains("seen"));
         assertTrue(FmLogo.KEPT.contains("names"));
         assertTrue(FmLogo.KEPT.contains("index"));
@@ -219,8 +228,9 @@ public class DabFallbackTest {
         // Pendant l'essai, bande pas encore enregistrée (FM, même fréquence) : rien
         assertFalse(DabFallback.userTookOver(DabFallback.TRYING, 1, 103500, 103500, lost, lost, true));
         assertFalse(DabFallback.userTookOver(DabFallback.TRYING, 1, 103500, 103500, lost, lost, false));
-        // Autre fréquence FM pendant l'essai, après les 6 s
+        // Autre fréquence FM pendant l'essai, après les 6 s ou pendant (l'échec de l'essai ne doit pas la remplacer)
         assertTrue(DabFallback.userTookOver(DabFallback.TRYING, 1, 105900, 103500, lost, lost, false));
+        assertTrue(DabFallback.userTookOver(DabFallback.TRYING, 1, 105900, 103500, lost, lost, true));
         // En FM après la bascule : autre bande ou autre fréquence
         assertTrue(DabFallback.userTookOver(DabFallback.ON_FM, 4, 103500, 103500, lost, lost, false));
         assertTrue(DabFallback.userTookOver(DabFallback.ON_FM, 1, 105900, 103500, lost, lost, false));
@@ -238,6 +248,28 @@ public class DabFallbackTest {
         assertTrue(save > 0 && to > save);
         assertTrue(src.contains("case BACK_ON_DAB:\n                restoreFm(storage);"));
         assertTrue(src.contains("if (band == 4) restoreFm(storage);"));
+    }
+
+    /** Station FM d'avant : gardée hors du processus (redémarrage de la radio), remise si l'interrupteur s'éteint en DAB+. */
+    @Test public void earlierFmStationSurvivesRestartAndSwitchOff() throws Exception {
+        assertArrayEquals(new int[] {10350, 104300}, DabFallback.parsePending("10350;104300"));
+        assertNull(DabFallback.parsePending(null));
+        assertNull(DabFallback.parsePending(""));
+        assertNull(DabFallback.parsePending("10350"));
+        assertNull(DabFallback.parsePending("0;104300"));
+        assertNull(DabFallback.parsePending("x;104300"));
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/DabFallback.java").toPath()), "UTF-8");
+        assertTrue(src.contains("savePending(c, userFmChannel + \";\" + khz);"));
+        assertTrue(src.contains("loadPending(mbService);"));
+        assertTrue(src.contains("if (band(storage) == 4) restoreFm(storage);"));
+        assertTrue(src.contains("if (machine.state == NORMAL && userFmChannel > 0) settlePending(storage, band);"));
+    }
+
+    /** Après une panne de lecture réparée, l'état « error;logcat » est remplacé. */
+    @Test public void errorStateClearedWhenReadingWorksAgain() throws Exception {
+        assertEquals("off", Reception.recoveredState(null));
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Reception.java").toPath()), "UTF-8");
+        assertTrue(src.contains("state(c, recoveredState(journal));"));
     }
 
     /** La lecture du tuner ne s'arrête jamais d'elle-même : sinon la bascule resterait allumée sans rien surveiller. */

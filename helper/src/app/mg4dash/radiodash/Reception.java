@@ -346,6 +346,7 @@ public final class Reception {
     private static void read(Context c, Object r) {
         Frames frames = new Frames();
         int restarts = 0;
+        boolean failed = false;
         while (reader == r) {
             Process p = null;
             long began = SystemClock.elapsedRealtime();
@@ -359,6 +360,10 @@ public final class Reception {
                 BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream(), "ISO-8859-1"), 8192);
                 String line;
                 while (reader == r && (line = in.readLine()) != null) {
+                    if (failed) {   // la lecture remarche : l'état « error;logcat » ne doit pas rester
+                        failed = false;
+                        state(c, recoveredState(journal));
+                    }
                     long now = SystemClock.elapsedRealtime();
                     int[] f = frame(line);
                     Journal j = journal;
@@ -378,9 +383,15 @@ public final class Reception {
             }
             if (reader != r) break;
             restarts = SystemClock.elapsedRealtime() - began < 60_000 ? restarts + 1 : 0;
-            if (restarts > RESTARTS_MAX) state(c, "error;logcat");
+            if (restarts > RESTARTS_MAX) { failed = true; state(c, "error;logcat"); }
             try { Thread.sleep(restartDelayMs(restarts)); } catch (InterruptedException e) { break; }
         }
+    }
+
+    /** État après une panne de lecture réparée : celui du relevé s'il est allumé, sinon « off ». */
+    static String recoveredState(Journal j) {
+        File f = j == null ? null : j.file();
+        return f == null ? "off" : "on;" + f.getPath();
     }
 
     /** Attente avant de relancer la lecture : 10 s, puis 5 minutes après trop d'arrêts rapides de suite. */
