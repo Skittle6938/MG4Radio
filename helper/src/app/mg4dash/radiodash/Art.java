@@ -88,6 +88,7 @@ public final class Art {
     /** Lecteur et session média : voir forPlayer. */
     public static Bitmap current(Context c, Object station) {
         if (c == null || station == null) return null;
+        try { FmLogo.label(sid(station), Stations.dabLabel(station)); } catch (Throwable ignored) { }
         return forPlayer(c, sid(station));
     }
 

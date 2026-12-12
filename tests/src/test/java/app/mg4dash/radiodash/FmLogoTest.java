@@ -13,6 +13,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Logos des stations FM (MG4Dash #210) : adresses, pays, RadioDNS, cache, contrat avec MG4Dash. */
 public class FmLogoTest {
@@ -324,5 +326,68 @@ public class FmLogoTest {
         // Station DAB+ : aucune recherche RadioDNS par fréquence FM
         String fm = new String(Files.readAllBytes(new File("../helper/src/app/mg4dash/radiodash/FmLogo.java").toPath()), "UTF-8");
         assertTrue(fm.indexOf("if (khz <= 0) return null;") < fm.indexOf("String host = radioDnsName(khz, pi, cc);"));
+    }
+
+    /** Nom ramené à la marque : ce qui permet de relier un service DAB+ à la station FM du même nom. */
+    @Test public void brandOfAStationName() {
+        assertEquals("EUROPE2", FmLogo.brand("EUROPE 2"));
+        assertEquals("EUROPE2", FmLogo.brand(" Europe 2 "));
+        assertEquals("RTL2", FmLogo.brand("RTL2 DAB+"));
+        assertEquals("RTL2", FmLogo.brand("RTL2"));
+        assertEquals("CHERIE", FmLogo.brand("CHERIE FM"));
+        assertEquals("CHERIE", FmLogo.brand("CHERIEFM"));
+        assertEquals("CHERIE", FmLogo.brand("Chérie FM"));
+        assertEquals("NRJ", FmLogo.brand("NRJ"));
+        assertEquals("NRJPARIS", FmLogo.brand("NRJ PARIS"));       // pas la même entrée que NRJ : elle garde son image
+        assertEquals("RFM", FmLogo.brand("RFM"));                  // « FM » fait partie du nom
+        assertEquals("OUI", FmLogo.brand("OUI FM"));
+        assertEquals("RIREETCHANSONS", FmLogo.brand("RIRE ET CHANSONS"));
+        assertEquals("", FmLogo.brand("FG"));                      // trop court pour relier sans risque
+        assertEquals("", FmLogo.brand("  "));
+        assertEquals("", FmLogo.brand(null));
+        assertEquals("DAB", FmLogo.brand("DAB"));                  // un nom qui n'est que « DAB » n'est pas vidé
+    }
+
+    /** Même station sous un autre code en DAB+ (EUROPE 2 : F20E en DAB+, F2E2 en FM) : le logo FM, trouvé par le nom. */
+    @Test public void dabStationTakesTheFmLogoOfTheSameName() {
+        Map<Integer, String> keys = new HashMap<>(), names = new HashMap<>();
+        keys.put(103500, "FR_F2E2"); names.put(103500, "EUROPE 2");
+        keys.put(105900, "FR_F215"); names.put(105900, "RTL2");
+        keys.put(104300, "FR_F211"); names.put(104300, "RTL");
+        keys.put(100300, "FR_F220"); names.put(100300, "NRJ");
+        keys.put(91300, "FR_F224"); names.put(91300, "CHERIEFM");
+        keys.put(90400, "FR_F208"); names.put(90400, "NOSTALGI");
+        java.util.Set<String> logos = new java.util.HashSet<>(java.util.Arrays.asList("FR_F2E2", "FR_F215", "FR_F211", "FR_F220", "FR_F224"));
+        assertEquals("FR_F2E2", FmLogo.linkedKey("EUROPE 2", keys, names, logos));
+        assertEquals("FR_F215", FmLogo.linkedKey("RTL2 DAB+", keys, names, logos));
+        assertEquals("FR_F224", FmLogo.linkedKey("CHERIE FM", keys, names, logos));
+        assertEquals("FR_F220", FmLogo.linkedKey("NRJ", keys, names, logos));
+        // Seulement le même nom : jamais le logo d'une autre station
+        assertNull(FmLogo.linkedKey("NRJ PARIS", keys, names, logos));
+        assertNull(FmLogo.linkedKey("RTL2 DAB+", keys, new HashMap<Integer, String>(), logos));
+        assertNull(FmLogo.linkedKey("RT", keys, names, logos));
+        assertNull(FmLogo.linkedKey("FRANCE INTER", keys, names, logos));
+        // Station FM connue mais sans logo dans le cache : rien
+        assertNull(FmLogo.linkedKey("NOSTALGIE", keys, names, logos));
+        names.put(90400, "NOSTALGIE");
+        assertNull(FmLogo.linkedKey("NOSTALGIE", keys, names, logos));
+        // Deux fréquences de la même marque : la plus basse qui a un logo
+        keys.put(88000, "FR_F2E3"); names.put(88000, "EUROPE 2");
+        assertEquals("FR_F2E2", FmLogo.linkedKey("EUROPE 2", keys, names, logos));
+        logos.add("FR_F2E3");
+        assertEquals("FR_F2E3", FmLogo.linkedKey("EUROPE 2", keys, names, logos));
+        assertNull(FmLogo.linkedKey("EUROPE 2", null, names, logos));
+    }
+
+    /** Le lien par le nom passe après le code propre de la station, et la liste comme le lecteur donnent le nom. */
+    @Test public void nameLinkIsWiredAfterTheOwnCode() throws Exception {
+        String src = new String(java.nio.file.Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/FmLogo.java").toPath()), "UTF-8");
+        int own = src.indexOf("if (Run.memory.get(key) != null || onDisk(c, key)) return key;"), link = src.indexOf("return link(c, sid);");
+        assertTrue(own > 0 && link > own);
+        String art = new String(java.nio.file.Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Art.java").toPath()), "UTF-8");
+        assertTrue(art.contains("FmLogo.label(sid(station), Stations.dabLabel(station));"));
+        String rd = new String(java.nio.file.Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
+        assertTrue(rd.contains("FmLogo.label(id, label);"));
+        assertTrue(rd.contains("FmLogo.label(((Number) id).longValue(), Stations.dabLabel(o));"));
     }
 }

@@ -427,14 +427,10 @@ public final class FmLogo {
     /** Logo du cache pour une station DAB+, sans réseau ; null s'il n'y est pas. */
     static Bitmap forSid(Context c, long sid) {
         try {
-            int pi = sidCode(sid);
-            if (pi == 0) return null;
-            String cc = country(c);
-            if (cc == null) return null;
-            String key = cacheKey(cc, pi);
+            String key = sidKey(c, sid);
+            if (key == null) return null;
             Bitmap b = Run.memory.get(key);
             if (b != null) return b;
-            if (!onDisk(c, key)) return null;
             b = BitmapFactory.decodeFile(new File(dir(c), key + ".png").getPath());
             if (b != null) Run.memory.put(key, b);
             return b;
@@ -443,11 +439,108 @@ public final class FmLogo {
 
     /** Vrai si le logo de cette station DAB+ est dans le cache (sans le lire : pour l'empreinte de la liste). */
     static boolean hasSid(Context c, long sid) {
-        try {
-            int pi = sidCode(sid);
-            String cc = pi == 0 ? null : country(c);
-            return cc != null && onDisk(c, cacheKey(cc, pi));
-        } catch (Throwable t) { return false; }
+        try { return sidKey(c, sid) != null; } catch (Throwable t) { return false; }
+    }
+
+    /**
+     * Entrée du cache qui porte le logo d'une station DAB+ : sous son propre code, sinon celle de la même station
+     * en FM, reliée par le nom (voir link). null si aucune n'est là.
+     */
+    private static String sidKey(Context c, long sid) {
+        String cc = country(c);
+        if (cc == null) return null;
+        int pi = sidCode(sid);
+        if (pi != 0) {
+            String key = cacheKey(cc, pi);
+            if (Run.memory.get(key) != null || onDisk(c, key)) return key;
+        }
+        return link(c, sid);
+    }
+
+    // ── Même station en DAB+ sous un autre code qu'en FM : lien par le nom ───
+    // Vu sur la voiture (Paris, 12/12/2026) : RTL et RFI ont le même code en DAB+ et en FM, mais EUROPE 2 (F20E en
+    // DAB+, F2E2 en FM) et RTL2 (F2F6, F215) non, et la collection ne connaît que les codes FM.
+
+    /** Noms des services DAB+ vus (liste des stations, station écoutée). */
+    private static final Map<Long, String> dabNames = new HashMap<>();
+    /** Liens déjà cherchés (SId → entrée du cache, "" = aucun) ; refaits quand le cache change, et toutes les minutes. */
+    private static final Map<Long, String> links = new HashMap<>();
+    private static int linksStamp = -1;
+    private static long linksAt;
+    static final long LINK_TTL_MS = 60_000L;
+
+    /** La liste et le lecteur donnent le nom du service DAB+ : c'est lui qui relie à la FM quand le code diffère. */
+    static void label(long sid, String name) {
+        if (sid <= 0 || name == null) return;
+        synchronized (dabNames) {
+            if (name.equals(dabNames.get(sid))) return;
+            dabNames.put(sid, name);
+            links.remove(sid);
+        }
+    }
+
+    private static String link(Context c, long sid) {
+        String name;
+        long now = android.os.SystemClock.elapsedRealtime();
+        synchronized (dabNames) {
+            name = dabNames.get(sid);
+            if (name == null) return null;
+            if (linksStamp != stamp || now - linksAt > LINK_TTL_MS || now < linksAt) { links.clear(); linksStamp = stamp; linksAt = now; }
+            String known = links.get(sid);
+            if (known != null) return known.isEmpty() ? null : known;
+        }
+        String found = null;
+        if (!brand(name).isEmpty()) {
+            Map<Integer, String> fm, names = new HashMap<>();
+            synchronized (FmLogo.class) { fm = new HashMap<>(index(c)); }
+            android.content.SharedPreferences p = Stations.prefs(c);
+            java.util.Set<String> there = new java.util.HashSet<>();
+            for (Map.Entry<Integer, String> e : fm.entrySet()) {
+                names.put(e.getKey(), p.getString(Stations.NAME_KEY + e.getKey(), ""));
+                if (onDisk(c, e.getValue())) there.add(e.getValue());
+            }
+            found = linkedKey(name, fm, names, there);
+        }
+        synchronized (dabNames) { links.put(sid, found == null ? "" : found); }
+        return found;
+    }
+
+    /**
+     * Nom d'une station ramené à sa marque, pour comparer un service DAB+ et une station FM : majuscules, sans
+     * accents, espaces ni signes, sans « DAB » ou « DAB+ » final, sans « FM » final (« CHERIE FM » en DAB+,
+     * « CHERIEFM » en RDS). "" si ce qui reste fait moins de 3 caractères : trop court pour relier sans risque.
+     */
+    static String brand(String name) {
+        if (name == null) return "";
+        String s = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD).toUpperCase(Locale.ROOT);
+        List<String> tokens = new ArrayList<>();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i <= s.length(); i++) {
+            char ch = i < s.length() ? s.charAt(i) : ' ';
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) { sb.append(ch); continue; }
+            if (Character.getType(ch) == Character.NON_SPACING_MARK) continue;   // accent détaché de sa lettre
+            if (sb.length() > 0) { tokens.add(sb.toString()); sb.setLength(0); }
+        }
+        while (tokens.size() > 1 && tokens.get(tokens.size() - 1).equals("DAB")) tokens.remove(tokens.size() - 1);
+        for (String t : tokens) sb.append(t);
+        String out = sb.toString();
+        if (out.endsWith("FM") && out.length() >= 5) out = out.substring(0, out.length() - 2);
+        return out.length() >= 3 ? out : "";
+    }
+
+    /**
+     * Entrée du cache de la station FM qui porte exactement le nom de ce service DAB+ (même marque, voir brand) et
+     * dont le logo est là ; null sinon. Seulement l'égalité : pas de début de nom, pour ne jamais montrer le logo
+     * d'une autre station. Entre deux fréquences de la même marque, la plus basse.
+     */
+    static String linkedKey(String dabName, Map<Integer, String> fmKeys, Map<Integer, String> fmNames, java.util.Set<String> withLogo) {
+        String b = brand(dabName);
+        if (b.isEmpty() || fmKeys == null || fmNames == null || withLogo == null) return null;
+        for (Integer khz : new java.util.TreeSet<>(fmKeys.keySet())) {
+            String key = fmKeys.get(khz);
+            if (key != null && withLogo.contains(key) && b.equals(brand(fmNames.get(khz)))) return key;
+        }
+        return null;
     }
 
     /** Présence du fichier, retenue jusqu'au prochain changement du cache : pas d'accès disque à chaque rafraîchissement. */
