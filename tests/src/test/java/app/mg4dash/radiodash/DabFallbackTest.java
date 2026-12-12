@@ -198,7 +198,7 @@ public class DabFallbackTest {
     @Test public void switchInTheDabTopBar() throws Exception {
         String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
         assertTrue(src.contains("moved |= gearButton(a);\n                moved |= fallbackButton(a);"));
-        assertTrue(src.contains("boolean show = gear != null && gear.getVisibility() == View.VISIBLE"));
+        assertTrue(src.contains("gear.getLayoutParams() instanceof FrameLayout.LayoutParams && shownBand(a) == 4;"));
         assertTrue(src.contains("- fallbackRoom(a) - panelLeft"));
         assertTrue(src.contains("- fallbackRoom(a) - p[0]"));
         assertTrue(src.contains("DabFallback.setOn(a, value);"));

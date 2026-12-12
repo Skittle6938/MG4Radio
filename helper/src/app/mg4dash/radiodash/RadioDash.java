@@ -1311,8 +1311,9 @@ public final class RadioDash {
             root.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(a, GEAR_DP)));
         }
         paintFallback(a, b, DabFallback.isOn(a));
+        // La roue dentée reste aussi en FM : l'interrupteur, lui, n'est montré qu'en DAB+ (bande 4)
         boolean show = gear != null && gear.getVisibility() == View.VISIBLE
-                && gear.getLayoutParams() instanceof FrameLayout.LayoutParams;
+                && gear.getLayoutParams() instanceof FrameLayout.LayoutParams && shownBand(a) == 4;
         boolean moved = false;
         int vis = show ? View.VISIBLE : View.GONE;
         if (b.getVisibility() != vis) { b.setVisibility(vis); moved = true; }
