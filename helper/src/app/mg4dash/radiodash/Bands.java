@@ -29,6 +29,8 @@ public final class Bands {
 
     /** Remplace {@code session.setCallback(original)} dans RadioMBService.onCreate. */
     public static void session(final Context service, MediaSession session, final MediaSession.Callback original) {
+        // Relevé de réception : éteint tant que sa clé n'est pas à 1 ; ne doit jamais gêner la session
+        try { Reception.watch(service); } catch (Throwable ignored) {}
         if (original == null) { session.setCallback(null); return; }
         try {
             wrap(service, session, original);

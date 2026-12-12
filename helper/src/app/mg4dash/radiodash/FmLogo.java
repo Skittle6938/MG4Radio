@@ -260,6 +260,7 @@ public final class FmLogo {
         if (inited || ctx == null) return;
         inited = true;
         final Context c = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        try { Reception.watch(c); } catch (Throwable ignored) {}
         try {
             if (Settings.Global.getString(c.getContentResolver(), CACHE_KEY) == null) publishCache(c);
             c.getContentResolver().registerContentObserver(Settings.Global.getUriFor(CLEAR_KEY), false,

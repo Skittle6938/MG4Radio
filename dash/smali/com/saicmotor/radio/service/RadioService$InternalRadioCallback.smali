@@ -1537,6 +1537,9 @@
 .method public onSignalInfoChanged(Landroid/hardware/radio/RadioSignal;)V
     .locals 3
 
+    # MG4Radio : mesure FM ajoutée au relevé de réception (rien si le relevé est éteint)
+    invoke-static {p1}, Lapp/mg4dash/radiodash/Reception;->fm(Ljava/lang/Object;)V
+
     .line 2365
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
 
