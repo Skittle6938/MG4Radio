@@ -96,8 +96,9 @@ public class ReceptionTest {
         assertTrue(Reception.enabled("1"));
         assertTrue(Reception.enabled(" 1 "));
         String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Reception.java").toPath()), "UTF-8");
-        // Le relevé n'existe (et la mesure FM n'écrit) que si la clé est à 1
-        assertTrue(src.contains("if (on == (journal != null)) return;"));
+        // Le fichier n'existe (et la mesure FM n'écrit) que si la clé est à 1 ; la bascule lit le tuner sans écrire
+        assertTrue(src.contains("if (log && journal == null) {"));
+        assertTrue(src.contains("boolean read = log || fallback;"));
         assertTrue(src.contains("if (j == null || signal == null) return;"));
         // La mesure FM n'écrit jamais elle-même le fichier (elle arrive sur le fil du tuner)
         int fm = src.indexOf("public static void fm(Object signal)"), end = src.indexOf("private static Method storageInstance;");
@@ -196,7 +197,7 @@ public class ReceptionTest {
     /** Le relevé est suivi dès le démarrage du service, et la mesure FM passe par le rappel du tuner. */
     @Test public void wiring() throws Exception {
         String bands = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Bands.java").toPath()), "UTF-8");
-        assertTrue(bands.contains("try { Reception.watch(service); } catch (Throwable ignored) {}"));
+        assertTrue(bands.contains("try { DabFallback.attach(service, session); Reception.watch(service); } catch (Throwable ignored) {}"));
         String smali = new String(Files.readAllBytes(Repo.file("dash/smali/com/saicmotor/radio/service/RadioService$InternalRadioCallback.smali").toPath()), "UTF-8");
         int method = smali.indexOf(".method public onSignalInfoChanged(Landroid/hardware/radio/RadioSignal;)V");
         int hook = smali.indexOf("invoke-static {p1}, Lapp/mg4dash/radiodash/Reception;->fm(Ljava/lang/Object;)V");

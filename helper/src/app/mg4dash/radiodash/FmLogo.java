@@ -614,6 +614,22 @@ public final class FmLogo {
     }
 
     /**
+     * Fréquence FM (kHz) de la même station qu'un service DAB+, pour la bascule DAB+ → FM (DabFallback) : même code,
+     * sinon même nom, parmi les fréquences déjà entendues avec leur code (index). 0 si aucune n'est connue.
+     */
+    static int fmKhz(Context c, long sid, String dabName, int preferKhz) {
+        try {
+            String cc = country(c);
+            if (cc == null) return 0;
+            Map<Integer, String> idx;
+            Map<String, String> fm;
+            synchronized (FmLogo.class) { idx = new HashMap<>(index(c)); fm = new HashMap<>(names(c)); }
+            int code = sidCode(sid);
+            return DabFallback.fallbackKhz(code == 0 ? null : cacheKey(cc, code), brand(dabName), idx, fm, preferKhz);
+        } catch (Throwable t) { return 0; }
+    }
+
+    /**
      * Vrai si le nom affiché pour une fréquence FM est celui d'une autre station : le tuner l'a donné pour un autre
      * code PI, et pas pour celui de cette fréquence. La case montre alors sa fréquence en attendant son vrai nom.
      */
