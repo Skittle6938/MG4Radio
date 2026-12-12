@@ -83,14 +83,21 @@ final class Immersive {
 
     /** Logo transparent posé sur un fond uni : blanc sous un logo sombre, presque noir sinon. */
     static Bitmap opaque(Bitmap logo) {
-        if (logo == opaqueSrc && opaqueOut != null) return opaqueOut;
-        Bitmap out = Bitmap.createBitmap(logo.getWidth(), logo.getHeight(), Bitmap.Config.ARGB_8888);
-        out.eraseColor(background(logo));
-        new android.graphics.Canvas(out).drawBitmap(logo, 0, 0, null);
-        opaqueSrc = logo; opaqueOut = out;
-        return out;
+        synchronized (opaqued) {
+            Bitmap out = opaqued.get(logo);
+            if (out != null && !out.isRecycled()) return out;
+            out = Bitmap.createBitmap(logo.getWidth(), logo.getHeight(), Bitmap.Config.ARGB_8888);
+            out.eraseColor(background(logo));
+            new android.graphics.Canvas(out).drawBitmap(logo, 0, 0, null);
+            opaqued.put(logo, out);
+            return out;
+        }
     }
-    private static Bitmap opaqueSrc, opaqueOut;
+    /**
+     * Une version opaque par logo en mémoire (clé faible : elle part avec le logo). Le lecteur FM et le lecteur DAB+
+     * en demandent chacun une à chaque rafraîchissement : une seule place les ferait recréer l'image toutes les 2 s.
+     */
+    private static final java.util.Map<Bitmap, Bitmap> opaqued = new java.util.WeakHashMap<>();
 
     static int background(Bitmap logo) {
         long lum = 0, n = 0;
