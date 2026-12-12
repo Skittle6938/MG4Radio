@@ -303,7 +303,8 @@ public final class Reception {
         for (int tries = 0; journal == j && !ok && tries < OPEN_TRIES; tries++) {
             if (tries > 0) try { Thread.sleep(OPEN_RETRY_MS); } catch (InterruptedException e) { break; }
             j.dirs(dirs(c));
-            j.add("# " + stamp("yyyy-MM-dd HH:mm:ss") + " start", SystemClock.elapsedRealtime());
+            j.add(startLine(stamp("yyyy-MM-dd HH:mm:ss"), SystemClock.elapsedRealtime(), android.os.Process.myPid()),
+                    SystemClock.elapsedRealtime());
             ok = j.flush();
             if (journal == j) state(c, ok ? "on;" + j.file().getPath() : "error;" + j.error);
         }
@@ -346,6 +347,15 @@ public final class Reception {
             logcat = null;
         }
         if (ok) state(c, "error;logcat");
+    }
+
+    /**
+     * Ligne de démarrage du relevé : temps depuis le démarrage de l'autoradio et numéro du processus de la radio.
+     * Un temps court = l'autoradio entier a redémarré ; un temps long avec un autre numéro = seule la radio a
+     * redémarré (le trajet du 12/12/2026 en montrait un en roulant, sans journal pour dire lequel).
+     */
+    static String startLine(String date, long uptimeMs, int pid) {
+        return "# " + date + " start uptime=" + uptimeMs / 1000 + "s pid=" + pid;
     }
 
     /** onSignalInfoChanged (FM, toutes les 2 s) : ajouté au relevé s'il est allumé ; écrit par le fil du relevé. */

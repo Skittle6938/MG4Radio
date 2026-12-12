@@ -79,6 +79,14 @@ public class ReceptionTest {
         assertNull(Reception.fmRow("14:03:36", "105900", null));
     }
 
+    /** Chaque démarrage du relevé dit si c'est l'autoradio entier ou la radio seule qui a redémarré. */
+    @Test public void startLineTellsARebootFromARestart() throws Exception {
+        assertEquals("# 2026-12-12 14:45:47 start uptime=35s pid=3559", Reception.startLine("2026-12-12 14:45:47", 35_400, 3559));
+        assertTrue(Reception.startLine("d", 0, 1).startsWith("# "));   // ligne de commentaire, ignorée par l'analyse
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Reception.java").toPath()), "UTF-8");
+        assertTrue(src.contains("j.add(startLine(stamp(\"yyyy-MM-dd HH:mm:ss\"), SystemClock.elapsedRealtime(), android.os.Process.myPid()),"));
+    }
+
     /** Règle du projet : aucun journal sans demande. Seule la valeur 1 allume le relevé. */
     @Test public void offByDefault() throws Exception {
         assertFalse(Reception.enabled(null));
