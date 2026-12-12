@@ -32,8 +32,8 @@ import java.util.TreeMap;
  * toutes les 8 min) ; l'essai réussit dès une mesure à 90 % ou plus, il échoue après deux mesures « perdu » ou 6 s,
  * et la radio repasse en FM. Une action de l'utilisateur (autre station, autre bande) arrête tout.
  *
- * Éteint par défaut (Marc, 12/12/2026). Interrupteur « Bascule FM » dans la barre du haut de Radio Dash en DAB+
- * (RadioDash.fallbackButton), qui écrit la clé Settings.Global « radiodash_dab_fallback » : 1 allumé, 0 éteint.
+ * Éteint par défaut (Marc, 12/12/2026). Interrupteur « Bascule FM » en haut à droite des stations en DAB+
+ * (RadioDash.fallbackSwitch), qui écrit la clé Settings.Global « radiodash_dab_fallback » : 1 allumé, 0 éteint.
  */
 public final class DabFallback {
     private static final String TAG = "RadioDash";

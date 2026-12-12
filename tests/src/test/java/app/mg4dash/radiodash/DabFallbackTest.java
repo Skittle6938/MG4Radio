@@ -194,14 +194,18 @@ public class DabFallbackTest {
         assertTrue(src.contains("private static volatile boolean on;"));
     }
 
-    /** L'interrupteur est dans la barre du haut, à côté de la roue dentée (DAB+ seulement), et les onglets lui font place. */
-    @Test public void switchInTheDabTopBar() throws Exception {
+    /**
+     * L'interrupteur est au bout droit de l'en-tête des stations (rangée Favoris / Scan), en DAB+ seulement ; plus
+     * dans la rangée des onglets, où l'AM prend la place sur certaines voitures (Marc, 12/12/2026).
+     */
+    @Test public void switchInTheStationsHeader() throws Exception {
         String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
-        assertTrue(src.contains("moved |= gearButton(a);\n                moved |= fallbackButton(a);"));
-        assertTrue(src.contains("gear.getLayoutParams() instanceof FrameLayout.LayoutParams && shownBand(a) == 4;"));
-        assertTrue(src.contains("- fallbackRoom(a) - panelLeft"));
-        assertTrue(src.contains("- fallbackRoom(a) - p[0]"));
+        assertTrue(src.contains("row.addView(seekWaitControl(a));\n            LinearLayout.LayoutParams flp"));
+        assertTrue(src.contains("row.addView(fallbackSwitch(a), flp);"));
+        assertTrue(src.contains("int fvis = band == 4 ? View.VISIBLE : View.GONE;"));
         assertTrue(src.contains("DabFallback.setOn(a, value);"));
+        assertFalse(src.contains("fallbackRoom"));
+        assertFalse(src.contains("fallbackButton"));
     }
 
     /** Branché sur la session de la radio, et la fréquence FM est enregistrée avant le changement de bande. */
