@@ -252,17 +252,35 @@ public class DabFallbackTest {
 
     /** Station FM d'avant : gardée hors du processus (redémarrage de la radio), remise si l'interrupteur s'éteint en DAB+. */
     @Test public void earlierFmStationSurvivesRestartAndSwitchOff() throws Exception {
-        assertArrayEquals(new int[] {10350, 104300}, DabFallback.parsePending("10350;104300"));
+        assertEquals("10350;104300;F211", DabFallback.pendingValue(10350, 104300, 0xF211L));
+        assertEquals("0;104300;F211", DabFallback.pendingValue(-1, 104300, 0xF211L));
+        assertArrayEquals(new long[] {10350, 104300, 0xF211L}, DabFallback.parsePending("10350;104300;F211"));
+        assertArrayEquals(new long[] {0, 104300, 0xF211L}, DabFallback.parsePending("0;104300;F211"));
         assertNull(DabFallback.parsePending(null));
         assertNull(DabFallback.parsePending(""));
-        assertNull(DabFallback.parsePending("10350"));
-        assertNull(DabFallback.parsePending("0;104300"));
-        assertNull(DabFallback.parsePending("x;104300"));
+        assertNull(DabFallback.parsePending("10350;104300"));
+        assertNull(DabFallback.parsePending("x;104300;F211"));
+        assertNull(DabFallback.parsePending("10350;0;F211"));
         String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/DabFallback.java").toPath()), "UTF-8");
-        assertTrue(src.contains("savePending(c, userFmChannel + \";\" + khz);"));
+        assertTrue(src.contains("savePending(c, pendingValue(userFmChannel, khz, sid));"));
         assertTrue(src.contains("loadPending(mbService);"));
+        // Radio redémarrée pendant la bascule, toujours en FM sur la station de la bascule : les essais reprennent
+        assertTrue(src.contains("machine.fellBack(now);\n                    Reception.note(\"B;resume;\""));
         assertTrue(src.contains("if (band(storage) == 4) restoreFm(storage);"));
         assertTrue(src.contains("if (machine.state == NORMAL && userFmChannel > 0) settlePending(storage, band);"));
+    }
+
+    /** Suivi RDS (AF) : la radio garde la station sur une autre fréquence ; ce n'est pas un choix de l'utilisateur. */
+    @Test public void automaticFrequencyChangeIsNotAManualChoice() {
+        assertEquals(1, FmLogo.sameStation("F211", "f211"));
+        assertEquals(0, FmLogo.sameStation("F211", "F201"));
+        assertEquals(-1, FmLogo.sameStation(null, "F211"));
+        assertEquals("F211", FmLogo.piOfKey("FR_F211"));
+        assertNull(FmLogo.piOfKey(null));
+        assertEquals(DabFallback.AF, DabFallback.fmChange(1, 0));
+        assertEquals(DabFallback.USER, DabFallback.fmChange(0, 0));
+        assertEquals(DabFallback.WAIT, DabFallback.fmChange(-1, 9_999));
+        assertEquals(DabFallback.USER, DabFallback.fmChange(-1, 10_000));
     }
 
     /** Après une panne de lecture réparée, l'état « error;logcat » est remplacé. */

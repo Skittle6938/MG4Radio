@@ -211,6 +211,7 @@ public final class FmLogo {
         try {
             final int khz = khz(frequency);
             if (!validPi(pi) || khz <= 0) return;
+            synchronized (livePi) { livePi.put(khz, pi); }
             Run.main.post(new Runnable() {
                 @Override public void run() { onStation(c, khz, pi); }
             });
@@ -1056,6 +1057,33 @@ public final class FmLogo {
     static String piHex(int pi) { return String.format(Locale.ROOT, "%04X", pi); }
 
     static String cacheKey(String cc, int pi) { return cc + "_" + piHex(pi); }
+
+    /** Dernier code PI donné par le tuner pour chaque fréquence, depuis le démarrage (aussitôt, sans attendre l'index). */
+    private static final Map<Integer, Integer> livePi = new HashMap<>();
+
+    /** Code PI d'une fréquence (hex), entendu depuis le démarrage, sinon celui de l'index ; null si inconnu. */
+    static String stationOf(Context c, int khz) {
+        Integer p;
+        synchronized (livePi) { p = livePi.get(khz); }
+        if (p != null) return piHex(p);
+        String key;
+        synchronized (FmLogo.class) { key = index(c).get(khz); }
+        return piOfKey(key);
+    }
+
+    /** « FR_F211 » → « F211 ». */
+    static String piOfKey(String key) {
+        if (key == null) return null;
+        int u = key.lastIndexOf('_');
+        String pi = u < 0 ? key : key.substring(u + 1);
+        return pi.isEmpty() ? null : pi.toUpperCase(Locale.ROOT);
+    }
+
+    /** 1 même station (même code PI), 0 autre station, -1 pas encore su. */
+    static int sameStation(String piA, String piB) {
+        if (piA == null || piB == null) return -1;
+        return piA.equalsIgnoreCase(piB) ? 1 : 0;
+    }
 
     /**
      * Adresse dans la collection FM-DX : dossiers en codes ITU (F, D, HOL, BEL…), vérifié le 11/12/2026 ; un pays
