@@ -6,15 +6,18 @@ This fork restyles the stock SAIC radio app to match **[MG4Dash](https://github.
 
 **Firmware:** built and tested for SWI69, also confirmed by a user on SWI165 R11 ([#7](https://github.com/Skittle6938/MG4Radio/issues/7)). SWI68 is being tested by users ([#2](https://github.com/Skittle6938/MG4Radio/issues/2)) and is not officially supported.
 
-![MG4Radio, DAB+, dark](screenshots/radio-dash.jpg)
+![MG4Radio, DAB+, favourites with station logos and the Auto FM switch](screenshots/radio-dash-logos-sim.png)
 
-![MG4Radio, DAB+, light](screenshots/radio-dash-light.jpg)
+![MG4Radio, FM, favourites with station logos](screenshots/radio-dash-fm-logo-sim.png)
 
-![MG4Radio, DAB+, all stations](screenshots/radio-dash-stations.jpg)
+*Simulated images of 1.6.5 beta 8, with fictional stations and logos: DAB+ (top) with the station playing filled in blue and the **Auto FM** switch at the right of the header, FM (bottom) with the frequency before each name and the dial at the bottom. Real screenshots of an older version: [DAB+ dark](screenshots/radio-dash.jpg), [DAB+ light](screenshots/radio-dash-light.jpg), [all stations](screenshots/radio-dash-stations.jpg), [FM](screenshots/radio-dash-fm.jpg).*
 
-![MG4Radio, FM](screenshots/radio-dash-fm.jpg)
+### Installing and updating
 
-*Screenshots taken on the car with 1.6.1 beta 7: DAB+ with the Immersive player and the favourites (dark and light mode), DAB+ with every station (All stations chosen in the header, Scan shown), FM with the full-width dial.*
+- **First install**: download the APK of the [latest release](https://github.com/Skittle6938/MG4Radio/releases) (or of a beta), copy it to a USB stick, plug the stick into the car, open the Android system of the head unit and install the APK from the stick with its file manager. This video shows how to reach the Android system: [access to the Android system and developer mode](https://youtu.be/vcSrf5ON90U). Then **reboot the head unit** (hold the Home button about 20 s): the radio is a system service, and the steering wheel buttons only reach the new version after a reboot.
+- **Updates**: from [MG4Dash](https://github.com/Skittle6938/MG4Dash), under Settings > System > Update > *Update Radio Dash* (turn on beta versions there to get the betas). Reboot the head unit after each update too.
+- **Your favourites and station lists are kept** by an update. They are lost if MG4Radio is removed (see *Good to know* below).
+- MG4Radio works on its own, but several features need MG4Dash: the theme colours and light mode, the country used for FM logos, the logo settings, and the data counter.
 
 ### ★ Favourites and all stations, in the box on the right
 
@@ -28,11 +31,47 @@ In both lists, a tap on a station tunes it and a tap on its star adds or removes
 
 On the player, **◀ ▶** go to the previous / next station of the list; a **long press** searches for the next station received, like the stock buttons. With an empty list, ◀ ▶ search as well.
 
+### Station logos, in FM and in DAB+
+
+**FM** stations do not send a picture, so MG4Radio finds their logo itself:
+1. The tuner gives the **RDS code (PI)** of the station a few seconds after you tune.
+2. With that code and the **country of reception**, MG4Radio downloads the logo from the community [FM-DX logo collection](https://tef.noobish.eu/logos/) (PNG or SVG). When it has none, it asks RadioDNS, the broadcasters' own directory.
+3. The logo is **kept on the head unit**: it shows at once next time, without a connection. Each kept logo is checked again once a month, and nothing is downloaded when it has not changed.
+
+The country comes from MG4Dash (found from the car's position, or chosen by hand in the settings of the media card). Without MG4Dash, MG4Radio tries the country of the mobile network, which the head unit often does not give: FM logos then mostly need MG4Dash.
+
+Nothing is looked up while you go through stations quickly: only once you stay on one. A station without a logo shows its name and frequency, as before.
+
+**DAB+** stations send their own pictures (slideshow, logo). A DAB+ station that sends **no logo of its own** gets the same logo as in FM: same station code (the DAB+ service code of a station often matches its FM code), or else the same name (useful when the codes differ). On the player and on MG4Dash's media card, it replaces the last slideshow picture once that picture is more than 5 minutes old.
+
+**Where logos show**: on the station tiles, in the player, and on MG4Dash's media card (MG4Dash chooses how: *On the right* or *Watermark*). Every downloaded logo sits on a plain card, so a white logo stays visible in light mode.
+
+**Settings, in MG4Dash** (long press on the media card, *FM station logos*): turn the download off, see how many logos are kept and their size, and clear them all. The cache holds at most 10 MB. Logo downloads are counted on their own line in MG4Dash's data counter.
+
+### Auto FM: switching from DAB+ to FM when DAB+ is lost
+
+![Auto FM, step by step](screenshots/auto-fm-sim.png)
+
+DAB+ cuts out at once when the signal gets too weak (tunnels, covered car parks, some valleys), where FM only gets noisy. **Auto FM** switches to the FM frequency of the same station for you, then goes back to DAB+ when it can.
+
+- **Turning it on**: the **Auto FM** button at the right of the stations header, in DAB+ (in French: *Bascule FM*). Blue = on. It is **off by default** and stays as you leave it.
+- **When it switches**: the station is lost for 4 seconds while the radio plays. Losses in the first 8 seconds after a station change do not count (the tuner always needs a moment). With the radio paused, nothing happens.
+- **Which FM frequency**: only a frequency MG4Radio has **already heard in FM** for that station, with the same RDS code or the same name. For a national station, the frequency heard most recently comes first, so the one of the region you drive in. When no FM frequency is known, it stays on DAB+.
+- **Back to DAB+**: short tries after 1, 2 and 4 minutes, then every 8 minutes. Each try lasts at most 6 seconds: the radio stays on DAB+ if the reception is good, otherwise it goes back to FM. Expect a short silence during a try, and MG4Dash's media card shows DAB+ for those few seconds.
+- **You stay in charge**: choosing a station or a band yourself stops it at once. When DAB+ comes back, the FM station you had chosen before the switch is put back in the FM band. If the radio follows the FM station to another frequency on its own (RDS), the switch keeps going.
+- After a restart of the radio during a switch, the tries to go back to DAB+ start again.
+
+Why not let the tuner do it? The head unit has a *service following* option, but on the cars tested it did not switch to FM when a DAB+ station was lost. And the tuner can only measure the source it plays: there is no way to check DAB+ while listening to FM without cutting the sound, hence the short tries.
+
+### Easier to read while driving
+
+Larger and bolder station names under the pictures, the tile of the station playing filled with the accent colour, a larger play / pause button, and a darker veil under the player's text so it stays readable on any picture ([#16](https://github.com/Skittle6938/MG4Radio/issues/16) to [#19](https://github.com/Skittle6938/MG4Radio/issues/19)).
+
 ### What's new in this fork
 
 **[1.6.5 beta 8](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.8)**: the "Auto FM" switch moved to the stations header in DAB+, and a more reliable automatic switch from DAB+ to FM (#22).
 
-**[1.6.5 beta 7](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.7)**: easier to read while driving (#16 to #19), station logos in DAB+ too, and an automatic switch from DAB+ to FM when the DAB+ station is lost (#22, off by default, "Bascule FM" button in the top bar).
+**[1.6.5 beta 7](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.7)**: easier to read while driving (#16 to #19), station logos in DAB+ too, and an automatic switch from DAB+ to FM when the DAB+ station is lost (#22, off by default; its button was in the top bar in this beta).
 
 **[1.6.5 beta 6](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.6)**: more FM stations get their logo (large logo files, stations whose RDS name scrolls), a failed download is tried again, and the monthly check downloads nothing when the logo has not changed.
 
@@ -111,7 +150,7 @@ On the player, **◀ ▶** go to the previous / next station of the list; a **lo
 **[1.6.1 beta 8](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.1-beta.8)**
 - **Bigger settings gear**, redrawn as a filled icon in the MG4Dash style.
 - **DAB+ channel back** after the multiplex name: a station named after its multiplex no longer hides it.
-- **Real Radio Dash version for MG4Dash**: the app now carries its own version (`radiodash.version`), so MG4Dash shows the installed one, even after an install by ADB.
+- **Real Radio Dash version for MG4Dash**: the app now carries its own version (`radiodash.version`), so MG4Dash shows the installed one, even after an install made outside MG4Dash.
 
 **[1.6.1 beta 7](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.1-beta.7)**
 - **★ Favourites | All stations switch** in the header of the box on the right, replacing the ★ Favourites button of the player. **Scan** sits next to it, with All stations only.
@@ -188,12 +227,13 @@ The redesign is applied on top of `apk/Radio_patched_signed.apk`:
 - `scripts/build.sh` — the same build on Linux (apktool 2.10.0, Android build-tools), used by GitHub Actions; `scripts/verify_apk.sh` checks the result (alignment, package, version, signature).
 - GitHub Actions: **CI** runs the unit tests, the lint checks and a full APK build on every push; **Publish release** (run by hand from main) tests, builds, signs and publishes a beta (`1.6.5-beta.1`) or an official release (`1.6.5`) from `VERSION` and `release-notes/`.
 
-Install exactly like the original patch below (`adb push` + `pm install -r -f`, or USB stick), then **reboot the head unit**. To go back, reinstall the original `Radio_patched_signed.apk`, or `adb shell pm uninstall com.saicmotor.radio` for the factory radio.
+Install as described in *Installing and updating* above, then **reboot the head unit**. To go back, install the original `Radio_patched_signed.apk` the same way, or remove the updates of the radio app in the Android settings of the head unit (Apps > Radio > Uninstall updates) for the factory radio.
 
 **Good to know**
 - MG4Radio **replaces** the stock radio app (same package, `com.saicmotor.radio`): while it is installed, the stock radio cannot be opened separately. Uninstalling MG4Radio brings the factory radio back.
-- Favourites and the station list are stored by the radio app itself, so **uninstalling MG4Radio also removes them**. Updating MG4Radio (`pm install -r`) keeps them.
+- Favourites and the station list are stored by the radio app itself, so **uninstalling MG4Radio also removes them**. Updating MG4Radio keeps them.
 - **At first start the station lists are empty** until the tuner has found stations. The box on the right then says so: choose **All stations** in the header of the box and press **Scan** to search for them (band scan on FM and AM, refreshed list on DAB+).
+- **Logos need a connection the first time** only (the head unit's 4G or a hotspot). Without one, a station shows its name until its logo can be downloaded.
 
 ---
 
@@ -296,29 +336,9 @@ Everything is contained in the **radio APK** — the launcher APK is untouched. 
 
 ## Installation
 
-### Option A — Direct APK install (recommended)
-
-1. Download **[Radio_patched_signed.apk](https://github.com/Skittle6938/MG4-Radio-DABplus-Fix/raw/main/apk/Radio_patched_signed.apk)**
+1. Download **[Radio_patched_signed.apk](https://github.com/Skittle6938/MG4-Radio-DABplus-Fix/raw/main/apk/Radio_patched_signed.apk)** (the original patch; for MG4Radio, take the APK of its [latest release](https://github.com/Skittle6938/MG4Radio/releases))
 2. Copy it to a USB stick and plug it into the head unit's USB port
-3. Open the APK with the built-in file manager to install it
-
-> **⚠️ A REBOOT IS REQUIRED after installation — this is not optional.** Hold the Home button for approximately 20 seconds until the screen turns off and the unit restarts. Until you reboot, the old version keeps running and the patch will appear to do nothing.
-
-### Option B — ADB over USB
-
-ADB is disabled by default on the MG4 head unit. You need to enable it first using **ADB_util**, a tool developed by Leon Kerman:
-
-> [XDA thread — MG4 Electric AAOS 9 playing (and possibly other MG models)](https://xdaforums.com/t/mg4-electric-aaos-9-playing-and-possibly-other-mg-models.4697712/post-90591053)
-
-Once USB debugging is enabled:
-
-1. Connect a USB cable between your PC and the head unit
-2. Run:
-   ```bash
-   adb push Radio_patched_signed.apk /data/local/tmp/radio_patch.apk
-   adb shell pm install -f /data/local/tmp/radio_patch.apk
-   ```
-   The `-f` flag is required to replace the system app with the patched version.
+3. Open the Android system of the head unit ([video](https://youtu.be/vcSrf5ON90U)) and install the APK from the stick with its file manager
 
 > **⚠️ A REBOOT IS REQUIRED after installation — this is not optional.** Hold the Home button for approximately 20 seconds until the screen turns off and the unit restarts. Until you reboot, the old version keeps running and the patch will appear to do nothing.
 
@@ -326,20 +346,13 @@ Once USB debugging is enabled:
 
 ## Reverting
 
-```bash
-adb shell pm uninstall com.saicmotor.radio
-```
-The system original under `/system/priv-app/Radio_eh32_ll/` is restored automatically.
+In the Android settings of the head unit, open Apps > Radio and choose *Uninstall updates*. The system original under `/system/priv-app/Radio_eh32_ll/` comes back, then reboot the head unit.
 
 ---
 
 ## Firmware compatibility
 
-Tested on: `Radio_eh32_ll`  
-Check your version before installing:
-```bash
-adb shell dumpsys package com.saicmotor.radio | grep versionName
-```
+Tested on: `Radio_eh32_ll` (SWI69, and SWI165 R11 by a user). The radio's version is shown in the Android settings of the head unit, under Apps > Radio, and MG4Dash shows the installed MG4Radio version in its update page.
 
 ---
 
