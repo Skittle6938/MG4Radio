@@ -4,7 +4,9 @@
 
 MG4Radio restyles the stock SAIC radio app to match **[MG4Dash](https://github.com/Skittle6938/MG4Dash)**: favourites-only station switching, station logos in FM and DAB+, an automatic switch from DAB+ to FM, and MG4Dash's colours and light mode. It keeps every fix of the original patch it comes from ([MG4-Radio-DABplus-Fix](https://github.com/Skittle6938/MG4-Radio-DABplus-Fix), summed up at the end).
 
-**Firmware:** MG4Radio only works on **SWI69**, where it replaces the stock radio. MG4Dash offers it on SWI69 only. Other firmwares (SWI68, SWI133, SWI165) are not supported.
+**Firmware:** tested on **SWI69** (every revision) and **SWI165 R11**, where MG4Dash offers it normally. On other firmwares (SWI68, SWI131, SWI132, SWI133, SWI165 other than R11, SWI173, SWI181…) MG4Dash still offers it, after a warning (*Not validated on this firmware*, *Install anyway*): it may work, but it has not been checked.
+- On SWI69 and the other firmwares whose stock radio is `com.saicmotor.radio`, MG4Radio **replaces** the stock radio.
+- On SWI68, SWI133 and SWI165, whose stock radio is another app, MG4Radio installs **next to it**, and MG4Dash turns it off in maintenance mode.
 
 ![MG4Radio, DAB+, favourites with station logos and Auto FM on](screenshots/radio-dash-logos-sim.png)
 
@@ -25,7 +27,7 @@ MG4Radio restyles the stock SAIC radio app to match **[MG4Dash](https://github.c
    4. Search for **file** with the search box at the top: this opens the **Files** app.
 
    This video shows the same steps: [access to the Android system](https://youtu.be/vcSrf5ON90U).
-3. Select the USB stick and install the APK. It installs on top of the stock radio.
+3. Select the USB stick and install the APK. On SWI69 it installs on top of the stock radio.
 4. **Restart the head unit** by holding the **Home** button about 20 s, until the screen turns off. The radio is a system service: until this restart, the old version keeps running and the steering wheel buttons do not reach the new one.
 
 **Updates**: from [MG4Dash](https://github.com/Skittle6938/MG4Dash), Settings › System › *Update MG4Radio* (turn on *Include beta versions* there to get the betas). Restart the head unit after each update too. Your favourites and station lists are kept.
@@ -261,7 +263,7 @@ The redesign is applied on top of `apk/Radio_patched_signed.apk`:
 Install as described in *Installing and updating* above, then **reboot the head unit**. To go back to the stock radio, see *Uninstalling* above.
 
 **Good to know**
-- MG4Radio **replaces** the stock radio app (same package, `com.saicmotor.radio`): while it is installed, the stock radio cannot be opened separately. Uninstalling MG4Radio brings the factory radio back.
+- On SWI69 (and every firmware whose stock radio is `com.saicmotor.radio`), MG4Radio **replaces** the stock radio app: while it is installed, the stock radio cannot be opened separately. Uninstalling MG4Radio brings the factory radio back. On SWI68, SWI133 and SWI165 it sits next to the stock radio.
 - Favourites and the station list are stored by the radio app itself, so **uninstalling MG4Radio also removes them**. Updating MG4Radio keeps them.
 - **At first start the station lists are empty** until the tuner has found stations. The box on the right then says so: choose **All stations** in the header of the box and press **Scan** to search for them (band scan on FM and AM, refreshed list on DAB+).
 - **MG4Dash's maintenance mode** (stock SAIC home screen put back for a workshop visit) also turns MG4Radio's additions off until it ends.
