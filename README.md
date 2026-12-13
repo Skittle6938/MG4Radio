@@ -30,6 +30,8 @@ On the player, **◀ ▶** go to the previous / next station of the list; a **lo
 
 ### What's new in this fork
 
+**[1.6.5 beta 8](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.8)**: the "Auto FM" switch moved to the stations header in DAB+, and a more reliable automatic switch from DAB+ to FM (#22).
+
 **[1.6.5 beta 7](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.7)**: easier to read while driving (#16 to #19), station logos in DAB+ too, and an automatic switch from DAB+ to FM when the DAB+ station is lost (#22, off by default, "Bascule FM" button in the top bar).
 
 **[1.6.5 beta 6](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.6)**: more FM stations get their logo (large logo files, stations whose RDS name scrolls), a failed download is tried again, and the monthly check downloads nothing when the logo has not changed.
