@@ -490,4 +490,21 @@ public class FmLogoTest {
         String fm = new String(java.nio.file.Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/FmLogo.java").toPath()), "UTF-8");
         assertTrue(fm.contains("if (heardFor(channel, name)) return false;"));
     }
+
+    /** Portugal (MG4Dash #210) : logos nommés « PI_NOM.png », trouvés dans la page d'index du dossier du pays. */
+    @Test public void namedFilesFromTheCountryFolderListing() {
+        String dir = FmLogo.fmdxDir("PT");
+        assertEquals("https://tef.noobish.eu/logos/POR/", dir);
+        String html = "<html><head><title>Index of /logos/POR/</title></head><body><pre><a href=\"../\">../</a>\n"
+                + "<a href=\"8201_RTPANTENA1.png\">8201_RTPANTENA1.png</a>   06-May-2026 13:54   62K\n"
+                + "<a href=\"8203.svg\">8203.svg</a>   06-May-2026 13:54   7116\n"
+                + "<a href=\"8204_ANTENA3.png\">8204_ANTENA3.png</a>   06-May-2026 13:54   12K\n"
+                + "<a href=\"8221_R%C3%81DIORENASCEN%C3%87A.png\">8221_RÁDIORENASCENÇA.png</a>   06-May-2026 13:54   21K\n"
+                + "<a href=\"82010.png\">82010.png</a>\n<a href=\"FFFF.png\">FFFF.png</a>\n</pre></body></html>";
+        assertEquals(java.util.Collections.singletonList(dir + "8201_RTPANTENA1.png"), FmLogo.namedFiles(dir, html, 0x8201));
+        assertEquals(java.util.Collections.singletonList(dir + "8221_R%C3%81DIORENASCEN%C3%87A.png"), FmLogo.namedFiles(dir, html, 0x8221));
+        assertTrue(FmLogo.namedFiles(dir, html, 0x8203).isEmpty());   // 8203.svg : déjà essayé sous son nom simple
+        assertTrue(FmLogo.namedFiles(dir, html, 0x8231).isEmpty());
+        assertTrue(FmLogo.namedFiles(dir, null, 0x8201).isEmpty());
+    }
 }

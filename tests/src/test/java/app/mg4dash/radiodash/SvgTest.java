@@ -69,11 +69,29 @@ public class SvgTest {
     @Test public void refusesWhatItDoesNotUnderstand() {
         assertNull(Svg.parse("<svg width='10' height='10'><defs><linearGradient id='g'/></defs><rect width='5' height='5' fill='url(#g)'/></svg>"));
         assertNull(Svg.parse("<svg width='10' height='10'><text>NRJ</text></svg>"));
-        assertNull(Svg.parse("<svg width='10' height='10'><style>.a{fill:red}</style><rect class='a' width='5' height='5'/></svg>"));
+        assertNull(Svg.parse("<svg width='10' height='10'><style>.a rect{fill:red}</style><rect class='a' width='5' height='5'/></svg>"));   // sélecteur composé
         assertNull(Svg.parse("<svg width='10' height='10'><image href='x.png'/></svg>"));
         assertNull(Svg.parse("<svg><rect width='5' height='5'/></svg>"));   // ni taille ni viewBox
         assertNull(Svg.parse("<html>404</html>"));
         assertNull(Svg.parse("<svg width='10' height='10'><path d='M0 0L1'/></svg>"));
         assertFalse(Svg.parse("<svg width='10' height='10'><rect width='5' height='5'/></svg>").shapes.isEmpty());
+    }
+
+    /** Feuille de style interne à règles de classe (Rádio Comercial, Portugal, 8203.svg) : couleurs de la classe. */
+    @Test public void internalStylesheetWithClasses() {
+        Svg s = Svg.parse("<svg viewBox='0 0 10 10'><defs><style>.st0{fill:#D3462D;}.st1,.st2{fill:#FFFFFF}</style></defs>"
+                + "<rect class='st0' width='10' height='10'/><circle class='st1' cx='5' cy='5' r='2'/>"
+                + "<rect class='st0' fill='#000' style='fill:#00f' x='1' y='1' width='1' height='1'/></svg>");
+        assertNotNull(s);
+        assertEquals(3, s.shapes.size());
+        assertEquals(0xFFD3462D, s.shapes.get(0).color);
+        assertEquals(0xFFFFFFFF, s.shapes.get(1).color);
+        assertEquals(0xFF0000FF, s.shapes.get(2).color);   // style en ligne > classe > attribut
+        // CDATA et commentaires, élément comme sélecteur
+        assertNotNull(Svg.parse("<svg viewBox='0 0 4 4'><style type='text/css'><![CDATA[ /* x */ path{fill:red} ]]></style><path d='M0 0h4v4z'/></svg>"));
+        // Ce qui n'est pas compris fait refuser le fichier
+        assertNull(Svg.parse("<svg viewBox='0 0 4 4'><style>#a{fill:red}</style><path id='a' d='M0 0h4v4z'/></svg>"));
+        assertNull(Svg.parse("<svg viewBox='0 0 4 4'><style>g .x{fill:red}</style><path class='x' d='M0 0h4v4z'/></svg>"));
+        assertNull(Svg.parse("<svg viewBox='0 0 4 4'><style>@media print{.x{fill:red}}</style><path class='x' d='M0 0h4v4z'/></svg>"));
     }
 }

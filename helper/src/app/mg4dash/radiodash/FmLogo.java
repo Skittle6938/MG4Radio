@@ -937,6 +937,12 @@ public final class FmLogo {
             byte[] b = fetch(u);
             if (b != null) { Log.i(TAG, "logo FM : " + u); return b; }
         }
+        // Nommé « PI_NOM.png » dans la collection (Portugal : 8201_RTPANTENA1.png, MG4Dash #210) : pris dans la liste
+        // du dossier du pays, lue au plus une fois par jour
+        for (String u : namedUrls(cc, pi)) {
+            byte[] b = fetch(u);
+            if (b != null) { Log.i(TAG, "logo FM : " + u); return b; }
+        }
         foundUrl = foundTag = null;
         if (khz <= 0) return null;   // station DAB+ : pas de recherche RadioDNS par fréquence FM
         try {
@@ -960,6 +966,53 @@ public final class FmLogo {
         }
     }
 
+    static final int MAX_LIST_BYTES = 512 * 1024;
+    static final long LIST_TTL_MS = 24 * 3600_000L;
+    private static final Map<String, String> lists = new HashMap<>();
+    private static final Map<String, Long> listsAt = new HashMap<>();
+
+    /** Adresses des fichiers « PI_….png/svg/jpg » du dossier du pays (liste gardée en mémoire un jour). */
+    private static List<String> namedUrls(String cc, int pi) {
+        String dir = fmdxDir(cc);
+        String html;
+        synchronized (lists) {
+            Long at = listsAt.get(dir);
+            html = at != null && System.currentTimeMillis() - at < LIST_TTL_MS ? lists.get(dir) : null;
+        }
+        if (html == null) {
+            byte[] b = get(dir, MAX_LIST_BYTES);
+            if (b == null) return new ArrayList<>();
+            html = new String(b, StandardCharsets.UTF_8);
+            synchronized (lists) { lists.put(dir, html); listsAt.put(dir, System.currentTimeMillis()); }
+        }
+        return namedFiles(dir, html, pi);
+    }
+
+    private static final Pattern HREF = Pattern.compile("href=\"([^\"?#/]+)\"");
+
+    /**
+     * Page d'index du dossier (nginx autoindex : href en UTF-8 encodé en %) → adresses des fichiers « PI_NOM.ext »
+     * de ce code PI, PNG d'abord, puis SVG, puis JPEG.
+     */
+    static List<String> namedFiles(String dirUrl, String html, int pi) {
+        String prefix = piHex(pi) + "_";
+        List<String> png = new ArrayList<>(), svg = new ArrayList<>(), jpg = new ArrayList<>();
+        Matcher m = HREF.matcher(html == null ? "" : html);
+        while (m.find()) {
+            String href = m.group(1), name;
+            try { name = java.net.URLDecoder.decode(href.replace("+", "%2B"), "UTF-8"); } catch (Exception e) { continue; }
+            if (!name.toUpperCase(Locale.ROOT).startsWith(prefix)) continue;
+            String low = name.toLowerCase(Locale.ROOT);
+            String url = dirUrl + href;
+            if (low.endsWith(".png")) png.add(url);
+            else if (low.endsWith(".svg")) svg.add(url);
+            else if (low.endsWith(".jpg") || low.endsWith(".jpeg")) jpg.add(url);
+        }
+        png.addAll(svg);
+        png.addAll(jpg);
+        return png;
+    }
+
     /** Un logo de la collection (PNG, JPEG, ou SVG dessiné en PNG) ; retient son adresse et son empreinte (ETag). */
     private static byte[] fetch(String url) {
         unchanged = false;
@@ -967,7 +1020,7 @@ public final class FmLogo {
         byte[] b = get(url, MAX_LOGO_BYTES);
         String tag = lastTag;
         if (b == null) return null;
-        if (url.endsWith(".svg")) b = svgToPng(b);
+        if (url.toLowerCase(Locale.ROOT).endsWith(".svg")) b = svgToPng(b);
         if (b == null || !(isPng(b) || isJpeg(b))) return null;
         foundUrl = url;
         foundTag = tag;
@@ -1090,12 +1143,16 @@ public final class FmLogo {
      * absent de la table est essayé sous son code ISO.
      */
     static List<String> fmdxUrls(String cc, int pi) {
-        String itu = ITU.get(cc);
         List<String> out = new ArrayList<>();
         // PNG d'abord ; quelques stations n'ont que le SVG (Europe 1, Europe 2) ou, plus rarement, un JPEG
-        for (String ext : new String[]{".png", ".svg", ".jpg"})
-            out.add("https://tef.noobish.eu/logos/" + (itu == null ? cc : itu) + "/" + piHex(pi) + ext);
+        for (String ext : new String[]{".png", ".svg", ".jpg"}) out.add(fmdxDir(cc) + piHex(pi) + ext);
         return out;
+    }
+
+    /** Dossier du pays dans la collection, avec la barre finale (sa page d'index liste les fichiers). */
+    static String fmdxDir(String cc) {
+        String itu = ITU.get(cc);
+        return "https://tef.noobish.eu/logos/" + (itu == null ? cc : itu) + "/";
     }
 
     /** Nom RadioDNS : 09820.f201.fe1.fm.radiodns.org (fréquence en 10 kHz, PI, premier chiffre du PI + ECC). */

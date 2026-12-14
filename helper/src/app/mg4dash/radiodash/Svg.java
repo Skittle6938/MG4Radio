@@ -14,7 +14,9 @@ import java.util.regex.Pattern;
  *
  * Compris : svg (width, height, viewBox), g, path, rect, circle, ellipse, polygon, polyline ; fill (attribut ou style),
  * fill-opacity, opacity, fill-rule, transform (matrix, translate, scale, rotate). Les contours (stroke) sont ignorés.
- * Tout ce qui changerait l'image sans être compris (dégradés, texte, images, feuilles de style, use, masques
+ * Feuilles de style internes simples (<style> à règles de classe ou d'élément : « .st0{fill:#D3462D} », Rádio Comercial,
+ * Portugal, MG4Dash #210) ; tout autre sélecteur ou une règle @ fait refuser le fichier.
+ * Tout ce qui changerait l'image sans être compris (dégradés, texte, images, sélecteurs complexes, use, masques
  * appliqués) fait rendre null : pas de logo plutôt qu'un logo faux.
  *
  * Sans classe Android : les formes sortent en coordonnées finales (transformations déjà appliquées), dessinées par
@@ -47,6 +49,11 @@ final class Svg {
 
     private static Svg read(String xml) {
         xml = xml.replaceAll("(?s)<!--.*?-->", "").replaceAll("(?s)<\\?.*?\\?>", "").replaceAll("(?s)<!DOCTYPE.*?>", "");
+        // Feuilles de style internes : lues puis retirées du texte (null = règle non comprise)
+        Map<String, Map<String, String>> rules = new HashMap<>();
+        Matcher st = STYLE.matcher(xml);
+        while (st.find()) if (!css(st.group(1), rules)) return null;
+        xml = STYLE.matcher(xml).replaceAll("");
         Svg out = null;
         float[] base = {1, 0, 0, 1, 0, 0};
         List<float[]> matrices = new ArrayList<>();
@@ -85,6 +92,13 @@ final class Svg {
             style.remove("opacity");   // l'opacité d'un groupe se multiplie, elle ne s'hérite pas telle quelle
             float groupOpacity = styles.isEmpty() ? 1f : num(styles.get(styles.size() - 1).get("#opacity"), 1f);
             for (String k : new String[]{"fill", "fill-opacity", "fill-rule", "opacity"}) if (a.containsKey(k)) style.put(k, a.get(k).trim());
+            // Ordre CSS : attributs < règles d'élément < règles de classe < style en ligne
+            Map<String, String> byElement = rules.get(local);
+            if (byElement != null) style.putAll(byElement);
+            if (a.containsKey("class")) for (String cl : a.get("class").trim().split("\\s+")) {
+                Map<String, String> byClass = rules.get("." + cl);
+                if (byClass != null) style.putAll(byClass);
+            }
             if (a.containsKey("style")) for (String decl : a.get("style").split(";")) {
                 int c = decl.indexOf(':');
                 if (c > 0) style.put(decl.substring(0, c).trim(), decl.substring(c + 1).trim());
@@ -109,6 +123,39 @@ final class Svg {
             if (!selfClosing) { open.add(name); matrices.add(mat); styles.add(style); }
         }
         return out == null || out.shapes.isEmpty() ? null : out;
+    }
+
+    private static final Pattern STYLE = Pattern.compile("(?s)<(?:svg:)?style\\b[^>]*>(.*?)</(?:svg:)?style\\s*>|<(?:svg:)?style\\b[^>]*/>");
+    private static final Pattern SIMPLE_SELECTOR = Pattern.compile("\\.?[A-Za-z_][\\w-]*");
+
+    /**
+     * Règles « .a, .b, path { fill:#f00; opacity:.5 } » ajoutées à rules (clé « .classe » ou nom d'élément) ; false
+     * pour tout ce qui n'est pas aussi simple (règle @, #id, sélecteur composé, attribut…).
+     */
+    static boolean css(String text, Map<String, Map<String, String>> rules) {
+        if (text == null) return true;
+        String t = text.replace("<![CDATA[", "").replace("]]>", "").replaceAll("(?s)/\\*.*?\\*/", "").trim();
+        if (t.contains("@")) return false;
+        int at = 0;
+        while (at < t.length()) {
+            int open = t.indexOf('{', at), close = open < 0 ? -1 : t.indexOf('}', open);
+            if (open < 0) return t.substring(at).trim().isEmpty();
+            if (close < 0) return false;
+            Map<String, String> decls = new HashMap<>();
+            for (String d : t.substring(open + 1, close).split(";")) {
+                int c = d.indexOf(':');
+                if (c > 0) decls.put(d.substring(0, c).trim().toLowerCase(java.util.Locale.ROOT), d.substring(c + 1).replace("!important", "").trim());
+            }
+            for (String sel : t.substring(at, open).split(",")) {
+                sel = sel.trim();
+                if (!SIMPLE_SELECTOR.matcher(sel).matches()) return false;
+                Map<String, String> m = rules.get(sel);
+                if (m == null) rules.put(sel, m = new HashMap<>());
+                m.putAll(decls);
+            }
+            at = close + 1;
+        }
+        return true;
     }
 
     private static boolean known(String local) {
