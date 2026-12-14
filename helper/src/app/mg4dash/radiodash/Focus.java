@@ -23,7 +23,7 @@ public final class Focus {
         try {
             if (!legacy(c)) return false;
             switch (change) {
-                case -1: lostForGood = true; Log.i(TAG, "focus audio perdu (définitif)"); return false;
+                case -1: lostForGood = true; Log.i(TAG, "focus audio perdu (définitif)"); StockRadio.lost(); return false;
                 case -2: case -3: lostForGood = false; Log.i(TAG, "focus audio perdu (temporaire)"); return false;
                 case 1:
                     if (!lostForGood) { Log.i(TAG, "focus audio rendu : reprise"); return false; }
@@ -39,7 +39,7 @@ public final class Focus {
     }
 
     /** Ancien firmware : lanceur hmi.launcher (SWI68 / SWI165…) au lieu de celui de SWI69. */
-    private static boolean legacy(Context c) {
+    static boolean legacy(Context c) {
         if (legacy == null) {
             boolean l;
             try { c.getPackageManager().getPackageInfo("com.saicmotor.hmi.launcher", 0); l = true; }
