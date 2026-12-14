@@ -61,12 +61,45 @@ public class StockRadioTest {
         assertEquals(6, takeovers);
     }
 
-    @Test public void onlyZeroTurnsItOff() {
-        assertTrue(StockRadio.enabled(null));
-        assertTrue(StockRadio.enabled("1"));
-        assertTrue(StockRadio.enabled(""));
+    /** Éteinte par défaut tant qu'elle n'a pas été essayée sur SWI68 : seul « 1 » (posé par MG4Dash) l'allume. */
+    @Test public void onlyOneTurnsItOn() {
+        assertFalse(StockRadio.enabled(null));
+        assertFalse(StockRadio.enabled(""));
         assertFalse(StockRadio.enabled("0"));
-        assertFalse(StockRadio.enabled(" 0 "));
+        assertFalse(StockRadio.enabled("true"));
+        assertTrue(StockRadio.enabled("1"));
+        assertTrue(StockRadio.enabled(" 1 "));
+    }
+
+    /** Ancien firmware, clé absente (réglage par défaut) : une perte de focus ou une annonce ne crée aucun fil. */
+    @Test public void offByDefaultSchedulesNothing() throws Exception {
+        Field legacy = Focus.class.getDeclaredField("legacy");
+        legacy.setAccessible(true);
+        Field app = StockRadio.class.getDeclaredField("app");
+        app.setAccessible(true);
+        Field handler = StockRadio.class.getDeclaredField("handler");
+        handler.setAccessible(true);
+        java.lang.reflect.Method schedule = StockRadio.class.getDeclaredMethod("schedule", boolean.class);
+        schedule.setAccessible(true);
+        legacy.set(null, true);
+        app.set(null, new FakeContext());
+        try {
+            schedule.invoke(null, true);
+            schedule.invoke(null, false);
+            assertEquals("aucun fil créé", null, handler.get(null));
+            Field announced = StockRadio.class.getDeclaredField("ANNOUNCED");
+            announced.setAccessible(true);
+            assertFalse("annonce non retenue", ((java.util.concurrent.atomic.AtomicBoolean) announced.get(null)).get());
+        } finally {
+            app.set(null, null);
+            legacy.set(null, null);
+        }
+    }
+
+    /** L'écouteur des sources n'est inscrit qu'une fois, même si le service de la radio est recréé. */
+    @Test public void sourceListenerRegisteredOnce() throws Exception {
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/StockRadio.java").toPath()), "UTF-8");
+        assertTrue(src.contains("private static synchronized void listenSources(Context c) {\n        if (listening) return;"));
     }
 
     /** SWI69 (pas de lanceur hmi.launcher) : attach ne retient rien, donc la perte de focus ne déclenche rien. */

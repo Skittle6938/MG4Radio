@@ -18,6 +18,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Radio d'origine des anciens firmwares (SWI68…, lanceur com.saicmotor.hmi.launcher, même test que Focus). La radio y
@@ -30,7 +31,8 @@ import java.util.List;
  * de la voiture annonce com.saicmotor.service.radio), MG4Radio reprend la lecture, ce qui coupe la radio d'origine, et
  * ouvre son propre écran si celui d'origine est devant. Une seule reprise par fenêtre de 10 s : revenir tout de suite à
  * la radio d'origine la laisse jouer, et jamais de ping-pong. Rien n'est désactivé. Clé Settings.Global
- * « radiodash_stock_takeover » = 0 : éteint (allumé par défaut). Sur SWI69, rien de tout cela ne tourne.
+ * « radiodash_stock_takeover » = 1 : allumé ; éteint par défaut, tant que ce n'est pas essayé sur une voiture SWI68
+ * (l'interrupteur est dans MG4Dash). Éteint, rien n'est planifié. Sur SWI69, rien de tout cela ne tourne.
  *
  * Déclencheurs, sans attente active : la perte définitive du focus audio (Focus.skip), et l'annonce de changement de
  * source du firmware, quand elle existe sous forme d'interface. Le contrôle se fait 0,5 s plus tard sur un fil à part.
@@ -48,12 +50,15 @@ public final class StockRadio {
 
     private static volatile Context app;
     private static volatile MediaSession.Token token;
-    private static volatile boolean announced;
+    /** Annonce de la source d'origine reçue depuis le dernier contrôle (lue et remise à zéro d'un seul geste). */
+    private static final AtomicBoolean ANNOUNCED = new AtomicBoolean();
     private static Handler handler;
     private static long lastTakeover;
     private static final Runnable CHECK = new Runnable() { @Override public void run() { check(); } };
     /** Garde une référence forte : le firmware peut ne garder qu'une référence faible de l'écouteur. */
     private static Object sourceListener;
+    /** Écouteur des sources déjà inscrit : une seule fois par processus, même si le service est recréé. */
+    private static boolean listening;
 
     private StockRadio() {}
 
@@ -94,20 +99,23 @@ public final class StockRadio {
         return stockOnTop ? OPEN_AND_PLAY : PLAY;
     }
 
-    /** Valeur de la clé : seul "0" éteint. */
-    static boolean enabled(String value) { return value == null || !"0".equals(value.trim()); }
+    /** Valeur de la clé : seul "1" allume (éteint par défaut, clé absente comprise). */
+    static boolean enabled(String value) { return value != null && "1".equals(value.trim()); }
 
     private static String setting(Context c) {
         try { return Settings.Global.getString(c.getContentResolver(), KEY); } catch (Throwable t) { return null; }
     }
 
     private static synchronized void schedule(boolean stockAnnounced) {
+        Context c = app;
+        // Éteint (par défaut) : aucun fil créé, rien de planifié
+        if (c == null || !enabled(setting(c))) return;
         if (handler == null) {
             HandlerThread t = new HandlerThread("RadioDash-stock");
             t.start();
             handler = new Handler(t.getLooper());
         }
-        if (stockAnnounced) announced = true;
+        if (stockAnnounced) ANNOUNCED.set(true);
         handler.removeCallbacks(CHECK);
         handler.postDelayed(CHECK, CHECK_DELAY_MS);
     }
@@ -116,8 +124,7 @@ public final class StockRadio {
         try {
             Context c = app;
             if (c == null) return;
-            boolean took = announced;
-            announced = false;
+            boolean took = ANNOUNCED.getAndSet(false);
             boolean onTop = STOCK_UI.equals(topPackage(c));
             MediaController mc = token == null ? null : new MediaController(c, token);
             PlaybackState ps = mc == null ? null : mc.getPlaybackState();
@@ -157,14 +164,17 @@ public final class StockRadio {
      * avec le paquet qui vient de prendre la source. Elle prévient même quand MG4Radio était en pause (pas de focus à
      * perdre). Branchée seulement si son écouteur est une interface ; sinon, seule la perte de focus déclenche.
      */
-    private static void listenSources(Context c) {
+    private static synchronized void listenSources(Context c) {
+        if (listening) return;
         try {
             AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
             Method register = null;
             for (Method m : AudioManager.class.getMethods()) {
                 if ("registerAudioSourceChange".equals(m.getName()) && m.getParameterTypes().length == 2) { register = m; break; }
             }
-            if (am == null || register == null || !register.getParameterTypes()[0].isInterface()) {
+            if (am == null) return;
+            if (register == null || !register.getParameterTypes()[0].isInterface()) {
+                listening = true; // absente de ce firmware : inutile de la rechercher à chaque création du service
                 Log.i(TAG, "radio d'origine : pas d'annonce de source, seule la perte du focus déclenche");
                 return;
             }
@@ -189,6 +199,7 @@ public final class StockRadio {
                 }
             });
             register.invoke(am, sourceListener, null);
+            listening = true;
             Log.i(TAG, "radio d'origine : annonce de source écoutée");
         } catch (Throwable t) {
             Log.w(TAG, "radio d'origine, annonce de source : " + t);
