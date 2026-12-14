@@ -84,17 +84,22 @@ Why not let the tuner do it? The head unit has a *service following* option, but
 
 ### Easier to read while driving
 
-Larger and bolder station names under the pictures, the tile of the station playing filled with the accent colour, a larger play / pause button, and a darker veil under the player's text so it stays readable on any picture ([#16](https://github.com/Skittle6938/MG4Radio/issues/16) to [#19](https://github.com/Skittle6938/MG4Radio/issues/19)).
+Larger and bolder station names under the pictures, the tile of the station playing filled with the accent colour, and a darker veil under the player's text so it stays readable on any picture ([#16](https://github.com/Skittle6938/MG4Radio/issues/16) to [#19](https://github.com/Skittle6938/MG4Radio/issues/19)). The play / pause pill and the ◀ ▶ buttons have the size and place of MG4Dash's media widget: the pill on the left under the text, the arrows on the right ([#25](https://github.com/Skittle6938/MG4Radio/issues/25)). With 1 to 8 stations, the grid shows 2 rows of 4 bigger tiles ([#21](https://github.com/Skittle6938/MG4Radio/issues/21)).
+
+In DAB+, 4 bars in front of the ensemble name show the reception quality: amber when it gets worse, all off with *Not received* when the station is lost ([#22](https://github.com/Skittle6938/MG4Radio/issues/22)). The antenna stays for a few seconds after a station change, until the tuner gives a real measurement.
 
 ### Settings in MG4Dash
 
 MG4Radio has no settings page of its own besides the ⚙ of the radio (RDS and DAB+ options of the stock app). The rest is set in MG4Dash:
 - **Colours and light mode**: MG4Radio follows MG4Dash's background and button colours and its light / dark / Auto mode, the next time it opens.
 - **Long press on MG4Dash's media card**: source and playback at startup (as when the car was switched off, always paused or always playing), *MG4Radio: DAB and FM as two sources* (the source button and the media card then treat them apart), *MG4Radio: AM band*, and the *FM station logos* settings described above.
+- **On older firmwares (for example SWI68)**, in the same place: *Switch off the stock radio (trial)*, and *Take the radio back from the stock radio (trial)* (MG4Dash 1.9.2 beta 11 or later, off by default): when the stock radio takes the tuner (its widget, its card or the source key), MG4Radio takes it back and plays again ([#26](https://github.com/Skittle6938/MG4Radio/pull/26)).
 
 MG4Radio's own texts follow the car's language: English, French, German, Spanish, Italian and Dutch.
 
 ### What's new
+
+**[1.6.5 beta 10](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.10)**: player buttons like MG4Dash's media widget (#25), favourites in 2 rows of 4 up to 8 stations (#21), a DAB+ reception indicator (#22), and, on older firmwares, taking the radio back from the stock radio (#26, trial, off by default, needs MG4Dash 1.9.2 beta 11 or later).
 
 **[1.6.5 beta 9](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.9)**: more FM logos: SVG logos with an internal stylesheet, and logos named after their code and the station name (Portugal, MG4Dash #210).
 
