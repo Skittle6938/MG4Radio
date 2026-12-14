@@ -89,6 +89,34 @@ public class SignalTest {
     }
 
     /**
+     * Début d'une lecture du tuner (reset, à chaque logcat lancé) : un accord a pu passer sans être vu (FM vers DAB+,
+     * station changée au volant radio fermée). La qualité 0 du calage donne l'antenne, pas « Non reçue », et la mesure
+     * d'avant n'est plus montrée (relecture MG4Radio beta 10, M2).
+     */
+    @Test public void readingStartWaitsForARealReading() {
+        long t = 9_000_000;
+        Signal.reset(t - 60_000);
+        // Dernière mesure avant de quitter le lecteur : station perdue
+        Signal.frame(new int[]{0x0c, 0, 2, 0, 0}, t);
+        assertArrayEquals(new int[]{Signal.LOST, 0}, Signal.now(t + 500));
+        // Retour 3 s plus tard, lecture relancée : l'ancienne mesure est oubliée
+        Signal.reset(t + 3_000);
+        assertArrayEquals(new int[]{Signal.UNKNOWN, 0}, Signal.now(t + 3_000));
+        // Accord fait avant, la station cale : qualité 0, toujours l'antenne
+        Signal.frame(new int[]{0x0c, 0, 0, 0, 0}, t + 4_000);
+        assertArrayEquals(new int[]{Signal.UNKNOWN, 0}, Signal.now(t + 4_000));
+        // Première vraie mesure : les barres tout de suite
+        Signal.frame(new int[]{0x0c, 0x64, 0, 0, 0}, t + 6_000);
+        assertArrayEquals(new int[]{Signal.GOOD, 4}, Signal.now(t + 6_000));
+        // Station vraiment perdue : « Non reçue » seulement une fois le délai passé
+        Signal.reset(t + 20_000);
+        Signal.frame(new int[]{0x0c, 0, 2, 0, 0}, t + 22_000);
+        assertArrayEquals(new int[]{Signal.UNKNOWN, 0}, Signal.now(t + 22_000));
+        Signal.frame(new int[]{0x0c, 0, 2, 0, 0}, t + 20_000 + DabFallback.SETTLE_MS);
+        assertArrayEquals(new int[]{Signal.LOST, 0}, Signal.now(t + 20_000 + DabFallback.SETTLE_MS));
+    }
+
+    /**
      * Branchements : le fil du tuner nourrit l'indicateur ; le lecteur DAB+ à l'écran fait lire le tuner, sans rien
      * écrire (pas même l'état d'une panne de lecture) ; la mise en arrière-plan arrête la lecture qu'il demandait.
      */
@@ -98,6 +126,8 @@ public class SignalTest {
         // la ligne rejouée par logcat -T 1 au (re)démarrage de la lecture n'est pas montrée comme mesure du moment
         assertTrue(rec.contains("boolean replay = true;"));
         assertTrue(rec.contains("if (j != null) j.tick(now);\n                    replay = false;"));
+        // chaque logcat lancé ouvre le délai d'un accord : ce qui a précédé la lecture n'a pas été vu
+        assertTrue(rec.contains("logcat = p;\n                }\n                Signal.reset(began);"));
         assertTrue(rec.contains("if (restarts > RESTARTS_MAX && (logOn || fallbackOn)) { failed = true; state(c, \"error;logcat\"); }"));
         int viewing = rec.indexOf("static synchronized void viewing(boolean on) {");
         assertTrue(viewing > 0);
@@ -105,8 +135,16 @@ public class SignalTest {
         assertFalse(body.contains("state("));
         assertFalse(body.contains("Settings"));
         String dash = read("helper/src/app/mg4dash/radiodash/RadioDash.java");
-        assertTrue(dash.contains("boolean dab = shownBand(a) == 4;\n        Reception.viewing(dab);"));
+        assertTrue(dash.contains("boolean dab = shownBand(a) == 4;\n        Reception.viewing(dab && resumed);"));
         assertTrue(dash.contains("Reception.viewing(false);"));
+        // radio en arrière-plan : un rafraîchissement posté après onPause ne relance ni la boucle ni la lecture (m3)
+        assertTrue(dash.contains("current = a;\n        resumed = true;"));
+        assertTrue(dash.contains("resumed = false;\n        main.removeCallbacks(tick);"));
+        assertTrue(dash.contains("if (a == null || !resumed) return;"));
+        // antenne, nom et « Non reçue » cherchés dans le lecteur, pas dans la liste DAB+ d'origine posée à côté (m4)
+        assertTrue(dash.contains("View icon = byName(player, a, \"iv_radio_dab_type\");"));
+        assertTrue(dash.contains("View name = byName(player, a, \"tv_dab_radio_ensemble_name\");"));
+        assertTrue(dash.contains("View lost = player.findViewWithTag(\"rd_signal_lost\");"));
         assertTrue(dash.contains("dabInfo(a);\n                signal(a);"));
         // « Non reçue » dans les six langues de Radio Dash
         int i18n = dash.indexOf("{\"Not received\", \"Non reçue\", \"Kein Empfang\", \"Sin recepción\", \"Non ricevuta\", \"Geen ontvangst\"}");
@@ -118,7 +156,9 @@ public class SignalTest {
             int name = xml.indexOf("@id/tv_dab_radio_ensemble_name"), lost = xml.indexOf("android:tag=\"rd_signal_lost\"");
             assertTrue(f, name > 0 && lost > name);
             String line = xml.substring(xml.lastIndexOf('\n', name), xml.indexOf('\n', name));
-            assertTrue(f, line.contains("android:layout_width=\"0.0dip\" android:layout_weight=\"1.0\""));
+            // à la taille de son texte avec un poids : en largeur 0, un nouveau texte (« · 6D ») restait coupé (M1)
+            assertTrue(f, line.contains("android:layout_width=\"wrap_content\" android:layout_weight=\"1.0\""));
+            assertFalse(f, line.contains("android:layout_width=\"0.0dip\""));
             assertTrue(f, line.contains("android:ellipsize=\"end\""));
             String row = xml.substring(xml.lastIndexOf("<LinearLayout", name), name);
             assertTrue(f, row.contains("android:layout_width=\"wrap_content\""));

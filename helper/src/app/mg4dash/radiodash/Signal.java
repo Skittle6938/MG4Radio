@@ -9,8 +9,9 @@ package app.mg4dash.radiodash;
  * ou qualité 0).
  *
  * L'antenne reste tant que rien de sûr n'est mesuré : pendant les 8 s qui suivent un accord (trame 01, la qualité y
- * reste à 0 le temps de caler), sauf si une vraie mesure arrive avant ; et sans mesure depuis 6 s (lecture du tuner
- * pas encore lancée, ou arrêtée).
+ * reste à 0 le temps de caler), sauf si une vraie mesure arrive avant ; pareil au début de chaque lecture du journal
+ * du tuner (reset : un accord a pu passer sans être vu, par exemple en passant de FM à DAB+ ou en changeant de
+ * station au volant radio fermée) ; et sans mesure depuis 6 s (lecture du tuner pas encore lancée, ou arrêtée).
  */
 final class Signal {
     private Signal() {}
@@ -60,6 +61,16 @@ final class Signal {
         if (f[0] == 0x01) { tunedAt = now; return; }
         if (f[0] != 0x0c) return;
         last = new long[]{now, f.length > 1 ? f[1] : 0, f.length > 2 ? f[2] : 0};
+    }
+
+    /**
+     * Début d'une lecture du journal du tuner (Reception.read, à chaque logcat lancé) : ce qui s'est passé avant n'a
+     * pas été vu. L'ancienne mesure est oubliée et le délai d'un accord s'ouvre : l'antenne reste jusqu'à une vraie
+     * mesure, au plus DabFallback.SETTLE_MS, au lieu de « Non reçue » pendant que la station cale.
+     */
+    static void reset(long now) {
+        tunedAt = now;
+        last = null;
     }
 
     /** Ce que montre l'indicateur maintenant (voir shown). */

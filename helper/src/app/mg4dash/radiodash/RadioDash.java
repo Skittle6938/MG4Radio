@@ -110,6 +110,8 @@ public final class RadioDash {
 
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static Activity current;
+    /** Entre onResume et onPause (fil principal) : le rafraîchissement ne tourne qu'avec la radio devant. */
+    private static boolean resumed;
     private static MediaBrowser browser;
     private static MediaController controller;
     private static Bitmap art;
@@ -162,6 +164,7 @@ public final class RadioDash {
 
     public static void onResume(Activity a) {
         current = a;
+        resumed = true;
         try {
             // Thème changé dans MG4Dash : on reconstruit l'écran avec les nouvelles couleurs
             if (Palette.load(a)) { a.recreate(); return; }
@@ -175,6 +178,7 @@ public final class RadioDash {
     }
 
     public static void onPause(Activity a) {
+        resumed = false;
         main.removeCallbacks(tick);
         if (scan != null) scan.stop(true, "radio en arrière-plan");
         Reception.viewing(false);   // plus de lecteur DAB+ à l'écran : son indicateur ne lit plus le tuner
@@ -184,7 +188,9 @@ public final class RadioDash {
     private static final Runnable tick = new Runnable() {
         @Override public void run() {
             Activity a = current;
-            if (a == null) return;
+            // Radio en arrière-plan : un rafraîchissement posté après onPause (tune, mise en page, attente de la grille)
+            // ne relance pas la boucle ; onResume la relance
+            if (a == null || !resumed) return;
             try {
                 // Thème auto : MG4Dash republie le thème quand les feux s'allument ou s'éteignent,
                 // même si la radio reste affichée ; on le relit ici et on redessine l'écran.
@@ -672,16 +678,21 @@ public final class RadioDash {
     /**
      * Indicateur de réception du lecteur DAB+ (MG4Radio #22) : 4 barres à la place de l'antenne devant le multiplex,
      * orange quand la réception se dégrade, éteintes avec « Non reçue » quand la station est perdue ; l'antenne tant
-     * que rien de sûr n'est mesuré (Signal). Lecteur DAB+ à l'écran, le journal du tuner est lu (Reception.viewing).
+     * que rien de sûr n'est mesuré (Signal). Lecteur DAB+ à l'écran et radio devant (entre onResume et onPause), le
+     * journal du tuner est lu (Reception.viewing) ; sinon la lecture s'arrête, sauf relevé ou bascule allumés.
      */
     private static void signal(Activity a) {
         boolean dab = shownBand(a) == 4;
-        Reception.viewing(dab);
+        Reception.viewing(dab && resumed);
         if (!dab) return;
-        View icon = byName(a, "iv_radio_dab_type");
+        // Dans le lecteur seulement : iv_radio_dab_type est aussi l'icône des lignes de la liste DAB+ d'origine
+        // (fl_dab_list, à côté de fragment_container), qui garderaient les barres pendant un changement de bande
+        View player = byName(a, "fragment_container");
+        if (player == null) return;
+        View icon = byName(player, a, "iv_radio_dab_type");
         if (icon == null) return;
-        View name = byName(a, "tv_dab_radio_ensemble_name");
-        View lost = a.getWindow().getDecorView().findViewWithTag("rd_signal_lost");
+        View name = byName(player, a, "tv_dab_radio_ensemble_name");
+        View lost = player.findViewWithTag("rd_signal_lost");
         int[] s = Signal.now(android.os.SystemClock.elapsedRealtime());
         if (s[0] == Signal.UNKNOWN) {
             if (icon.getBackground() instanceof SignalBars) {
@@ -2447,9 +2458,21 @@ public final class RadioDash {
      * il est appelé une vingtaine de fois par image dans watchSquare, d'où l'id gardé en cache (il ne change pas).
      */
     private static View byName(Activity a, String name) {
+        int id = idOf(a, name);
+        return id == 0 ? null : a.findViewById(id);
+    }
+
+    /** Même chose sous root seulement (le lecteur, sans la liste DAB+ d'origine posée à côté). */
+    private static View byName(View root, Activity a, String name) {
+        int id = idOf(a, name);
+        return id == 0 ? null : root.findViewById(id);
+    }
+
+    /** Id de la radio par son nom (0 si la radio ne l'a pas), gardé en cache. */
+    private static int idOf(Activity a, String name) {
         Integer id = ids.get(name);
         if (id == null) { id = a.getResources().getIdentifier(name, "id", a.getPackageName()); ids.put(name, id); }
-        return id == 0 ? null : a.findViewById(id);
+        return id;
     }
     private static final java.util.Map<String, Integer> ids = new java.util.concurrent.ConcurrentHashMap<>();
 

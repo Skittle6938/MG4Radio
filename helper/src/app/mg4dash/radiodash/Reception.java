@@ -378,9 +378,11 @@ public final class Reception {
                     if (reader != r) break;
                     logcat = p;
                 }
+                Signal.reset(began);   // rien n'a été vu avant cette lecture : l'indicateur attend une vraie mesure
                 BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream(), "ISO-8859-1"), 8192);
                 String line;
-                // -T 1 : la première ligne peut être une trame ancienne, rejouée ; l'indicateur ne la prend pas
+                // -T 1 : la première ligne peut être une trame ancienne, rejouée ; l'indicateur ne la prend pas (une trame
+                // récente ainsi laissée ne coûte que 2 s d'antenne, reset ayant ouvert le délai d'un accord)
                 boolean replay = true;
                 while (reader == r && (line = in.readLine()) != null) {
                     if (failed) {   // la lecture remarche : l'état « error;logcat » ne doit pas rester
