@@ -72,7 +72,8 @@ final class LogoBack {
      * Couleur du bord d'une plaque ; null si le logo n'en est pas une. Points pris sur trois anneaux du cadre : le
      * tout premier rang (sa couleur seulement, s'il n'est pas presque transparent), le deuxième et celui à d points du
      * bord (d = 2 % du petit côté, au moins 2), tous deux pleins. Les deux premiers anneaux s'arrêtent à d des coins,
-     * le troisième va jusqu'à (d, d) de chaque coin : un coin arrondi de rayon plus de 3,4 d environ n'est pas droit.
+     * le troisième va jusqu'à (d, d) de chaque coin. Un coin arrondi de rayon plus de d + 1 + √(2d) environ n'est pas
+     * droit : le point (d, 1) du deuxième anneau sort du logo (10 points sur un logo de 320, où d = 6).
      */
     static Integer plate(int[] px, int w, int[] b) {
         int bw = b[2] - b[0] + 1, bh = b[3] - b[1] + 1;
