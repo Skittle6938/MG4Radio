@@ -734,8 +734,8 @@ public final class FmLogo {
     }
 
     /**
-     * Station DAB+ sans logo diffusé : cherche son logo dans la collection, en tâche de fond, une station après
-     * l'autre. Rien si le téléchargement est coupé, si la station a déjà été cherchée sans succès (14 jours) ou si
+     * Station DAB+ : cherche son logo dans la collection (il passe avant celui que la station diffuse), en tâche de
+     * fond, une station après l'autre. Rien si le téléchargement est coupé, si la station a déjà été cherchée sans succès (14 jours) ou si
      * le logo est déjà là. À l'arrivée, la liste et la session média se mettent à jour.
      */
     static void wantSid(final Context ctx, final long sid) {

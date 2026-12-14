@@ -61,7 +61,7 @@ The country comes from MG4Dash (found from the car's position, or chosen by hand
 
 Nothing is looked up while you go through stations quickly: only once you stay on one. A station without a logo shows its name and frequency, as before.
 
-**DAB+** stations send their own pictures (slideshow, logo). A DAB+ station that sends **no logo of its own** gets the same logo as in FM: same station code (the DAB+ service code of a station often matches its FM code), or else the same name (useful when the codes differ). On the player and on MG4Dash's media card, it replaces the last slideshow picture once that picture is more than 5 minutes old.
+**DAB+** stations send their own pictures (slideshow, logo). They also get the same logo as in FM, which is usually the real logo of the station: same station code (the DAB+ service code of a station often matches its FM code), or else the same name (useful when the codes differ). It is downloaded the same way when the station was never heard in FM. This logo comes **before the one the station sends**, which only shows while the FM logo is not there yet, or when there is none. On the station tiles, the logo comes first, then the last slideshow picture. On the player and on MG4Dash's media card, a slideshow picture received less than 5 minutes ago comes first, then the logo, then the last slideshow picture.
 
 **Where logos show**: on the station tiles, in the player, and on MG4Dash's media card (MG4Dash chooses how: *On the right* or *Watermark*). Every downloaded logo sits on a plain card, so a white logo stays visible in light mode.
 
@@ -348,7 +348,7 @@ DAB+ stations only broadcast their slideshow image every 10–30 seconds. Withou
 
 This patch also **remembers the last image received for each station** and restores it immediately the next time you tune to that station, so the artwork is visible right away. (The first time you ever hear a station, you still have to wait for its first broadcast — see the 10–60 s note above.)
 
-> **MG4Radio 1.6.2 beta 8 and later:** a remembered slideshow image is only restored while it is less than 5 minutes old. Older ones give way to the station logo (SPI), or to no image when the station has never sent a logo.
+> **MG4Radio 1.6.2 beta 8 and later:** a remembered slideshow image only comes first while it is less than 5 minutes old. Older ones give way to the station logo (since 1.6.5 beta 10, the one from the FM logo collection first, then the one the station sends), and stay on screen when there is no logo.
 
 ##### Image cropping
 

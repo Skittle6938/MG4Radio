@@ -303,14 +303,20 @@ public class FmLogoTest {
         assertTrue(FmLogo.askNow(5_000L, 100));                   // horloge repartie de zéro
     }
 
-    /** Lecteur, session et liste : logo diffusé d'abord, sinon logo téléchargé, et la marque « logo » pour MG4Dash. */
+    /**
+     * Lecteur, session et liste : logo de la collection (celui de la FM) d'abord, demandé s'il manque, sinon logo
+     * diffusé (SPI), et la marque « logo » pour MG4Dash ; l'empreinte des cases suit le même ordre.
+     */
     @Test public void dabUsesTheDownloadedLogoWhenTheStationSendsNone() throws Exception {
         String art = new String(Files.readAllBytes(new File("../helper/src/app/mg4dash/radiodash/Art.java").toPath()), "UTF-8");
         int at = art.indexOf("private static Bitmap stationLogo(");
         assertTrue(at > 0);
         String body = art.substring(at, art.indexOf("\n    }\n", at));
-        assertTrue(body.indexOf("logo(c, sid)") < body.indexOf("FmLogo.forSid(c, sid)"));
-        assertTrue(body.contains("FmLogo.wantSid(c, sid)"));
+        assertTrue(body.indexOf("FmLogo.forSid(c, sid)") < body.indexOf("FmLogo.wantSid(c, sid)"));
+        assertTrue(body.indexOf("FmLogo.wantSid(c, sid)") < body.indexOf("return logo(c, sid);"));
+        int key = art.indexOf("static String tileKey(");
+        String keyBody = art.substring(key, art.indexOf("\n    }\n", key));
+        assertTrue(keyBody.indexOf("FmLogo.hasSid(c, sid)") < keyBody.indexOf("logoBean(c, sid)"));
         assertEquals(3, art.split("stationLogo\\(c, sid\\)", -1).length);   // forPlayer et forTile
         assertTrue(art.contains("putString(FmLogo.KIND_KEY"));
         String smali = new String(Files.readAllBytes(new File("../dash/smali/com/saicmotor/radio/service/RadioMBService.smali").toPath()), "UTF-8");

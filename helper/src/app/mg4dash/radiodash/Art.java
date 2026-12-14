@@ -28,6 +28,8 @@ import java.util.Map;
  * de la station, sinon la dernière image gardée. Lecteur et MG4Dash (session média) : diaporama récent, sinon logo,
  * sinon la dernière image du diaporama (la même que la liste). Liste des stations :
  * logo d'abord (il identifie la station), sinon la dernière image du diaporama, sinon le nom seul.
+ * Logo : celui de la collection de logos, la même base que la FM (FmLogo, en général le vrai logo de la station), avant
+ * celui que la station diffuse (SPI), qui ne sert qu'en attendant ou à défaut (choix du propriétaire, 14/12/2026).
  *
  * Branché dans le smali : DabTunerCallback.onDabSlideShowChanged → live() ; RadioMBService.toSetSessionMetadataDabBitmap
  * → session() ; RadioMBService.toSetSessionMetadataDabTitle → current().
@@ -116,8 +118,9 @@ public final class Art {
     // ── Choix de l'image ─────────────────────────────────────────────────────
 
     /**
-     * Lecteur et session média : diaporama de moins de 5 minutes, sinon logo SPI, sinon la dernière image du diaporama
-     * gardée pour la station (comme la case de la liste), plutôt que rien : beaucoup de multiplexes n'envoient aucun logo.
+     * Lecteur et session média : diaporama de moins de 5 minutes, sinon logo de la station (collection, sinon SPI),
+     * sinon la dernière image du diaporama gardée pour la station (comme la case de la liste), plutôt que rien :
+     * beaucoup de multiplexes n'envoient aucun logo.
      */
     static Bitmap forPlayer(Context c, long sid) {
         if (sid <= 0) return null;
@@ -128,15 +131,15 @@ public final class Art {
     }
 
     /**
-     * Logo de la station : celui qu'elle diffuse (SPI), sinon celui de la collection de logos (la même base que la
-     * FM, FmLogo), demandé en tâche de fond s'il n'est pas encore là.
+     * Logo de la station : celui de la collection de logos (la même base que la FM, FmLogo : celui de la station
+     * écoutée en FM, ou téléchargé de la même façon sous le code du service DAB+), demandé en tâche de fond s'il n'est
+     * pas encore là ; en attendant, ou s'il n'y en a pas, celui que la station diffuse (SPI).
      */
     private static Bitmap stationLogo(Context c, long sid) {
-        Bitmap l = logo(c, sid);
+        Bitmap l = FmLogo.forSid(c, sid);
         if (l != null) return l;
-        l = FmLogo.forSid(c, sid);
-        if (l == null) FmLogo.wantSid(c, sid);
-        return l;
+        FmLogo.wantSid(c, sid);
+        return logo(c, sid);
     }
 
     /** Un logo téléchargé vient d'arriver : la session média de la station écoutée est remise à jour (cases : FmLogo.stamp). */
@@ -169,8 +172,9 @@ public final class Art {
     }
 
     /**
-     * Case de la liste : logo, sinon la dernière image du diaporama quel que soit son âge (beaucoup de multiplexes
-     * ne diffusent aucun logo SPI : la liste n'aurait plus que des noms), sinon null (la case montre le nom).
+     * Case de la liste : logo (collection, sinon SPI), sinon la dernière image du diaporama quel que soit son âge
+     * (beaucoup de multiplexes ne diffusent aucun logo SPI : la liste n'aurait plus que des noms), sinon null (la case
+     * montre le nom).
      */
     static Bitmap forTile(Context c, long sid) {
         if (sid <= 0) return null;
@@ -178,14 +182,14 @@ public final class Art {
         return l != null ? l : lastSlide(c, sid);
     }
 
-    /** Ce que montre la case : change quand un logo ou une image arrive. */
+    /** Ce que montre la case, dans l'ordre de forTile : change quand un logo ou une image arrive. */
     static String tileKey(Context c, long sid) {
+        if (FmLogo.hasSid(c, sid)) return "F";   // logo de la collection
         Object bean = logoBean(c, sid);
         if (bean != null) {
             byte[] buf = (byte[]) callQuiet(bean, "getmLogoBuffer");
             return "L" + (buf == null ? 0 : buf.length);
         }
-        if (FmLogo.hasSid(c, sid)) return "F";   // logo téléchargé
         long m = file(c, sid).lastModified();
         return m > 0 ? "S" + m : "-";
     }
