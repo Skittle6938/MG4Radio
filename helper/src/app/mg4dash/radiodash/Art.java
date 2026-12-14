@@ -24,9 +24,9 @@ import java.util.Map;
  *  - le logo SPI, diffusé à part avec le guide des programmes ; la radio le range par station dans sa base
  *    (RadioStorage.getDabLogoInfoList, table dab_logo_info_list_table) et le garde.
  *
- * Règle : une image du diaporama ne vaut que 5 minutes après son arrivée (ou jusqu'à la suivante). Ensuite, le logo
- * de la station, sinon la dernière image gardée. Lecteur et MG4Dash (session média) : diaporama récent, sinon logo,
- * sinon la dernière image du diaporama (la même que la liste). Liste des stations :
+ * Règle : une image du diaporama (en général la pochette ou l'émission en cours) ne vaut que 5 minutes après son
+ * arrivée (ou jusqu'à la suivante). Lecteur et MG4Dash (session média) : diaporama récent, sinon logo, sinon rien : une
+ * pochette plus vieille ne correspond plus à ce qui passe (choix du propriétaire, 14/12/2026). Liste des stations :
  * logo d'abord (il identifie la station), sinon la dernière image du diaporama, sinon le nom seul.
  * Logo : celui de la collection de logos, la même base que la FM (FmLogo, en général le vrai logo de la station), avant
  * celui que la station diffuse (SPI), qui ne sert qu'en attendant ou à défaut (choix du propriétaire, 14/12/2026).
@@ -118,16 +118,13 @@ public final class Art {
     // ── Choix de l'image ─────────────────────────────────────────────────────
 
     /**
-     * Lecteur et session média : diaporama de moins de 5 minutes, sinon logo de la station (collection, sinon SPI),
-     * sinon la dernière image du diaporama gardée pour la station (comme la case de la liste), plutôt que rien :
-     * beaucoup de multiplexes n'envoient aucun logo.
+     * Lecteur et session média : diaporama reçu il y a moins de 5 minutes, sinon logo de la station (collection, sinon
+     * SPI), sinon rien (le lecteur montre son icône radio) : une pochette plus vieille ne correspond plus à ce qui passe.
      */
     static Bitmap forPlayer(Context c, long sid) {
         if (sid <= 0) return null;
         Bitmap s = slide(c, sid);
-        if (s != null) return s;
-        Bitmap l = stationLogo(c, sid);
-        return l != null ? l : lastSlide(c, sid);
+        return s != null ? s : stationLogo(c, sid);
     }
 
     /**
@@ -194,7 +191,7 @@ public final class Art {
         return m > 0 ? "S" + m : "-";
     }
 
-    /** Dernière image du diaporama gardée pour la station, même ancienne. */
+    /** Dernière image du diaporama gardée pour la station, même ancienne (cases de la liste seulement). */
     private static Bitmap lastSlide(Context c, long sid) {
         synchronized (Art.class) {
             if (sid == liveSid && liveBitmap != null && !liveBitmap.isRecycled()) return liveBitmap;

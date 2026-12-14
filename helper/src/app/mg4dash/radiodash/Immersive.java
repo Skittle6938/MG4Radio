@@ -82,34 +82,62 @@ final class Immersive {
         }
     }
 
-    /** Logo transparent posé sur un fond uni : blanc sous un logo sombre, presque noir sinon. */
+    /**
+     * Logo téléchargé posé sur son fond (LogoBack, règle du propriétaire du 14/12/2026) : la couleur de son bord si
+     * c'est une plaque (carré ou rectangle plein, de couleur uniforme tout le tour), sinon le fond du thème de Dash,
+     * blanc ou presque noir si son bord s'y perd. Refait quand le thème change.
+     */
     static Bitmap opaque(Bitmap logo) {
+        int theme = themeBack();
         synchronized (opaqued) {
-            Bitmap out = opaqued.get(logo);
-            if (out != null && !out.isRecycled()) return out;
-            out = Bitmap.createBitmap(logo.getWidth(), logo.getHeight(), Bitmap.Config.ARGB_8888);
-            out.eraseColor(background(logo));
-            new android.graphics.Canvas(out).drawBitmap(logo, 0, 0, null);
-            opaqued.put(logo, out);
-            return out;
+            Object[] known = opaqued.get(logo);
+            if (known != null && (Integer) known[0] == theme && !((Bitmap) known[1]).isRecycled()) return (Bitmap) known[1];
         }
+        int bg = LogoBack.backing(shapeOf(logo), theme);
+        Bitmap out = Bitmap.createBitmap(logo.getWidth(), logo.getHeight(), Bitmap.Config.ARGB_8888);
+        out.eraseColor(bg);
+        new android.graphics.Canvas(out).drawBitmap(logo, 0, 0, null);
+        synchronized (opaqued) {
+            opaqued.put(logo, new Object[]{theme, out});
+            backOf.put(out, bg);
+        }
+        return out;
     }
     /**
-     * Une version opaque par logo en mémoire (clé faible : elle part avec le logo). Le lecteur FM et le lecteur DAB+
-     * en demandent chacun une à chaque rafraîchissement : une seule place les ferait recréer l'image toutes les 2 s.
+     * Une version opaque par logo en mémoire (clé faible : elle part avec le logo), avec le fond du thème pour lequel
+     * elle a été faite. Le lecteur FM et le lecteur DAB+ en demandent chacun une à chaque rafraîchissement : une seule
+     * place les ferait recréer l'image toutes les 2 s.
      */
-    private static final java.util.Map<Bitmap, Bitmap> opaqued = new java.util.WeakHashMap<>();
+    private static final java.util.Map<Bitmap, Object[]> opaqued = new java.util.WeakHashMap<>();
+    /** Fond de chaque version opaque : c'est aussi la couleur du prolongement à gauche dans le lecteur. */
+    private static final java.util.Map<Bitmap, Integer> backOf = new java.util.WeakHashMap<>();
+    /** Forme de chaque logo (plaque, points du bord), calculée une fois. */
+    private static final java.util.Map<Bitmap, LogoBack.Shape> shapes = new java.util.WeakHashMap<>();
 
-    static int background(Bitmap logo) { return backing(luma(logo)); }
+    private static LogoBack.Shape shapeOf(Bitmap logo) {
+        synchronized (shapes) {
+            LogoBack.Shape s = shapes.get(logo);
+            if (s != null) return s;
+        }
+        int w = logo.getWidth(), h = logo.getHeight();
+        int[] px = new int[w * h];
+        logo.getPixels(px, 0, w, 0, 0, w, h);
+        LogoBack.Shape s = LogoBack.shape(px, w, h);
+        synchronized (shapes) { shapes.put(logo, s); }
+        return s;
+    }
 
-    /** Fond uni d'un logo selon sa luminosité moyenne : blanc sous un logo sombre, presque noir sinon. */
-    static int backing(int logoLuma) { return logoLuma >= 0 && logoLuma < DARK_LOGO ? 0xFFFFFFFF : 0xFF0B0E14; }
+    /** Fond du thème de Dash sous un logo : la couleur de panneau du thème choisi (clair ou sombre). */
+    static int themeBack() { return 0xFF000000 | Palette.map(0xFF12161F); }
 
-    /** Sous cette luminosité moyenne (0 à 255) un logo est sombre. */
-    static final int DARK_LOGO = 70;
-
-    /** Luminosité moyenne (0 à 255) des points opaques d'un logo ; -1 s'il n'en a aucun. */
-    static int luma(Bitmap logo) { return shades(logo)[3]; }
+    /** Couleur du prolongement à gauche : le fond d'un logo, sinon la couleur moyenne du bord gauche de l'image. */
+    private static int edgeOf(Bitmap art, Bitmap shown) {
+        synchronized (opaqued) {
+            Integer bg = backOf.get(art);
+            if (bg != null) return bg;
+        }
+        return edgeColor(shown);
+    }
 
     /** Luminosité (0 à 255) d'une couleur. */
     static int luma(int color) {
@@ -245,7 +273,7 @@ final class Immersive {
                 // Image recadrée à la taille du panneau dans placeFade (rappelé à chaque mise en page)
                 pic.setScaleType(ImageView.ScaleType.FIT_END);
                 shownFor = 0;
-                edge = edgeColor(art);
+                edge = edgeOf(art, art);
                 Integer v = vividColor(art);
                 accent = v != null ? v : Palette.accent();
                 artAccent = accent;
@@ -353,7 +381,7 @@ final class Immersive {
             shownFor = w * 10000 + h;
             Bitmap img = cropBars(art, w, h);
             pic.setImageBitmap(img);
-            int edge = edgeColor(img);
+            int edge = edgeOf(art, img);
             holder.setBackgroundColor(edge);
             fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{edge, edge & 0x00FFFFFF}));
         }

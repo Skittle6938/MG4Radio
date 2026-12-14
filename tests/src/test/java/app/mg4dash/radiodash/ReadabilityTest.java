@@ -106,9 +106,9 @@ public class ReadabilityTest {
         assertEquals(-1, Immersive.shades(grid(4, 4, T), 4)[3]);
         // Le fond contraste : presque noir et blanc
         assertTrue(Immersive.luma(Immersive.CARD_DARK) < 30 && Immersive.luma(Immersive.CARD_LIGHT) > 240);
-        // Lecteur : règle inchangée (blanc sous un logo sombre, presque noir sinon)
-        assertEquals(0xFFFFFFFF, Immersive.backing(Immersive.luma(0xFF000000)));
-        assertEquals(0xFF0B0E14, Immersive.backing(Immersive.luma(0xFFFFFFFF)));
+        // Lecteur : sa propre règle (LogoBackTest), mêmes blanc et presque noir que les cases
+        assertEquals(Immersive.CARD_LIGHT, LogoBack.WHITE);
+        assertEquals(Immersive.CARD_DARK, LogoBack.BLACK);
         // La même image dans les deux bandes, et un fond que la recoloration du thème ne touche pas
         String src = read("helper/src/app/mg4dash/radiodash/RadioDash.java");
         assertTrue(src.contains("if (b != null && FmLogo.isLogo(b)) {"));
