@@ -96,9 +96,10 @@ public class ReceptionTest {
         assertTrue(Reception.enabled("1"));
         assertTrue(Reception.enabled(" 1 "));
         String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Reception.java").toPath()), "UTF-8");
-        // Le fichier n'existe (et la mesure FM n'écrit) que si la clé est à 1 ; la bascule lit le tuner sans écrire
+        // Le fichier n'existe (et la mesure FM n'écrit) que si la clé est à 1 ; la bascule et l'indicateur du lecteur
+        // DAB+ (MG4Radio #22) lisent le tuner sans écrire
         assertTrue(src.contains("if (log && journal == null) {"));
-        assertTrue(src.contains("boolean read = log || fallback;"));
+        assertTrue(src.contains("boolean read = logOn || fallbackOn || viewing;"));
         assertTrue(src.contains("if (j == null || signal == null) return;"));
         // La mesure FM n'écrit jamais elle-même le fichier (elle arrive sur le fil du tuner)
         int fm = src.indexOf("public static void fm(Object signal)"), end = src.indexOf("private static Method storageInstance;");

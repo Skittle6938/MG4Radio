@@ -21,9 +21,10 @@ import android.widget.TextView;
 /**
  * Lecteur « Immersif » (réglage « Lecteur de l'accueil » de MG4Dash, partagé avec l'accueil) : comme
  * le lecteur d'Android Auto, l'image de la station couvre tout le panneau, prolongée par la couleur de
- * son bord ; textes en blanc par-dessus, bouton lecture en pilule et icônes précédent / suivant
- * blanches, à la couleur vive de l'image. Les vues d'origine (et leurs identifiants) restent en place :
- * on pose seulement l'image derrière le panneau et on change leurs fonds.
+ * son bord ; textes en blanc par-dessus, bouton lecture en pilule à la couleur vive de l'image et icônes
+ * précédent / suivant blanches, placés et dimensionnés comme sur le widget média de MG4Dash (MG4Radio #25).
+ * Les vues d'origine (et leurs identifiants) restent en place : on pose seulement l'image derrière le panneau
+ * et on change leurs fonds.
  */
 final class Immersive {
     private static final String TAG_HOLDER = "rd_imm";
@@ -386,7 +387,8 @@ final class Immersive {
     private static void whiteTexts(View v) {
         if (v instanceof TextView && !(v instanceof android.widget.Button)) {
             TextView t = (TextView) v;
-            if (t.getCurrentTextColor() != IMG_WHITE && !isAccentText(t)) t.setTextColor(0xFFF2F2F2);
+            // « Non reçue » (indicateur de réception, MG4Radio #22) garde son rouge
+            if (t.getCurrentTextColor() != IMG_WHITE && !isAccentText(t) && !"rd_signal_lost".equals(t.getTag())) t.setTextColor(0xFFF2F2F2);
             t.setShadowLayer(8f, 0f, 2f, 0xE6000000);
         }
         if (v instanceof ViewGroup) {
@@ -420,6 +422,12 @@ final class Immersive {
 
     private static void styleButtons(Activity a, View root) { styleButtons(a, root, Color.WHITE); }
 
+    /**
+     * Mêmes mesures que le widget média de MG4Dash (MediaStyle) : pilule de 160 x 76 dp aux coins de 38 dp, icône
+     * de 36 dp en #1A1A1A ; précédent / suivant dans des cases de 80 x 80 dp, icône de 44 dp (MG4Radio #25).
+     */
+    static final int PILL_W_DP = 160, PILL_H_DP = 76, PILL_RADIUS_DP = 38, SKIP_ICON_DP = 44;
+
     private static void styleButtons(Activity a, View root, int iconColor) {
         for (String n : new String[]{"btn_dab_previous", "btn_previous"}) icon(a, root, n, "rd_ic_prev", iconColor);
         for (String n : new String[]{"btn_dab_next", "btn_next"}) icon(a, root, n, "rd_ic_next", iconColor);
@@ -427,12 +435,14 @@ final class Immersive {
             View p = find(root, n);
             if (!(p instanceof ImageView)) continue;
             GradientDrawable pill = new GradientDrawable();
-            pill.setCornerRadius(dp(a, 50));
+            pill.setCornerRadius(dp(a, PILL_RADIUS_DP));
             pill.setColor(accent);
             p.setBackground(pill);
             ((ImageView) p).setImageTintList(ColorStateList.valueOf(0xFF1A1A1A));
             ViewGroup.LayoutParams lp = p.getLayoutParams();
-            if (lp.width != dp(a, 200)) { lp.width = dp(a, 200); lp.height = dp(a, 100); p.setLayoutParams(lp); }
+            if (lp.width != dp(a, PILL_W_DP) || lp.height != dp(a, PILL_H_DP)) {
+                lp.width = dp(a, PILL_W_DP); lp.height = dp(a, PILL_H_DP); p.setLayoutParams(lp);
+            }
         }
     }
 
@@ -449,7 +459,7 @@ final class Immersive {
         b.setTag(ICON_COLOR, color);
         LayerDrawable ld = new LayerDrawable(new Drawable[]{ic});
         ld.setLayerGravity(0, Gravity.CENTER);
-        ld.setLayerSize(0, dp(a, 56), dp(a, 56));
+        ld.setLayerSize(0, dp(a, SKIP_ICON_DP), dp(a, SKIP_ICON_DP));
         b.setBackground(ld);
         b.setTag(ld);
     }

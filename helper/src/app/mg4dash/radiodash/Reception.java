@@ -43,8 +43,9 @@ import java.util.regex.Pattern;
  *   hh:mm:ss;M;kHz;signalStrength;usn;wam        une mesure FM, toutes les 2 s
  *   hh:mm:ss;B;évènement                         bascule DAB+ → FM (DabFallback) : fm, try, fail, dab, user, nofm
  *
- * Le même fil de lecture donne ses mesures à la bascule DAB+ → FM (éteinte par défaut) : allumée, le journal du
- * tuner est lu même relevé éteint, sans rien écrire.
+ * Le même fil de lecture donne ses mesures à la bascule DAB+ → FM (éteinte par défaut) et à l'indicateur de réception
+ * du lecteur DAB+ (Signal, MG4Radio #22) : bascule allumée, ou lecteur DAB+ à l'écran, le journal du tuner est lu même
+ * relevé éteint, sans rien écrire.
  */
 public final class Reception {
     private static final String TAG = "RadioDash";
@@ -246,13 +247,16 @@ public final class Reception {
     private static Context app;
     /** Non null = relevé allumé. */
     private static volatile Journal journal;
-    /** Non null = lecture du journal du tuner en cours (pour le relevé ou pour la bascule DAB+ → FM). */
+    /** Non null = lecture du journal du tuner en cours (pour le relevé, la bascule DAB+ → FM ou l'indicateur du lecteur). */
     private static volatile Object reader;
     private static Process logcat;
+    /** Relevé et bascule demandés (clés à 1) ; lecteur DAB+ à l'écran (son indicateur de réception, MG4Radio #22). */
+    private static volatile boolean logOn, fallbackOn, viewing;
 
     /**
-     * Une fois par démarrage de la radio : suit les deux clés. Le journal du tuner n'est lu que si le relevé ou la
-     * bascule DAB+ → FM (éteinte par défaut, interrupteur en DAB+) le demande ; le fichier n'est écrit que si le relevé est à 1.
+     * Une fois par démarrage de la radio : suit les deux clés. Le journal du tuner n'est lu que si le relevé, la bascule
+     * DAB+ → FM (éteinte par défaut, interrupteur en DAB+) ou le lecteur DAB+ à l'écran (viewing) le demande ; le fichier
+     * n'est écrit que si le relevé est à 1.
      */
     static synchronized void watch(Context ctx) {
         if (watching || ctx == null) return;
@@ -277,6 +281,8 @@ public final class Reception {
         boolean log = enabled(setting(c, KEY));
         boolean fallback = DabFallback.enabled(setting(c, DabFallback.KEY));
         DabFallback.setEnabled(fallback);
+        logOn = log;
+        fallbackOn = fallback;
         if (log && journal == null) {
             final Journal j = new Journal();
             journal = j;
@@ -293,7 +299,22 @@ public final class Reception {
                 }
             }, "RadioDash-reception-stop").start();
         }
-        boolean read = log || fallback;
+        reading(c);
+    }
+
+    /**
+     * Lecteur DAB+ à l'écran ou non (RadioDash, à chaque rafraîchissement et à la mise en arrière-plan) : son indicateur
+     * de réception lit le journal du tuner, sans rien écrire. Relevé et bascule éteints, la lecture s'arrête avec lui.
+     */
+    static synchronized void viewing(boolean on) {
+        if (viewing == on) return;
+        viewing = on;
+        if (app != null) reading(app);
+    }
+
+    /** Lecture du journal du tuner lancée quand le relevé, la bascule ou l'indicateur la demande, arrêtée sinon. */
+    private static synchronized void reading(final Context c) {
+        boolean read = logOn || fallbackOn || viewing;
         if (read && reader == null) {
             final Object r = new Object();
             reader = r;
@@ -359,6 +380,8 @@ public final class Reception {
                 }
                 BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream(), "ISO-8859-1"), 8192);
                 String line;
+                // -T 1 : la première ligne peut être une trame ancienne, rejouée ; l'indicateur ne la prend pas
+                boolean replay = true;
                 while (reader == r && (line = in.readLine()) != null) {
                     if (failed) {   // la lecture remarche : l'état « error;logcat » ne doit pas rester
                         failed = false;
@@ -369,12 +392,14 @@ public final class Reception {
                     Journal j = journal;
                     if (f != null) {
                         DabFallback.frame(f, now);
+                        if (!replay) Signal.frame(f, now);
                         if (j != null) {
                             String time = time(line);
                             j.add(frames.row(time != null ? time : stamp("HH:mm:ss"), f), now);
                         }
                     }
                     if (j != null) j.tick(now);
+                    replay = false;
                 }
             } catch (Throwable t) {
                 if (reader == r) Log.w(TAG, "relevé de réception (lecture) : " + t);
@@ -383,7 +408,8 @@ public final class Reception {
             }
             if (reader != r) break;
             restarts = SystemClock.elapsedRealtime() - began < 60_000 ? restarts + 1 : 0;
-            if (restarts > RESTARTS_MAX) { failed = true; state(c, "error;logcat"); }
+            // Pour l'indicateur seul (relevé et bascule éteints), rien n'est écrit, pas même l'état
+            if (restarts > RESTARTS_MAX && (logOn || fallbackOn)) { failed = true; state(c, "error;logcat"); }
             try { Thread.sleep(restartDelayMs(restarts)); } catch (InterruptedException e) { break; }
         }
     }
