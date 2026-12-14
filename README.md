@@ -96,6 +96,8 @@ MG4Radio's own texts follow the car's language: English, French, German, Spanish
 
 ### What's new
 
+**[1.6.5 beta 9](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.9)**: more FM logos: SVG logos with an internal stylesheet, and logos named after their code and the station name (Portugal, MG4Dash #210).
+
 **[1.6.5 beta 8](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.8)**: the "Auto FM" switch moved to the stations header in DAB+, and a more reliable automatic switch from DAB+ to FM (#22).
 
 **[1.6.5 beta 7](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.7)**: easier to read while driving (#16 to #19), station logos in DAB+ too, and an automatic switch from DAB+ to FM when the DAB+ station is lost (#22, off by default; its button was in the top bar in this beta).
