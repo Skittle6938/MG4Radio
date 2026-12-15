@@ -103,17 +103,25 @@ public class StockRadioTest {
     }
 
     /**
-     * Éteint (MG4Radio seule, sans MG4Dash) : aucune inscription auprès du gestionnaire de sources du firmware. Retour
-     * d'une voiture SWI68 en 1.6.5-beta.10, clé absente : le widget radio d'origine finit sur un écran noir ou l'écran
-     * précédent, sans son. L'écouteur n'est inscrit qu'une fois la reprise allumée.
+     * Éteint (par défaut, avec ou sans MG4Dash) : aucune inscription auprès du gestionnaire de sources du firmware
+     * (PR 28). L'écouteur n'est inscrit qu'avec la clé à 1 : au démarrage du service, dès que la clé passe à 1 (suivi
+     * de la clé), ou à la première perte du son.
      */
     @Test public void sourceListenerOnlyWhenOn() throws Exception {
         String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/StockRadio.java").toPath()), "UTF-8");
         assertTrue(src.contains("if (on) listenSources(service);"));
         int gate = src.indexOf("if (c == null || !enabled(setting(c))) return;");
-        int listen = src.indexOf("listenSources(c);");
+        int listen = src.indexOf("if (!stockAnnounced) listenSources(c);");
         assertTrue(gate > 0 && listen > gate);
-        assertEquals("deux appels seulement, tous deux derrière la clé", 4, src.split("listenSources\\(").length);
+        assertTrue(src.contains("if (enabled(setting(c))) listenSources(c);"));
+        assertEquals("trois appels seulement, tous derrière la clé", 5, src.split("listenSources\\(").length);
+    }
+
+    /** Inscription comme la radio d'origine : avec un vrai Handler, jamais null (relecture de la PR 28, M3). */
+    @Test public void sourceListenerGetsARealHandler() throws Exception {
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/StockRadio.java").toPath()), "UTF-8");
+        assertTrue(src.contains("register.invoke(am, sourceListener, new Handler(Looper.getMainLooper()));"));
+        assertFalse(src.contains("register.invoke(am, sourceListener, null)"));
     }
 
     /** SWI69 (pas de lanceur hmi.launcher) : attach ne retient rien, donc la perte de focus ne déclenche rien. */

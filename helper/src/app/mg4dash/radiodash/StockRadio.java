@@ -4,12 +4,14 @@ import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.database.ContentObserver;
 import android.media.AudioManager;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
@@ -59,19 +61,25 @@ public final class StockRadio {
     private static Object sourceListener;
     /** Écouteur des sources déjà inscrit : une seule fois par processus, même si le service est recréé. */
     private static boolean listening;
+    /** Suivi de la clé déjà posé : une seule fois par processus. */
+    private static boolean observing;
 
     private StockRadio() {}
 
-    /** RadioMBService.onCreate (via Bands.session) : retient la session et écoute les changements de source. */
+    /**
+     * RadioMBService.onCreate (via Bands.session) : retient la session, suit la clé et, reprise allumée, écoute les
+     * changements de source du firmware.
+     */
     static void attach(Context service, MediaSession session) {
         try {
             if (!Focus.legacy(service)) return;
             app = service.getApplicationContext();
             token = session.getSessionToken();
             boolean on = enabled(setting(app));
-            // Éteint : on ne s'inscrit pas non plus auprès du gestionnaire de sources du firmware, dont on ne connaît
-            // pas la lecture des réponses de l'écouteur (false / 0 / null) ; schedule() l'inscrit une fois allumé.
+            // Éteint (par défaut) : rien n'est inscrit auprès du gestionnaire de sources du firmware (PR 28). La clé
+            // allumée plus tard (interrupteur, fin du mode maintenance) l'inscrit tout de suite (observe), sinon schedule().
             if (on) listenSources(service);
+            observe(app);
             Log.i(TAG, "radio d'origine : reprise " + (on ? "allumée" : "éteinte"));
         } catch (Throwable t) {
             Log.w(TAG, "radio d'origine : " + t);
@@ -113,7 +121,8 @@ public final class StockRadio {
         Context c = app;
         // Éteint (par défaut) : aucun fil créé, rien de planifié
         if (c == null || !enabled(setting(c))) return;
-        listenSources(c);
+        // Une annonce prouve que l'écouteur est déjà inscrit : pas de ré-entrée depuis son propre rappel
+        if (!stockAnnounced) listenSources(c);
         if (handler == null) {
             HandlerThread t = new HandlerThread("RadioDash-stock");
             t.start();
@@ -164,6 +173,25 @@ public final class StockRadio {
     }
 
     /**
+     * Clé allumée pendant que la radio tourne : l'écouteur est inscrit tout de suite, et non à la première perte du son
+     * (un essai fait juste après avoir allumé l'interrupteur aurait semblé ne pas marcher). Ne touche pas au firmware.
+     */
+    private static synchronized void observe(final Context c) {
+        if (observing) return;
+        observing = true;
+        try {
+            c.getContentResolver().registerContentObserver(Settings.Global.getUriFor(KEY), false,
+                    new ContentObserver(new Handler(Looper.getMainLooper())) {
+                        @Override public void onChange(boolean selfChange) {
+                            if (enabled(setting(c))) listenSources(c);
+                        }
+                    });
+        } catch (Throwable t) {
+            Log.w(TAG, "radio d'origine, suivi de la clé : " + t);
+        }
+    }
+
+    /**
      * Annonce de changement de source du firmware SAIC (AudioManager.registerAudioSourceChange, absente du SDK) : appelée
      * avec le paquet qui vient de prendre la source. Elle prévient même quand MG4Radio était en pause (pas de focus à
      * perdre). Branchée seulement si son écouteur est une interface ; sinon, seule la perte de focus déclenche.
@@ -202,7 +230,8 @@ public final class StockRadio {
                     return null;
                 }
             });
-            register.invoke(am, sourceListener, null);
+            // Un vrai Handler, comme la radio d'origine (SWI68 R46 et R73, SWI133 R36) : un Handler null n'y est jamais passé
+            register.invoke(am, sourceListener, new Handler(Looper.getMainLooper()));
             listening = true;
             Log.i(TAG, "radio d'origine : annonce de source écoutée");
         } catch (Throwable t) {
