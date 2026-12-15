@@ -177,9 +177,10 @@ public final class Palette {
 
     /**
      * Fond et boutons : index de 0 à 23 (24 couleurs de MG4Dash, contrat theme-24-colours). Un index absent, illisible ou
-     * hors plage donne le défaut de MG4Dash (fond Noir, boutons Bleu), sans empêcher la lecture des autres champs.
+     * hors plage donne le défaut de MG4Dash, sans empêcher la lecture des autres champs : fond Noir (theme_bg 1) et
+     * boutons Bleu ciel (Themes.DEFAULT_ACCENT, 23 depuis le 05/12/2026, à la place du bleu roi).
      */
-    static final int DEFAULT_BG = 1, DEFAULT_ACC = 0;
+    static final int DEFAULT_BG = 1, DEFAULT_ACC = 23;
 
     static int id(String[] p, int i, int count, int fallback) {
         if (p.length <= i) return fallback;
