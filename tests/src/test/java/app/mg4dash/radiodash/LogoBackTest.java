@@ -152,4 +152,21 @@ public class LogoBackTest {
         assertFalse(player.contains("lastSlide"));
         assertTrue(player.contains("return s != null ? s : stationLogo(c, sid);"));
     }
+
+    /**
+     * Un logo continue à gauche dans la couleur de son fond : aucun fondu ne voile sa gauche (15/12/2026, bande sombre
+     * qui partait du bord du logo sur les logos qui ne sont pas des plaques). Une pochette plus étroite que le panneau
+     * garde son fondu.
+     */
+    @Test public void noFadeOverALogo() throws Exception {
+        assertFalse(Immersive.fadeShown(true, 400, 1000));
+        assertFalse(Immersive.fadeShown(true, 1000, 1000));
+        assertTrue(Immersive.fadeShown(false, 400, 1000));
+        assertFalse(Immersive.fadeShown(false, 1000, 1000));
+        String imm = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Immersive.java").toPath()), "UTF-8");
+        assertTrue(imm.contains("fade.setVisibility(fadeShown(onBacking(art), imgW, w) ? View.VISIBLE : View.GONE);"));
+        assertFalse(imm.contains("fade.setVisibility(View.VISIBLE"));   // aucun autre endroit n'allume le fondu
+        assertFalse(imm.contains("fade.setVisibility(imgW"));
+        assertTrue(imm.contains("return backOf.containsKey(art);"));
+    }
 }

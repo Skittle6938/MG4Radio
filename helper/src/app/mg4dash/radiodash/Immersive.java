@@ -365,11 +365,10 @@ final class Immersive {
 
     private static final int GLASS = 0x7f7a0001;
 
-    /** Fondu posé sur le bord gauche de l'image (calée à droite). */
     /**
      * Image calée à droite à la hauteur du panneau, jamais rognée sur les côtés : ses bandes noires du haut
      * et du bas ne sont retirées que tant que l'image agrandie tient dans la largeur du panneau. Le fondu
-     * se pose sur son bord gauche.
+     * se pose sur son bord gauche, jamais sur un logo (fadeShown).
      */
     private static void placeFade(FrameLayout holder) {
         View fade = holder.getChildAt(1);
@@ -391,13 +390,26 @@ final class Immersive {
         int imgW = (int) Math.min(w, (long) h * d.getIntrinsicWidth() / d.getIntrinsicHeight());
         final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) fade.getLayoutParams();
         int fw = imgW * 2 / 5;
-        fade.setVisibility(imgW < w ? View.VISIBLE : View.GONE);
+        fade.setVisibility(fadeShown(onBacking(art), imgW, w) ? View.VISIBLE : View.GONE);
         if (lp.leftMargin != w - imgW || lp.width != fw) {
             lp.leftMargin = w - imgW; lp.width = fw;
             fade.post(() -> fade.setLayoutParams(lp));
         }
     }
     private static int shownFor = 0;
+
+    /**
+     * Fondu sur le bord gauche de l'image : seulement pour une pochette ou une image du diaporama plus étroite que le
+     * panneau, pour la fondre dans la couleur de son bord. Un logo est posé sur son fond, qui continue à gauche dans la
+     * même couleur : un fondu ne ferait que voiler la gauche du logo lui-même (bande sombre qui partait du bord du logo
+     * au lieu du bord de l'image, vue le 15/12/2026 sur les logos qui ne sont pas des plaques).
+     */
+    static boolean fadeShown(boolean logo, int imgW, int panelW) { return !logo && imgW < panelW; }
+
+    /** Logo posé sur son fond par opaque(), et non pochette ni image du diaporama. */
+    private static boolean onBacking(Bitmap art) {
+        synchronized (opaqued) { return backOf.containsKey(art); }
+    }
 
     /** « RADIO DAB+ » en haut du panneau : l'onglet DAB le dit déjà, et le panneau carré n'a pas la place. */
     private static void hideBandLabel(View v) {
