@@ -1267,41 +1267,8 @@ public final class RadioDash {
     }
     private static final int ICON_TAG = 0x7f7a0009;
 
-    // ── Interrupteur de la bascule DAB+ → FM, en haut à droite des stations ──
-
-    private static final String FALLBACK_TAG = "rd_fallback";
-
-    /**
-     * « Bascule FM » (choix du propriétaire, 12/12/2026) : éteint par défaut, au bout droit de l'en-tête des stations (même rangée que
-     * Favoris et Scan), en DAB+ seulement. Pas dans la rangée des onglets, où l'AM prend la place sur certaines
-     * voitures. Allumé : fond et bord à la couleur d'action, comme le choix « Favoris ». La bascule elle-même est
-     * DabFallback.
-     */
-    private static View fallbackSwitch(final Activity a) {
-        TextView b = text(a, tr(17), 21, SUB);
-        b.setTag(FALLBACK_TAG);
-        b.setGravity(Gravity.CENTER);
-        b.setSingleLine(true);
-        b.setPadding(dp(a, 18), 0, dp(a, 18), 0);
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                boolean value = !DabFallback.isOn(a);
-                DabFallback.setOn(a, value);
-                paintFallback(a, (TextView) v, value);
-            }
-        });
-        return b;
-    }
-
-    /** Couleurs selon l'état et le thème, refaites seulement quand l'un des deux change. */
-    private static void paintFallback(Activity a, TextView b, boolean on) {
-        String state = on + "|" + Palette.isLight();
-        if (state.equals(b.getTag(MODE_TAG))) return;
-        b.setTag(MODE_TAG, state);
-        b.setTextColor(on ? TEXT : SUB);
-        b.setBackground(on ? panel(a, 0x262979FF, 12, ACTION) : panel(a, BUTTON, 12, BORDER));
-        Palette.recolor(b);
-    }
+    // La bascule DAB+ → FM (DabFallback) s'allume dans la page de réglages de la radio (RdsPage, roue dentée) depuis la
+    // 1.6.5 bêta 15, et plus dans l'en-tête des stations (demande du propriétaire, 15/12/2026).
 
     private static final int MODE_TAG = 0x7f7a0005;
 
@@ -1416,9 +1383,6 @@ public final class RadioDash {
             row.addView(status, new LinearLayout.LayoutParams(-2, -2));
             row.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
             row.addView(seekWaitControl(a));
-            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-2, -1);
-            flp.setMarginStart(dp(a, 10));
-            row.addView(fallbackSwitch(a), flp);
             box.addView(row, new FrameLayout.LayoutParams(-1, -1));
             // Même hauteur que les onglets DAB / FM / AM (64 dp), plus faciles à toucher ; alignFavsTop cale ensuite
             // le haut des stations sur celui du lecteur
@@ -1434,12 +1398,6 @@ public final class RadioDash {
         View wait = decor.findViewWithTag("rd_scan_wait");
         int vis = !favOnly && band != 4 ? View.VISIBLE : View.GONE;
         if (wait != null && wait.getVisibility() != vis) wait.setVisibility(vis);
-        View fb = decor.findViewWithTag(FALLBACK_TAG);
-        if (fb instanceof TextView) {
-            int fvis = band == 4 ? View.VISIBLE : View.GONE;
-            if (fb.getVisibility() != fvis) fb.setVisibility(fvis);
-            if (band == 4) paintFallback(a, (TextView) fb, DabFallback.isOn(a));
-        }
     }
     private static CharSequence favsTitle;
     private static final int HEAD_DP = 64;

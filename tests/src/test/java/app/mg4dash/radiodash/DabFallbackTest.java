@@ -323,17 +323,17 @@ public class DabFallbackTest {
     }
 
     /**
-     * L'interrupteur est au bout droit de l'en-tête des stations (rangée Favoris / Scan), en DAB+ seulement ; plus
-     * dans la rangée des onglets, où l'AM prend la place sur certaines voitures (choix du propriétaire, 12/12/2026).
+     * L'interrupteur est dans la page de réglages de la radio (roue dentée, onglet DAB+), plus dans l'en-tête des
+     * stations (demande du propriétaire, 15/12/2026 : « au lieu de sur la page principale »).
      */
-    @Test public void switchInTheStationsHeader() throws Exception {
-        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
-        assertTrue(src.contains("row.addView(seekWaitControl(a));\n            LinearLayout.LayoutParams flp"));
-        assertTrue(src.contains("row.addView(fallbackSwitch(a), flp);"));
-        assertTrue(src.contains("int fvis = band == 4 ? View.VISIBLE : View.GONE;"));
-        assertTrue(src.contains("DabFallback.setOn(a, value);"));
-        assertFalse(src.contains("fallbackRoom"));
-        assertFalse(src.contains("fallbackButton"));
+    @Test public void switchInTheSettingsPage() throws Exception {
+        String dash = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
+        assertFalse(dash.contains("fallbackSwitch"));
+        assertFalse(dash.contains("DabFallback.setOn"));
+        assertTrue(dash.contains("row.addView(seekWaitControl(a));\n            box.addView(row"));
+        String page = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RdsPage.java").toPath()), "UTF-8");
+        assertTrue(page.contains("@Override public boolean on() { return DabFallback.isOn(a); }"));
+        assertTrue(page.contains("@Override public void flip() { DabFallback.setOn(a, !DabFallback.isOn(a)); }"));
     }
 
     /** Branché sur la session de la radio, et la fréquence FM est enregistrée avant le changement de bande. */
