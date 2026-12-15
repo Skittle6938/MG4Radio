@@ -95,7 +95,7 @@ MG4Radio has no settings page of its own besides the ⚙ of the radio (RDS and D
 - **Long press on MG4Dash's media card**: source and playback at startup (as when the car was switched off, always paused or always playing), *MG4Radio: DAB and FM as two sources* (the source button and the media card then treat them apart), *MG4Radio: AM band*, and the *FM station logos* settings described above.
 - **On older firmwares (for example SWI68)**, in the same place: *Switch off the stock radio (trial)*, and *Take the radio back from the stock radio (trial)* (MG4Dash 1.9.2 beta 11 or later, off by default): when the stock radio takes the tuner (its widget, its card or the source key), MG4Radio takes it back and plays again ([#26](https://github.com/Skittle6938/MG4Radio/pull/26)).
 
-MG4Radio's own texts follow the car's language: English, French, German, Spanish, Italian and Dutch.
+MG4Radio's own texts follow the car's language, in every language of the original radio: Arabic, Bulgarian, Chinese (simplified and traditional), Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hebrew, Hungarian, Italian, Latvian, Lithuanian, Norwegian, Polish, Portuguese (Portugal and Brazil), Romanian, Russian, Serbian, Slovak, Slovenian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese. The bottom bar is translated like the one of MG4Dash (Czech, Dutch, English, French, German, Italian, Spanish and Turkish) and stays in English in the other languages, like MG4Dash.
 
 ### What's new
 

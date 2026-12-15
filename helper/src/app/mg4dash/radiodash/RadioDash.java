@@ -49,52 +49,11 @@ import java.util.Locale;
 public final class RadioDash {
     private static final String TAG = "RadioDash";
 
-    /** Libellés du dock et de l'aide, dans la langue de la voiture (anglais par défaut). */
-    private static final String[][] I18N = {
-            // en, fr, de, es, it, nl
-            {"Home", "Accueil", "Start", "Inicio", "Home", "Start"},
-            {"Vehicle", "Véhicule", "Fahrzeug", "Vehículo", "Veicolo", "Voertuig"},
-            {"Climate", "Clim", "Klima", "Clima", "Clima", "Klimaat"},
-            {"Energy", "Énergie", "Energie", "Energía", "Energia", "Energie"},
-            {"Android Auto", "Android Auto", "Android Auto", "Android Auto", "Android Auto", "Android Auto"},
-            {"Settings", "Paramètres", "Einstellungen", "Ajustes", "Impostazioni", "Instellingen"},
-            {"No favourites yet: choose All stations above, then tap a star",
-                    "Pas encore de favori : choisissez Toutes les stations ci-dessus, puis touchez une étoile",
-                    "Noch keine Favoriten: oben Alle Sender wählen, dann einen Stern antippen",
-                    "Aún no hay favoritos: elija Todas las emisoras arriba y toque una estrella",
-                    "Nessun preferito: scegli Tutte le stazioni qui sopra, poi tocca una stella",
-                    "Nog geen favorieten: kies hierboven Alle zenders en tik op een ster"},
-            {"Favourites", "Favoris", "Favoriten", "Favoritos", "Preferiti", "Favorieten"},
-            {"All stations", "Toutes les stations", "Alle Sender", "Todas las emisoras", "Tutte le stazioni", "Alle zenders"},
-            {"Scan", "Scan", "Suchlauf", "Buscar", "Scansione", "Scannen"},
-            {"Stop", "Arrêter", "Stopp", "Detener", "Ferma", "Stoppen"},
-            {"Searching for stations…", "Recherche des stations…", "Sendersuche…", "Buscando emisoras…", "Ricerca stazioni…", "Zenders zoeken…"},
-            {"%d found", "%d trouvées", "%d gefunden", "%d encontradas", "%d trovate", "%d gevonden"},
-            {"Listen", "Écoute", "Hören", "Escucha", "Ascolto", "Luisteren"},
-            {"No stations known yet: press Scan to search for them",
-                    "Aucune station connue pour l'instant : touchez Scan pour les chercher",
-                    "Noch keine Sender bekannt: Suchlauf antippen, um danach zu suchen",
-                    "Aún no hay emisoras conocidas: toque Buscar para encontrarlas",
-                    "Nessuna stazione ancora nota: tocca Scansione per cercarle",
-                    "Nog geen zenders bekend: tik op Scannen om ze te zoeken"},
-            {"No stations known yet: choose All stations above, then press Scan",
-                    "Aucune station connue pour l'instant : choisissez Toutes les stations ci-dessus, puis touchez Scan",
-                    "Noch keine Sender bekannt: oben Alle Sender wählen, dann Suchlauf antippen",
-                    "Aún no hay emisoras conocidas: elija Todas las emisoras arriba y toque Buscar",
-                    "Nessuna stazione ancora nota: scegli Tutte le stazioni qui sopra, poi tocca Scansione",
-                    "Nog geen zenders bekend: kies hierboven Alle zenders en tik op Scannen"},
-            {"Scan done: %d stations", "Scan terminé : %d stations", "Suchlauf beendet: %d Sender",
-                    "Búsqueda terminada: %d emisoras", "Scansione finita: %d stazioni", "Scan klaar: %d zenders"},
-            // 17 : interrupteur de la bascule automatique DAB+ → FM (barre du haut, en DAB+)
-            {"Auto FM", "Bascule FM", "Auto-UKW", "FM auto", "FM auto", "Auto FM"},
-            // 18 : station DAB+ perdue, après les barres de réception du lecteur (MG4Radio #22)
-            {"Not received", "Non reçue", "Kein Empfang", "Sin recepción", "Non ricevuta", "Geen ontvangst"},
-    };
-
+    /** Texte i de Radio Dash dans la langue de la voiture (table dans Texts). */
     private static String tr(int i) {
-        int col = java.util.Arrays.asList("en", "fr", "de", "es", "it", "nl").indexOf(Locale.getDefault().getLanguage());
-        return I18N[i][Math.max(col, 0)];
+        return Texts.tr(Locale.getDefault(), i);
     }
+
     private static final String DASH = "app.mg4dash";
 
     // Charte MG4Dash

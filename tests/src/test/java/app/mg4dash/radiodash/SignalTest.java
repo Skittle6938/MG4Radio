@@ -146,9 +146,10 @@ public class SignalTest {
         assertTrue(dash.contains("View name = byName(player, a, \"tv_dab_radio_ensemble_name\");"));
         assertTrue(dash.contains("View lost = player.findViewWithTag(\"rd_signal_lost\");"));
         assertTrue(dash.contains("dabInfo(a);\n                signal(a);"));
-        // « Non reçue » dans les six langues de Radio Dash
-        int i18n = dash.indexOf("{\"Not received\", \"Non reçue\", \"Kein Empfang\", \"Sin recepción\", \"Non ricevuta\", \"Geen ontvangst\"}");
-        assertTrue(i18n > 0);
+        // « Non reçue » dans la langue de la voiture (Texts, texte 18)
+        assertEquals("Not received", Texts.tr(java.util.Locale.ENGLISH, 18));
+        assertEquals("Non reçue", Texts.tr(java.util.Locale.FRENCH, 18));
+        assertEquals("Kein Empfang", Texts.tr(java.util.Locale.GERMAN, 18));
         assertTrue(dash.contains("tr(18)"));
         // Dans les deux lecteurs DAB+ : le texte « Non reçue » après le multiplex, qui ne le pousse pas hors de l'écran
         for (String f : new String[]{"radio_dab_fragment", "radio_dab_fragment_right"}) {
