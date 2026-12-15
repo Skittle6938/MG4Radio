@@ -317,7 +317,7 @@ public class FmLogoTest {
         int key = art.indexOf("static String tileKey(");
         String keyBody = art.substring(key, art.indexOf("\n    }\n", key));
         assertTrue(keyBody.indexOf("FmLogo.hasSid(c, sid)") < keyBody.indexOf("logoBean(c, sid)"));
-        assertEquals(3, art.split("stationLogo\\(c, sid\\)", -1).length);   // forPlayer et forTile
+        assertEquals(2, art.split("stationLogo\\(c, sid\\)", -1).length);   // forTile (forPlayer passe par forTile)
         assertTrue(art.contains("putString(FmLogo.KIND_KEY"));
         String smali = new String(Files.readAllBytes(new File("../dash/smali/com/saicmotor/radio/service/RadioMBService.smali").toPath()), "UTF-8");
         // Les deux méthodes qui publient une image DAB+ (image, puis titre) posent la marque juste avant build()

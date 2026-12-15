@@ -111,7 +111,7 @@ public class ReadabilityTest {
         assertEquals(Immersive.CARD_DARK, LogoBack.BLACK);
         // La même image dans les deux bandes, et un fond que la recoloration du thème ne touche pas
         String src = read("helper/src/app/mg4dash/radiodash/RadioDash.java");
-        assertTrue(src.contains("if (b != null && FmLogo.isLogo(b)) {"));
+        assertTrue(src.contains("if (b != null && Art.isLogo(b)) {"));
         assertEquals(2, src.split("face = logoFace\\(a, ", -1).length - 1);
         assertTrue(src.contains("new android.graphics.drawable.PaintDrawable(fill)"));
         assertTrue(src.contains("+ \"|\" + Palette.isLight();"));   // case refaite au changement de thème

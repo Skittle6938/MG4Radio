@@ -87,7 +87,7 @@ public final class Art {
         }
     }
 
-    /** Session média : voir forPlayer (le lecteur de la radio a sa règle, RadioDash.playerArt). */
+    /** Session média : voir forPlayer (la même règle que le lecteur de la radio). */
     public static Bitmap current(Context c, Object station) {
         if (c == null || station == null) return null;
         try { FmLogo.label(sid(station), Stations.dabLabel(station)); } catch (Throwable ignored) { }
@@ -118,13 +118,17 @@ public final class Art {
     // ── Choix de l'image ─────────────────────────────────────────────────────
 
     /**
-     * Session média (carte média de MG4Dash) : diaporama reçu il y a moins de 5 minutes, sinon logo de la station (collection, sinon
-     * SPI), sinon rien (le lecteur montre son icône radio) : une pochette plus vieille ne correspond plus à ce qui passe.
+     * Session média (carte média de MG4Dash) et lecteur de la radio, une seule règle (le propriétaire, 15/12/2026 : tout
+     * traité comme en FM, et sans logo FM garder l'image DAB même de plus de 5 minutes) : l'image du diaporama reçue il y
+     * a moins de 5 minutes (pas toute noire), sinon ce que montre la case de la liste (forTile) : le logo de la FM
+     * (collection), sinon celui que la station diffuse (SPI), sinon la dernière image du diaporama, même ancienne ;
+     * sinon rien (le lecteur montre son icône radio).
      */
     static Bitmap forPlayer(Context c, long sid) {
         if (sid <= 0) return null;
         Bitmap s = slide(c, sid);
-        return s != null ? s : stationLogo(c, sid);
+        if (s != null && !Immersive.isBlank(s)) return s;
+        return forTile(c, sid);
     }
 
     /**
@@ -132,7 +136,7 @@ public final class Art {
      * écoutée en FM, ou téléchargé de la même façon sous le code du service DAB+), demandé en tâche de fond s'il n'est
      * pas encore là ; en attendant, ou s'il n'y en a pas, celui que la station diffuse (SPI).
      */
-    static Bitmap stationLogo(Context c, long sid) {
+    private static Bitmap stationLogo(Context c, long sid) {
         Bitmap l = FmLogo.forSid(c, sid);
         if (l != null) return l;
         FmLogo.wantSid(c, sid);
@@ -155,7 +159,8 @@ public final class Art {
 
     /**
      * RadioMBService.toSetSessionMetadataDabBitmap, juste avant build() : dit à MG4Dash que l'image publiée est un logo
-     * téléchargé (fond transparent, à traiter comme en FM), ou retire la marque pour une image diffusée.
+     * (téléchargé ou diffusé par la station : à traiter comme en FM, voir isLogo), ou retire la marque pour une image du
+     * diaporama.
      */
     public static void kind(Context svc, Object builder) {
         try {
@@ -164,7 +169,7 @@ public final class Art {
             f.setAccessible(true);
             Object b = f.get(svc);
             ((android.media.MediaMetadata.Builder) builder).putString(FmLogo.KIND_KEY,
-                    b instanceof Bitmap && FmLogo.isLogo((Bitmap) b) ? "logo" : null);
+                    b instanceof Bitmap && isLogo((Bitmap) b) ? "logo" : null);
         } catch (Throwable t) { Log.w(TAG, "image DAB+ (genre) : " + t); }
     }
 
@@ -177,6 +182,18 @@ public final class Art {
         if (sid <= 0) return null;
         Bitmap l = stationLogo(c, sid);
         return l != null ? l : lastSlide(c, sid);
+    }
+
+    /**
+     * Vrai si cette image est un logo, téléchargé (collection, comme en FM) ou diffusé par la station (SPI), et non une
+     * image du diaporama : le lecteur, les cases et MG4Dash (marque « logo ») le traitent comme un logo FM (le
+     * propriétaire, 15/12/2026 : « tout traité comme ce qui est fait par la FM »).
+     */
+    static boolean isLogo(Bitmap b) {
+        if (b == null) return false;
+        if (FmLogo.isLogo(b)) return true;
+        for (Object[] e : logos.snapshot().values()) if (e[1] == b) return true;
+        return false;
     }
 
     /** Ce que montre la case, dans l'ordre de forTile : change quand un logo ou une image arrive. */
@@ -192,10 +209,10 @@ public final class Art {
     }
 
     /**
-     * Dernière image du diaporama gardée pour la station, même ancienne : cases de la liste, et lecteur de la radio
-     * quand la station n'a ni image récente ni logo (RadioDash.playerArt).
+     * Dernière image du diaporama gardée pour la station, même ancienne : cases de la liste, lecteur et session quand
+     * la station n'a ni image récente ni logo.
      */
-    static Bitmap lastSlide(Context c, long sid) {
+    private static Bitmap lastSlide(Context c, long sid) {
         if (sid <= 0) return null;
         synchronized (Art.class) {
             if (sid == liveSid && liveBitmap != null && !liveBitmap.isRecycled()) return liveBitmap;
@@ -226,9 +243,6 @@ public final class Art {
         long age = System.currentTimeMillis() - m;
         return age >= 0 && age < SLIDE_TTL ? m : 0;
     }
-
-    /** Lecteur de la radio : diaporama reçu il y a moins de 5 minutes, sinon null (RadioDash.playerArt). */
-    static Bitmap recentSlide(Context c, long sid) { return sid <= 0 ? null : slide(c, sid); }
 
     private static Bitmap slide(Context c, long sid) {
         synchronized (Art.class) {

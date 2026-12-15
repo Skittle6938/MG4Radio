@@ -1078,21 +1078,14 @@ public final class RadioDash {
     }
 
     /**
-     * Image du lecteur DAB+ (le propriétaire, 15/12/2026 : « soit l'image DAB, soit l'icône de la liste ») : le
-     * diaporama reçu il y a moins de 5 min, sinon ce que montre la case de la station dans la liste (Art.forTile) : son
-     * logo (téléchargé ou diffusé par la station) posé sur son fond, sinon la dernière image du diaporama, même ancienne.
-     * Un diaporama tout noir compte comme pas d'image. Avant, le lecteur prenait l'image de la session, qui n'a ni vieille
-     * image ni logo diffusé sur un fond : il restait noir là où la case avait une image. La carte média de MG4Dash garde
-     * la règle de la session (Art.forPlayer).
+     * Image du lecteur DAB+ : la même que la session média (Art.forPlayer : diaporama de moins de 5 min, sinon l'image de
+     * la case de la liste, logo FM, logo diffusé, puis dernière image même ancienne). Un logo, téléchargé ou diffusé par
+     * la station, est posé sur son fond comme en FM (le propriétaire, 15/12/2026). Avant, le lecteur prenait l'image de
+     * la session telle quelle : un logo diffusé restait sans fond, et sans logo l'image partait après 5 min (noir).
      */
     private static Bitmap playerArt(Activity a) {
-        long sid = currentDabServiceId(a);
-        if (sid <= 0) return null;
-        Bitmap s = Art.recentSlide(a, sid);
-        if (s != null && !Immersive.isBlank(s)) return s;
-        Bitmap logo = Art.stationLogo(a, sid);
-        if (logo != null) return Immersive.opaque(logo);
-        return Art.lastSlide(a, sid);
+        Bitmap b = Art.forPlayer(a, currentDabServiceId(a));
+        return b != null && Art.isLogo(b) ? Immersive.opaque(b) : b;
     }
 
     /** Lecteur Immersif (réglage de MG4Dash) : l'image de la station derrière tout le panneau. */
@@ -1989,11 +1982,11 @@ public final class RadioDash {
                 long id = ((Number) call(st, "getServiceId")).longValue();
                 selected = id == curDab;
                 label = Stations.dabLabel(st);
-                // Logo SPI de la station (gardé), sinon la dernière image du diaporama, sinon le nom seul
+                // Logo (celui de la FM, sinon celui que la station diffuse), sinon la dernière image du diaporama, sinon le nom seul
                 FmLogo.label(id, label);   // le nom relie la station à son logo FM quand son code DAB+ diffère
                 Bitmap b = Art.forTile(a, id);
-                if (b != null && FmLogo.isLogo(b)) {
-                    // Logo téléchargé (la base de la FM) : la même image qu'en FM, le logo entier sur son fond uni
+                if (b != null && Art.isLogo(b)) {
+                    // Logo, téléchargé ou diffusé par la station : traité comme en FM, le logo entier sur son fond uni
                     face = logoFace(a, b);
                 } else if (b != null || label.isEmpty()) {
                     ImageView logo = new ImageView(a);
