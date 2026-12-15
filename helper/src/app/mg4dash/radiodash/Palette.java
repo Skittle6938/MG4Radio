@@ -349,6 +349,10 @@ public final class Palette {
     /** Recolore une vue et ses enfants (déjà traités : ignorés). */
     public static void recolor(View v) {
         if (identity || v == null) return;
+        // Image du lecteur (Immersive) : son fond et son fondu sont la couleur du fond du logo ou du bord de l'image, déjà
+        // dans le thème. Recolorés, le blanc du fond d'un logo passait en foncé dans le thème clair (fond Noir) : bande
+        // sombre sur la gauche des logos qui ne sont pas des plaques (15/12/2026).
+        if (Immersive.TAG_HOLDER.equals(v.getTag())) return;
         try {
             Drawable bg = v.getBackground();
             if (bg != null && !done.contains(bg)) {

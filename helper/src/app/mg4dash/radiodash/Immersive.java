@@ -27,7 +27,8 @@ import android.widget.TextView;
  * et on change leurs fonds.
  */
 final class Immersive {
-    private static final String TAG_HOLDER = "rd_imm";
+    /** Image du lecteur posée derrière le panneau : Palette.recolor ne la touche pas (ses couleurs viennent de l'image). */
+    static final String TAG_HOLDER = "rd_imm";
     private static Bitmap lastArt;
     private static boolean painted;
     private static int accent = 0xFF2979FF, artAccent = 0xFF2979FF, edge = 0xFF1C2230;
@@ -326,7 +327,7 @@ final class Immersive {
         g.setCornerRadius(dp(a, 14));
         int star = Palette.starColor();
         g.setColor(on ? (star & 0x00FFFFFF) | 0x59000000 : 0x73000000);
-        g.setStroke(on ? dp(a, 2) : 1, on ? star : 0x33FFFFFF);
+        g.setStroke(on ? dp(a, 2) : 1, on ? star : GLASS_EDGE);
         v.setBackground(g);
         v.setTag(GLASS, g);
         v.setTag(GLASS_ON, on);
@@ -346,7 +347,7 @@ final class Immersive {
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(a, 14));
         g.setColor(0x73000000);
-        g.setStroke(1, 0x33FFFFFF);
+        g.setStroke(1, GLASS_EDGE);
         Drawable bg = g;
         if (iconRes != null) {
             int res = a.getResources().getIdentifier(iconRes, "drawable", a.getPackageName());
@@ -364,6 +365,11 @@ final class Immersive {
     }
 
     private static final int GLASS = 0x7f7a0001;
+    /**
+     * Bord des boutons en verre : blanc à 20 %, presque blanc pour que la recoloration du thème clair (qui passe le blanc
+     * pur en foncé) le laisse tel quel.
+     */
+    static final int GLASS_EDGE = 0x33FEFEFE;
 
     /**
      * Image calée à droite à la hauteur du panneau, jamais rognée sur les côtés : ses bandes noires du haut

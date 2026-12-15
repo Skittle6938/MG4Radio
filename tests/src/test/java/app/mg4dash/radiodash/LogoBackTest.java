@@ -2,6 +2,7 @@ package app.mg4dash.radiodash;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -168,5 +169,25 @@ public class LogoBackTest {
         assertFalse(imm.contains("fade.setVisibility(View.VISIBLE"));   // aucun autre endroit n'allume le fondu
         assertFalse(imm.contains("fade.setVisibility(imgW"));
         assertTrue(imm.contains("return backOf.containsKey(art);"));
+    }
+
+    /**
+     * Thème clair avec le fond Noir (panneau blanc) : la recoloration du thème passe le blanc pur en foncé. Elle ne touche
+     * plus l'image du lecteur (fond et fondu de la couleur du fond du logo : bande sombre sur la gauche des logos qui ne
+     * sont pas des plaques, 15/12/2026), ni le bord des boutons en verre.
+     */
+    @Test public void themePassLeavesThePlayerImage() throws Exception {
+        String pal = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Palette.java").toPath()), "UTF-8");
+        int at = pal.indexOf("public static void recolor(View v) {");
+        assertTrue(at >= 0);
+        String head = pal.substring(at, pal.indexOf("try {", at));
+        assertTrue(head.contains("if (Immersive.TAG_HOLDER.equals(v.getTag())) return;"));
+        String imm = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Immersive.java").toPath()), "UTF-8");
+        assertTrue(imm.contains("holder.setTag(TAG_HOLDER);"));
+        assertTrue(imm.contains("container.findViewWithTag(TAG_HOLDER)"));
+        assertEquals(0x33, Immersive.GLASS_EDGE >>> 24);
+        assertNotEquals(0xFFFFFF, Immersive.GLASS_EDGE & 0xFFFFFF);
+        assertFalse(imm.contains("setStroke(1, 0x33FFFFFF)"));
+        assertFalse(imm.contains("star : 0x33FFFFFF"));
     }
 }
