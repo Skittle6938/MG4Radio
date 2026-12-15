@@ -102,6 +102,20 @@ public class StockRadioTest {
         assertTrue(src.contains("private static synchronized void listenSources(Context c) {\n        if (listening) return;"));
     }
 
+    /**
+     * Éteint (MG4Radio seule, sans MG4Dash) : aucune inscription auprès du gestionnaire de sources du firmware. Retour
+     * d'une voiture SWI68 en 1.6.5-beta.10, clé absente : le widget radio d'origine finit sur un écran noir ou l'écran
+     * précédent, sans son. L'écouteur n'est inscrit qu'une fois la reprise allumée.
+     */
+    @Test public void sourceListenerOnlyWhenOn() throws Exception {
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/StockRadio.java").toPath()), "UTF-8");
+        assertTrue(src.contains("if (on) listenSources(service);"));
+        int gate = src.indexOf("if (c == null || !enabled(setting(c))) return;");
+        int listen = src.indexOf("listenSources(c);");
+        assertTrue(gate > 0 && listen > gate);
+        assertEquals("deux appels seulement, tous deux derrière la clé", 4, src.split("listenSources\\(").length);
+    }
+
     /** SWI69 (pas de lanceur hmi.launcher) : attach ne retient rien, donc la perte de focus ne déclenche rien. */
     @Test public void newFirmwareNeverArms() throws Exception {
         Field legacy = Focus.class.getDeclaredField("legacy");
