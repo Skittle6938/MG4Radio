@@ -309,7 +309,7 @@ public class FmLogoTest {
      */
     @Test public void dabUsesTheDownloadedLogoWhenTheStationSendsNone() throws Exception {
         String art = new String(Files.readAllBytes(new File("../helper/src/app/mg4dash/radiodash/Art.java").toPath()), "UTF-8");
-        int at = art.indexOf("private static Bitmap stationLogo(");
+        int at = art.indexOf("static Bitmap stationLogo(");
         assertTrue(at > 0);
         String body = art.substring(at, art.indexOf("\n    }\n", at));
         assertTrue(body.indexOf("FmLogo.forSid(c, sid)") < body.indexOf("FmLogo.wantSid(c, sid)"));

@@ -73,7 +73,6 @@ public final class RadioDash {
     private static boolean resumed;
     private static MediaBrowser browser;
     private static MediaController controller;
-    private static Bitmap art;
     private static Object radioManager;
     private static TextView clock, date;
 
@@ -1071,31 +1070,29 @@ public final class RadioDash {
         browser.connect();
     }
 
+    /** La session média a changé (image du diaporama, station, logo arrivé) : le lecteur se remet à jour tout de suite. */
     private static void updateArt(MediaMetadata md) {
-        if (md == null) return;
-        Bitmap b = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-        if (b == null) b = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
-        if (b == null) b = md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-        // Station sans image : on oublie celle de la station précédente (cache de la station, sinon fond uni)
-        artLogo = b != null && "logo".equals(md.getString(FmLogo.KIND_KEY));
-        art = b;
-        if (current != null) applyArt(current);
+        if (md == null || current == null) return;
+        applyArt(current);
+        if (resumed) immersive(current);
     }
 
-    private static boolean artLogo;
-
     /**
-     * Image du lecteur DAB+ : celle de la session, sinon diaporama de moins de 5 min, sinon logo. Un logo téléchargé
-     * (fond transparent) est posé sur un fond uni, comme dans le lecteur FM.
+     * Image du lecteur DAB+ (le propriétaire, 15/12/2026 : « soit l'image DAB, soit l'icône de la liste ») : le
+     * diaporama reçu il y a moins de 5 min, sinon ce que montre la case de la station dans la liste (Art.forTile) : son
+     * logo (téléchargé ou diffusé par la station) posé sur son fond, sinon la dernière image du diaporama, même ancienne.
+     * Un diaporama tout noir compte comme pas d'image. Avant, le lecteur prenait l'image de la session, qui n'a ni vieille
+     * image ni logo diffusé sur un fond : il restait noir là où la case avait une image. La carte média de MG4Dash garde
+     * la règle de la session (Art.forPlayer).
      */
     private static Bitmap playerArt(Activity a) {
-        Bitmap b = art;
-        boolean logo = artLogo;
-        if (b == null) {
-            b = Art.forPlayer(a, currentDabServiceId(a));
-            logo = FmLogo.isLogo(b);
-        }
-        return b != null && logo ? Immersive.opaque(b) : b;
+        long sid = currentDabServiceId(a);
+        if (sid <= 0) return null;
+        Bitmap s = Art.recentSlide(a, sid);
+        if (s != null && !Immersive.isBlank(s)) return s;
+        Bitmap logo = Art.stationLogo(a, sid);
+        if (logo != null) return Immersive.opaque(logo);
+        return Art.lastSlide(a, sid);
     }
 
     /** Lecteur Immersif (réglage de MG4Dash) : l'image de la station derrière tout le panneau. */

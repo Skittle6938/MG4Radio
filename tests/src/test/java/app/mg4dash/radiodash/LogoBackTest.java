@@ -190,4 +190,30 @@ public class LogoBackTest {
         assertFalse(imm.contains("setStroke(1, 0x33FFFFFF)"));
         assertFalse(imm.contains("star : 0x33FFFFFF"));
     }
+
+    /**
+     * Lecteur DAB+ (le propriétaire, 15/12/2026 : « soit l'image DAB, soit l'icône de la liste ») : diaporama de moins
+     * de 5 min s'il n'est pas tout noir, sinon l'image de la case de la liste, dans le même ordre qu'elle (logo posé sur
+     * son fond, sinon dernière image même ancienne). Il ne lit plus l'image de la session, qui le laissait noir là où la
+     * case avait une image.
+     */
+    @Test public void dabPlayerShowsTheListIconWithoutARecentPicture() throws Exception {
+        String rd = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
+        int at = rd.indexOf("private static Bitmap playerArt(Activity a) {");
+        assertTrue(at > 0);
+        String body = rd.substring(at, rd.indexOf("\n    }\n", at));
+        int slide = body.indexOf("Art.recentSlide(a, sid)"), blank = body.indexOf("!Immersive.isBlank(s)");
+        int logo = body.indexOf("Bitmap logo = Art.stationLogo(a, sid);"), backed = body.indexOf("return Immersive.opaque(logo);");
+        int last = body.indexOf("return Art.lastSlide(a, sid);");
+        assertTrue(slide > 0 && slide < blank && blank < logo && logo < backed && backed < last);
+        assertFalse(rd.contains("private static Bitmap art;"));
+        String art = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Art.java").toPath()), "UTF-8");
+        int t = art.indexOf("static Bitmap forTile(");
+        String tile = art.substring(t, art.indexOf("\n    }\n", t));
+        assertTrue(tile.contains("Bitmap l = stationLogo(c, sid);"));
+        assertTrue(tile.contains("return l != null ? l : lastSlide(c, sid);"));
+        assertTrue(art.contains("static Bitmap recentSlide(Context c, long sid) { return sid <= 0 ? null : slide(c, sid); }"));
+        String imm = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Immersive.java").toPath()), "UTF-8");
+        assertTrue(imm.contains("if (art != null && !fm && !onBacking(art) && isBlank(art)) art = null;"));
+    }
 }

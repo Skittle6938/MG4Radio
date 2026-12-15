@@ -221,7 +221,7 @@ final class Immersive {
 
     private static void apply(Activity a, View artView, Bitmap art, boolean fm) {
         if (!Palette.immersiveDab() || artView == null) return;
-        if (art != null && !fm && isBlank(art)) art = null;   // image toute noire : comme sans image
+        if (art != null && !fm && !onBacking(art) && isBlank(art)) art = null;   // image toute noire : comme sans image (jamais un logo)
         View frame = (View) artView.getParent();
         if (!(frame.getParent() instanceof ViewGroup)) return;
         ViewGroup row = (ViewGroup) frame.getParent();

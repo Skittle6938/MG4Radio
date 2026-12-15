@@ -87,7 +87,7 @@ public final class Art {
         }
     }
 
-    /** Lecteur et session média : voir forPlayer. */
+    /** Session média : voir forPlayer (le lecteur de la radio a sa règle, RadioDash.playerArt). */
     public static Bitmap current(Context c, Object station) {
         if (c == null || station == null) return null;
         try { FmLogo.label(sid(station), Stations.dabLabel(station)); } catch (Throwable ignored) { }
@@ -118,7 +118,7 @@ public final class Art {
     // ── Choix de l'image ─────────────────────────────────────────────────────
 
     /**
-     * Lecteur et session média : diaporama reçu il y a moins de 5 minutes, sinon logo de la station (collection, sinon
+     * Session média (carte média de MG4Dash) : diaporama reçu il y a moins de 5 minutes, sinon logo de la station (collection, sinon
      * SPI), sinon rien (le lecteur montre son icône radio) : une pochette plus vieille ne correspond plus à ce qui passe.
      */
     static Bitmap forPlayer(Context c, long sid) {
@@ -132,7 +132,7 @@ public final class Art {
      * écoutée en FM, ou téléchargé de la même façon sous le code du service DAB+), demandé en tâche de fond s'il n'est
      * pas encore là ; en attendant, ou s'il n'y en a pas, celui que la station diffuse (SPI).
      */
-    private static Bitmap stationLogo(Context c, long sid) {
+    static Bitmap stationLogo(Context c, long sid) {
         Bitmap l = FmLogo.forSid(c, sid);
         if (l != null) return l;
         FmLogo.wantSid(c, sid);
@@ -191,8 +191,12 @@ public final class Art {
         return m > 0 ? "S" + m : "-";
     }
 
-    /** Dernière image du diaporama gardée pour la station, même ancienne (cases de la liste seulement). */
-    private static Bitmap lastSlide(Context c, long sid) {
+    /**
+     * Dernière image du diaporama gardée pour la station, même ancienne : cases de la liste, et lecteur de la radio
+     * quand la station n'a ni image récente ni logo (RadioDash.playerArt).
+     */
+    static Bitmap lastSlide(Context c, long sid) {
+        if (sid <= 0) return null;
         synchronized (Art.class) {
             if (sid == liveSid && liveBitmap != null && !liveBitmap.isRecycled()) return liveBitmap;
         }
@@ -222,6 +226,9 @@ public final class Art {
         long age = System.currentTimeMillis() - m;
         return age >= 0 && age < SLIDE_TTL ? m : 0;
     }
+
+    /** Lecteur de la radio : diaporama reçu il y a moins de 5 minutes, sinon null (RadioDash.playerArt). */
+    static Bitmap recentSlide(Context c, long sid) { return sid <= 0 ? null : slide(c, sid); }
 
     private static Bitmap slide(Context c, long sid) {
         synchronized (Art.class) {
