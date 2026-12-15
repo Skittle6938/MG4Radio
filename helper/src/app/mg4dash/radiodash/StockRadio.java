@@ -68,8 +68,11 @@ public final class StockRadio {
             if (!Focus.legacy(service)) return;
             app = service.getApplicationContext();
             token = session.getSessionToken();
-            listenSources(service);
-            Log.i(TAG, "radio d'origine : reprise " + (enabled(setting(app)) ? "allumée" : "éteinte"));
+            boolean on = enabled(setting(app));
+            // Éteint : on ne s'inscrit pas non plus auprès du gestionnaire de sources du firmware, dont on ne connaît
+            // pas la lecture des réponses de l'écouteur (false / 0 / null) ; schedule() l'inscrit une fois allumé.
+            if (on) listenSources(service);
+            Log.i(TAG, "radio d'origine : reprise " + (on ? "allumée" : "éteinte"));
         } catch (Throwable t) {
             Log.w(TAG, "radio d'origine : " + t);
         }
@@ -110,6 +113,7 @@ public final class StockRadio {
         Context c = app;
         // Éteint (par défaut) : aucun fil créé, rien de planifié
         if (c == null || !enabled(setting(c))) return;
+        listenSources(c);
         if (handler == null) {
             HandlerThread t = new HandlerThread("RadioDash-stock");
             t.start();
