@@ -94,7 +94,7 @@ public final class Art {
         return forPlayer(c, sid(station));
     }
 
-    /** Cinq minutes après la dernière image du diaporama : la session repasse au logo (ou à rien). */
+    /** Cinq minutes après la dernière image du diaporama : la session repasse au logo, sinon garde cette image (forPlayer). */
     private static final Runnable expire = new Runnable() {
         @Override public void run() {
             Object svc = service.get();
