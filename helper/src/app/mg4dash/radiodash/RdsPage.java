@@ -525,8 +525,9 @@ public final class RdsPage {
             bodies.addView(body, new FrameLayout.LayoutParams(-1, -2));
             bodyViews.add(body);
 
-            // Onglet : texte un peu sous le milieu de l'en-tête, souligné de 3 dp à 6 dp du bas quand il est choisi
-            FrameLayout tab = new FrameLayout(c);
+            // Onglet : texte un peu sous le milieu de l'en-tête, souligné de 3 dp à 6 dp du bas quand il est choisi ;
+            // large comme son texte (TabBox), le trait suit
+            FrameLayout tab = new TabBox(c);
             TextView tt = text(c, String.valueOf(t.title), 26, TEXT);
             tt.setSingleLine(true);
             tt.setGravity(Gravity.CENTER);
@@ -823,6 +824,29 @@ public final class RdsPage {
             paint.setColor(Palette.map(on ? KNOB_ON : TITLE));
             paint.setAlpha(alpha);
             cv.drawCircle(on ? w - pad - r : pad + r, h / 2f, r, paint);
+        }
+    }
+
+    /**
+     * Onglet de l'en-tête, aussi large que son texte (premier enfant) ; le trait de sélection (MATCH_PARENT) prend
+     * cette largeur. Dans un simple FrameLayout à la taille de son contenu, ce trait, mesuré avec toute la place
+     * restante, élargissait l'onglet à tout l'en-tête : l'onglet DAB+ s'étalait jusqu'au bord droit et poussait
+     * l'onglet FM et le bouton Fermer hors de l'écran (voiture du propriétaire, 18/12, depuis la bêta 15).
+     */
+    static final class TabBox extends FrameLayout {
+        TabBox(Context c) { super(c); }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            View label = getChildAt(0);
+            if (label == null || MeasureSpec.getMode(widthSpec) == MeasureSpec.EXACTLY) {
+                super.onMeasure(widthSpec, heightSpec);
+                return;
+            }
+            measureChildWithMargins(label, widthSpec, 0, heightSpec, 0);
+            MarginLayoutParams lp = (MarginLayoutParams) label.getLayoutParams();
+            int w = label.getMeasuredWidth() + lp.leftMargin + lp.rightMargin + getPaddingLeft() + getPaddingRight();
+            if (MeasureSpec.getMode(widthSpec) == MeasureSpec.AT_MOST) w = Math.min(w, MeasureSpec.getSize(widthSpec));
+            super.onMeasure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), heightSpec);
         }
     }
 

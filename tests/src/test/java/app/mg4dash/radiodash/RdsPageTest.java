@@ -32,6 +32,31 @@ public class RdsPageTest {
             "invoke-static {p0}, Lapp/mg4dash/radiodash/RdsPage;->onResume(Landroid/app/DialogFragment;)V";
     private static final String PAGE = "helper/src/app/mg4dash/radiodash/RdsPage.java";
 
+    /**
+     * L'en-tête tient dans la page : chaque onglet est aussi large que son texte (TabBox), et son trait de sélection
+     * en prend la largeur. Dans un simple FrameLayout, ce trait en MATCH_PARENT élargissait le premier onglet à toute
+     * la place restante : l'onglet FM et le bouton Fermer sortaient de l'écran (18/12, voiture du propriétaire).
+     */
+    @Test public void eachTabIsAsWideAsItsNameSoTheCloseButtonStaysOnScreen() {
+        String s = Repo.read(Repo.file(PAGE)).replace("\r\n", "\n");
+        assertTrue(s.contains("FrameLayout tab = new TabBox(c);"));
+        assertFalse("onglet en simple FrameLayout", s.contains("FrameLayout tab = new FrameLayout(c);"));
+        int box = s.indexOf("static final class TabBox extends FrameLayout {");
+        assertTrue("TabBox absente", box >= 0);
+        String m = s.substring(box, s.indexOf("\n    }\n", box));
+        // Largeur mesurée sur le texte seul, puis imposée à l'onglet (le trait la suit)
+        assertTrue(m, m.contains("measureChildWithMargins(label, widthSpec, 0, heightSpec, 0);"));
+        assertTrue(m, m.contains("super.onMeasure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), heightSpec);"));
+        // Le texte est bien le premier enfant de l'onglet, le trait le second
+        int tab = s.indexOf("FrameLayout tab = new TabBox(c);");
+        int text = s.indexOf("tab.addView(tt, tlp);", tab), mark = s.indexOf("tab.addView(mark, mlp);", tab);
+        assertTrue(text > tab && mark > text);
+        // Le bouton Fermer garde sa place fixe au bout de l'en-tête, après un espace qui prend le reste
+        int spacer = s.indexOf("head.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1f));");
+        int close = s.indexOf("head.addView(closeB, new LinearLayout.LayoutParams(dp(c, 56), dp(c, 56)));");
+        assertTrue(spacer > 0 && close > spacer);
+    }
+
     /** L'appel vient après le placement de la fenêtre par la radio (setDialogWindow), à chaque retour sur la fenêtre. */
     @Test public void hookRunsAtTheEndOfTheStockOnResume() {
         String s = Repo.read(Repo.file(OVERLAY)).replace("\r\n", "\n");
