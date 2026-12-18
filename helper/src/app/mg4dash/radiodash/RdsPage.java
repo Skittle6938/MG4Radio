@@ -124,6 +124,9 @@ public final class RdsPage {
             Dialog d = f.getDialog();
             stock = f.getView();
             if (a == null || d == null || stock == null || d.getWindow() == null) return;
+            // Barres SAIC cachées comme sur l'écran de la radio (MG4Radio #29), déjà fait avant l'affichage par
+            // RadioDash.watchDialogs ; sans effet si rien n'a changé
+            RadioDash.hideBars(d);
             // Posée sur toute la fenêtre (le cadre, pas seulement le contenu) : une barre de titre vide, selon le thème
             // de la fenêtre, ne la décale pas
             View decor = d.getWindow().getDecorView();
@@ -160,8 +163,10 @@ public final class RdsPage {
      * La fenêtre prend la place de la radio : celle de sa vue (premier enfant du contenu, qui laisse la place au dock
      * de Radio Dash, voir RadioDash.installDock). Sans voile derrière, et les appuis hors de la fenêtre vont à
      * l'activité : le dock reste utilisable (et l'appui ferme la page, FLAG_WATCH_OUTSIDE_TOUCH). Coordonnées de
-     * l'écran (FLAG_LAYOUT_IN_SCREEN), recalées une fois posée. Si la radio n'est pas encore mesurée (fenêtre rouverte
-     * avec l'activité, après un passage jour / nuit), on recommence une fois qu'elle l'est.
+     * l'écran (FLAG_LAYOUT_IN_SCREEN, et les drapeaux du plein écran de RadioDash.hideBars : le repère reste tout
+     * l'écran même si la barre latérale SAIC revient, MG4Radio #29), recalées une fois posée. Si la radio n'est pas
+     * encore mesurée (fenêtre rouverte avec l'activité, après un passage jour / nuit), on recommence une fois qu'elle
+     * l'est.
      */
     private static void place(final Activity a, final Window w, boolean retry) {
         final ViewGroup content = a.findViewById(android.R.id.content);

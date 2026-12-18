@@ -40,7 +40,7 @@ import java.util.Locale;
  * Habillage MG4Dash de l'appli radio SAIC (fork MG4-Radio-Dash).
  *
  * Appelé depuis RadioMainActivity (onCreate / onResume / onPause) par trois lignes smali.
- * - plein écran (barres SAIC masquées, glisser depuis le bord pour les revoir) ;
+ * - plein écran (barres SAIC masquées, glisser depuis le bord pour les revoir), fenêtres de la radio comprises ;
  * - dock MG4Dash en bas (heure + Accueil, Véhicule, Clim, Énergie, Android Auto, Paramètres) ;
  * - grande pochette : vues marquées android:tag="rd_art", alimentées par la session média
  *   de la radio (la même image que sur l'accueil), avec le cache DAB du patch en secours ;
@@ -87,6 +87,7 @@ public final class RadioDash {
             Palette.load(a);
             watchTheme(a);
             fullscreen(a);
+            watchDialogs(a);
             installDock(a);
             watchSquare(a);
             watchSwipe(a);
@@ -185,12 +186,21 @@ public final class RadioDash {
 
     // ── Plein écran ──────────────────────────────────────────────────────────
 
+    /**
+     * Plein écran : barre latérale et bandeau SAIC cachés (glisser depuis le bord pour les revoir), et la mise en page
+     * dans le repère de tout l'écran, que les barres soient là ou non. Comme Fullscreen.HIDDEN de MG4Dash.
+     */
+    static final int BARS_HIDDEN = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN;
+
+    /** Étiquette posée sur une fenêtre de la radio une fois ses écouteurs des barres en place (id propre à Radio Dash). */
+    private static final int BARS_KEY = 0x7f7a0030;
+
     @SuppressWarnings("deprecation")
     private static void fullscreen(final Activity a) {
         final View decor = a.getWindow().getDecorView();
-        final int flags = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN;
+        final int flags = BARS_HIDDEN;
         decor.setSystemUiVisibility(flags);
         decor.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
             @Override public void onSystemUiVisibilityChange(int visibility) {
@@ -201,6 +211,59 @@ public final class RadioDash {
                 }
             }
         });
+    }
+
+    /**
+     * Fenêtres que la radio ouvre par-dessus son écran (réglages, liste des programmes DAB+, effacement des favoris) :
+     * les drapeaux du plein écran, posés avant qu'elles s'affichent (MG4Radio #29, SWI68 R67). Sans eux, la fenêtre
+     * qui prenait le focus ramenait la barre latérale et le bandeau SAIC, et la page de réglages, placée par rapport
+     * à l'écran moins la barre latérale, partait à droite hors de l'écran et sous le bandeau, bouton Fermer compris :
+     * on n'en sortait que par la touche Accueil. Les rappels arrivent après onActivityCreated (contenu posé) et avant
+     * onStart, où DialogFragment affiche la fenêtre ; ils suivent aussi les fragments imbriqués.
+     */
+    @SuppressWarnings("deprecation")
+    private static void watchDialogs(Activity a) {
+        a.getFragmentManager().registerFragmentLifecycleCallbacks(new android.app.FragmentManager.FragmentLifecycleCallbacks() {
+            @Override public void onFragmentActivityCreated(android.app.FragmentManager fm, android.app.Fragment f,
+                    android.os.Bundle saved) {
+                if (f instanceof android.app.DialogFragment) hideBars(((android.app.DialogFragment) f).getDialog());
+            }
+
+            @Override public void onFragmentResumed(android.app.FragmentManager fm, android.app.Fragment f) {
+                if (f instanceof android.app.DialogFragment) hideBars(((android.app.DialogFragment) f).getDialog());
+            }
+        }, true);
+    }
+
+    /**
+     * Les drapeaux du plein écran sur la fenêtre d'un dialogue de la radio, remis quand elle reprend le focus et 4 s
+     * après un retour des barres (comme l'écran de la radio). Sans effet si rien n'a changé.
+     */
+    @SuppressWarnings("deprecation")
+    static void hideBars(android.app.Dialog d) {
+        try {
+            android.view.Window w = d == null ? null : d.getWindow();
+            if (w == null) return;
+            final View decor = w.getDecorView();
+            decor.setSystemUiVisibility(BARS_HIDDEN);
+            if (decor.getTag(BARS_KEY) != null) return;
+            decor.setTag(BARS_KEY, Boolean.TRUE);
+            decor.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
+                @Override public void onSystemUiVisibilityChange(int visibility) {
+                    if ((visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) != 0) return;
+                    main.postDelayed(new Runnable() {
+                        @Override public void run() { decor.setSystemUiVisibility(BARS_HIDDEN); }
+                    }, 4000);
+                }
+            });
+            decor.getViewTreeObserver().addOnWindowFocusChangeListener(new android.view.ViewTreeObserver.OnWindowFocusChangeListener() {
+                @Override public void onWindowFocusChanged(boolean hasFocus) {
+                    if (hasFocus) decor.setSystemUiVisibility(BARS_HIDDEN);
+                }
+            });
+        } catch (Throwable t) {
+            Log.w(TAG, "barres SAIC d'une fenêtre de la radio : " + t);
+        }
     }
 
     // ── Dock ─────────────────────────────────────────────────────────────────
