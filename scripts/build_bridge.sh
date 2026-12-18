@@ -32,13 +32,15 @@ case "$n" in ''|*[!0-9]*) echo "bridge/VERSION must be a whole number, not '$n'"
 work="$root/build/bridge"
 out="$root/dist/bridge"
 rm -rf "$work" "$out" && mkdir -p "$work" "$out"
-protocol="$root/helper/src/app/mg4dash/radiodash/BridgeProtocol.java"
+shared="$root/helper/src/app/mg4dash/radiodash"
 
-# Java sources of one app (plus the protocol shared with Radio Dash) → $work/<part>/dex/classes.dex
+# Java sources of one app, plus the files shared with Radio Dash (the protocol; the stock table for the service)
+# → $work/<part>/dex/classes.dex
 compile() {
   local part=$1 d="$work/$1"
   mkdir -p "$d/classes" "$d/dex"
-  { find "$root/bridge/$part/src" -name '*.java'; echo "$protocol"; } > "$d/sources.txt"
+  { find "$root/bridge/$part/src" -name '*.java'; echo "$shared/BridgeProtocol.java"
+    if [ "$part" = service ]; then echo "$shared/BridgeTable.java"; fi; } > "$d/sources.txt"
   javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -Werror -cp "$android_jar" -d "$d/classes" @"$d/sources.txt"
   (cd "$d/classes" && zip -qr "$d/classes.jar" .)
   "$bt/d8" --min-api 28 --lib "$android_jar" --output "$d/dex" "$d/classes.jar"

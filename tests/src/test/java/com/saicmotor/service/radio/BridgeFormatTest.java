@@ -184,6 +184,12 @@ public class BridgeFormatTest {
     }
 
     /** Les réponses neutres ont une forme connue pour chaque fonction. */
+    /** Le pont répond avec la table que Radio Dash lit dans le service d'usine avant de l'installer. */
+    @Test public void thePontAndRadioDashShareOneTable() {
+        assertTrue(Saic.FUNCTIONS == app.mg4dash.radiodash.BridgeTable.FUNCTIONS);
+        assertEquals(app.mg4dash.radiodash.BridgeTable.SWI68_FUNCTIONS, Saic.SWI68_FUNCTIONS);
+    }
+
     @Test public void everyFunctionHasAKnownReply() {
         for (char c : Saic.RETURNS.toCharArray()) assertTrue(String.valueOf(c), "VZILBMP".indexOf(c) >= 0);
         assertEquals(Saic.FUNCTIONS.length, new java.util.HashSet<>(Arrays.asList(Saic.FUNCTIONS)).size());

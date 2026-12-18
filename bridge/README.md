@@ -22,9 +22,30 @@ go to Radio Dash. Only one radio app drives the tuner.
 Both install as updates of the stock apps and are signed with the same platform key. Removing the update brings the
 stock app back.
 
+Installation: Radio Dash carries the three APKs (`assets/bridge/`, built and checked with it) and installs them by
+itself, with no confirmation screen (it runs in the system uid): `helper/src/app/mg4dash/radiodash/BridgeInstall.java`.
+
+- The car is recognised by its factory radio service (the system image's APK, even under an installed bridge): the
+  function table read from it must be exactly the bridge's (`BridgeTable`, shared with the bridge), 52 functions
+  without a shared uid (SWI68) or 58 in the system uid (SWI133), and the stock radio screen must be there. Anything
+  else (A9 radio firmwares, unknown tables) gets nothing.
+- When: at start-up and after an update of Radio Dash (`BridgeReceiver`), when its media session starts and when its
+  screen opens. The first install waits until the stock radio cannot play (its service turned off by MG4Dash, or Radio
+  Dash playing); otherwise it is done at the next playback of Radio Dash.
+- The bridge is replaced only when its number changes (meta-data `radiodash.bridge`, from `VERSION`). Three failures
+  for the same number: no more tries until the next one.
+- After an install or a removal, Radio Dash offers once to restart the screen (the home screen, the system bar and the
+  cluster only find the new radio after it); the settings page offers it too while it is pending. Nothing restarts by
+  itself.
+- The settings page switch "Replace the stock radio" (on by default) is the way back: off, Radio Dash removes both and
+  installs nothing again. If the bridge is removed without Radio Dash (by hand, SAIC update) or goes neutral, it is not
+  put back and the switch turns off.
+
 Safety: every call is caught and answers a neutral value. The bridge goes neutral (stock-like empty answers) and tells
 Radio Dash when the factory service's function table differs from the known ones, or when a caller app dies three
 times within two minutes right after a message from the bridge.
 
-Build: `scripts/build_bridge.sh [--key platform.pk8 --cert platform.x509.pem]`, then
+Build: `scripts/build.sh` builds them with Radio Dash (`scripts/build_bridge.sh`, same key; `build.ps1` and
+`scripts/build_bridge.ps1` on Windows) and `scripts/verify_apk.sh` checks the copies inside it. On their own:
+`scripts/build_bridge.sh [--key platform.pk8 --cert platform.x509.pem]`, then
 `scripts/verify_bridge.sh dist/bridge [--cert platform.x509.pem]`.

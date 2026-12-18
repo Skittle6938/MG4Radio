@@ -436,6 +436,7 @@ public final class BridgeService extends Service {
     private void neutral(String reason) {
         Log.w(TAG, "pont radio en mode neutre : " + reason);
         Stations.prefs(this).edit().putString(NEUTRAL_KEY, (reason == null ? "" : reason) + "|" + System.currentTimeMillis()).apply();
+        BridgeInstall.check(this, "mode neutre", null);   // retire le pont et propose le redémarrage
     }
 
     // ── Service radio (IRadioManager, même processus) ───────────────────────

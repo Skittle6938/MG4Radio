@@ -3,6 +3,7 @@ package com.saicmotor.service.radio;
 import android.os.Bundle;
 
 import app.mg4dash.radiodash.BridgeProtocol;
+import app.mg4dash.radiodash.BridgeTable;
 
 /**
  * Interface Binder du service radio d'origine (SDK com.saicmotor.sdk.radio, relevé dans les APK SWI68 R46 et R73, et
@@ -25,23 +26,9 @@ final class Saic {
     static final String SEARCH_CALLBACK = "com.saicmotor.sdk.radio.ISearchCallback";
     static final String BIND_ACTION = "com.saicmotor.service.radio.radioservice";
 
-    static final String[] FUNCTIONS = {
-        "addListener", "removeListener", "addCollection", "cancelCollection", "cancelDabCollection",
-        "clearCollection", "getCollectionList", "tune", "tuneDab", "seek",
-        "scan", "cancelSeek", "next", "previous", "step",
-        "skip", "setSkipMode", "setMuted", "getCurrentRadioInfo", "getLastModeRadio",
-        "getLastRadioInfo", "getRadioList", "orderProgram", "cancelOrderProgram", "recovery",
-        "startRadioActivity", "srcPlayRadio", "srcPauseRadio", "getRadioCtInfo", "setFmAfConfig",
-        "setFmTaConfig", "setFmRegionalConfig", "setFmEhhancedConfig", "setServiceFollowingConfig", "getFmAfConfig",
-        "getFmTaConfig", "getFmRegionalConfig", "getFmEhhancedConfig", "getServiceFollowingConfig", "radioDabClose",
-        "radioDabSwitchSource", "radioDabTune", "radioDabStep", "radioDabScan", "radioDabServiceFollow",
-        "radioDabSetAnnouncement", "getAnnouncement", "radioDabStopAnnouncement", "radioDabQueryDabStationList",
-        "setFollowingChange",
-        "isTaAudioFocus", "getRadioDabLogo",
-        // SWI133 seulement
-        "saveAudioState", "resumeAudioState", "hasDabModule", "setStep", "getStep", "searchState",
-    };
-    static final int SWI68_FUNCTIONS = 52;
+    /** Fonctions, dans l'ordre de leurs numéros : table partagée avec Radio Dash, qui la contrôle avant d'installer. */
+    static final String[] FUNCTIONS = BridgeTable.FUNCTIONS;
+    static final int SWI68_FUNCTIONS = BridgeTable.SWI68_FUNCTIONS;
 
     /**
      * Ce que renvoie chaque fonction, dans l'ordre de {@link #FUNCTIONS} : V rien, Z booléen, I entier, L liste typée,
@@ -65,9 +52,9 @@ final class Saic {
     }
 
     // Messages envoyés (codes identiques sur SWI68 et SWI133)
-    static final int ON_PROGRAM_LIST_CHANGED = 2;
-    static final int ON_CURRENT_PROGRAM_CHANGED = 4;
-    static final int ON_DAB_SERVICE_LOGO_CHANGED = 14;
+    static final int ON_PROGRAM_LIST_CHANGED = BridgeTable.ON_PROGRAM_LIST_CHANGED;
+    static final int ON_CURRENT_PROGRAM_CHANGED = BridgeTable.ON_CURRENT_PROGRAM_CHANGED;
+    static final int ON_DAB_SERVICE_LOGO_CHANGED = BridgeTable.ON_DAB_SERVICE_LOGO_CHANGED;
     /** Rappels ITuneCallback.onFinished(Z) et ISearchCallback.onSearchStateChange(I), synchrones tous les deux. */
     static final int ON_FINISHED = 1;
     static final int ON_SEARCH_STATE_CHANGE = 1;

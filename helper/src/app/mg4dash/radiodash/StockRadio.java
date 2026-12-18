@@ -73,6 +73,8 @@ public final class StockRadio {
     static void attach(Context service, MediaSession session) {
         try {
             if (!Focus.legacy(service)) return;
+            // Pont radio installé : la radio d'origine n'est plus là, rien à reprendre
+            if (BridgeInstall.bridged(service)) { Log.i(TAG, "radio d'origine remplacée par le pont : pas de reprise"); return; }
             app = service.getApplicationContext();
             token = session.getSessionToken();
             boolean on = enabled(setting(app));

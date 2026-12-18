@@ -1,8 +1,8 @@
 # Radio Dash CI: on every push to main, on pull requests, and by hand.
 #  - Unit tests of the helper module (gradle -p tests test, Gradle 8.x and JDK 17 locally)
 #  - Lint: shell scripts (shellcheck), release notes present for VERSION; javac warnings fail the build (build.sh)
-#  - Build: the whole APK rebuilt like build.ps1 (scripts/build.sh), checked by scripts/verify_apk.sh, kept unsigned;
-#    then the bridge APKs that stand in for the stock radio apps (scripts/build_bridge.sh, scripts/verify_bridge.sh)
+#  - Build: the whole APK rebuilt like build.ps1 (scripts/build.sh), checked by scripts/verify_apk.sh, kept unsigned,
+#    with the bridge APKs it carries (built by scripts/build_bridge.sh, checked by scripts/verify_bridge.sh)
 name: CI
 on:
   push:
@@ -80,9 +80,7 @@ jobs:
           scripts/verify_apk.sh dist/Radio_Dash_unsigned.apk
           scripts/check_network.sh dist/Radio_Dash_unsigned.apk
       - name: Bridge
-        run: |
-          scripts/build_bridge.sh
-          scripts/verify_bridge.sh dist/bridge
+        run: scripts/verify_bridge.sh dist/bridge
       - name: Upload unsigned APK
         uses: actions/upload-artifact@v7
         with:

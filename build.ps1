@@ -1,7 +1,9 @@
 # MG4-Radio-Dash : construit l'APK radio redessinée à partir de l'APK patchée DAB+ d'origine.
-#  1. compile le module d'aide (helper/src, Java) en smali ;
+#  1. compile le module d'aide (helper/src, Java) en smali, puis construit le pont radio et le raccourci
+#     (scripts\build_bridge.ps1, même clé) ;
 #  2. décode apk/Radio_patched_signed.apk avec apktool ;
-#  3. applique les fichiers de dash/ (ressources, smali modifiés) et le smali du module ;
+#  3. applique les fichiers de dash/ (ressources, smali modifiés), les APK du pont (assets\bridge\) et le smali du
+#     module ;
 #  4. reconstruit et signe avec la clé plateforme AOSP (comme l'appli SAIC d'origine).
 # Résultat : dist\Radio_Dash_signed.apk
 param(
@@ -32,27 +34,56 @@ Compress-Archive -Force -Path "$h\dex\classes.dex" -DestinationPath "$h\helper.z
 Copy-Item "$h\helper.zip" "$h\helper.apk" -Force
 & $java -jar $Apktool d -r -f -o "$h\decoded" "$h\helper.apk" | Out-Null
 
+# 1b. Pont radio et raccourci, signés avec la même clé : Radio Dash les embarque et les installe par-dessus les applis
+# radio d'origine des SWI68 et SWI133 (BridgeInstall).
+& "$root\scripts\build_bridge.ps1" -Apktool $Apktool -KeyDir $KeyDir
+$bridgeN = (Get-Content -Raw "$root\bridge\VERSION").Trim()
+
 # 2. Décodage de l'APK patchée DAB+
 $app = Join-Path $work "radio_src"
 & $java -jar $Apktool d -f -o $app "$root\apk\Radio_patched_signed.apk" | Out-Null
 
-# 3. Superposition
+# 3. Superposition, puis les APK du pont sous des noms fixes
 Copy-Item -Recurse -Force "$root\dash\*" $app
-# Version de Radio Dash (fichier VERSION) dans <application> : meta-data « radiodash.version », lue par MG4Dash.
-# Puis le service relié par le pont radio (BridgeService, exporté : il vérifie lui-même la clé de l'appelant).
+New-Item -ItemType Directory -Force "$app\assets\bridge" | Out-Null
+foreach ($name in "radiodash-bridge-swi68", "radiodash-bridge-swi133", "radiodash-shortcut") {
+    Copy-Item -Force "$root\dist\bridge\$name.apk" "$app\assets\bridge\$name.apk"
+}
+# Dans le manifeste : la version de Radio Dash (fichier VERSION) dans <application>, meta-data « radiodash.version »,
+# lue par MG4Dash ; le numéro du pont (bridge\VERSION), meta-data « radiodash.bridge » ; le service relié par le pont
+# radio (BridgeService, exporté : il vérifie lui-même la clé de l'appelant) ; le récepteur qui vérifie le pont à
+# l'allumage et après une mise à jour (BridgeReceiver) ; les droits d'installer, de retirer et de redémarrer (l'uid
+# system les a déjà, déclarés pour qu'ils se voient).
 # Le versionName reste celui de la radio d'origine (MG4Dash s'en sert pour la compatibilité).
 $version = (Get-Content -Raw "$root\VERSION").Trim()
+$perms = "android.permission.INSTALL_PACKAGES", "android.permission.DELETE_PACKAGES", "android.permission.REBOOT"
 $manifestPath = Join-Path $app "AndroidManifest.xml"
 $manifest = [IO.File]::ReadAllText($manifestPath)
-$manifest = ([regex]'<meta-data android:name="radiodash\.version"[^>]*/>\s*').Replace($manifest, '')
+$manifest = ([regex]'<meta-data android:name="radiodash\.(version|bridge)"[^>]*/>\s*').Replace($manifest, '')
 $manifest = ([regex]'<service android:name="app\.mg4dash\.radiodash\.BridgeService"[^>]*/>\s*').Replace($manifest, '')
+$manifest = ([regex]'(?s)<receiver android:name="app\.mg4dash\.radiodash\.BridgeReceiver".*?</receiver>\s*').Replace($manifest, '')
+foreach ($p in $perms) {
+    $manifest = ([regex]('<uses-permission android:name="' + [regex]::Escape($p) + '"\s*/>\s*')).Replace($manifest, '')
+}
 $meta = '<meta-data android:name="radiodash.version" android:value="' + $version + '"/>'
+$bridgeMeta = '<meta-data android:name="radiodash.bridge" android:value="' + $bridgeN + '"/>'
 $bridge = '<service android:name="app.mg4dash.radiodash.BridgeService" android:exported="true"/>'
-$manifest = ([regex]'(<application\b[^>]*[^/]>)').Replace($manifest, { param($m) $m.Value + "`n        " + $meta + "`n        " + $bridge }, 1)
+$receiver = '<receiver android:name="app.mg4dash.radiodash.BridgeReceiver" android:exported="false"><intent-filter>' +
+    '<action android:name="android.intent.action.BOOT_COMPLETED"/>' +
+    '<action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>'
+$added = ($meta, $bridgeMeta, $bridge, $receiver | ForEach-Object { "`n        " + $_ }) -join ''
+$manifest = ([regex]'(<application\b[^>]*[^/]>)').Replace($manifest, { param($m) $m.Value + $added }, 1)
+$uses = ($perms | ForEach-Object { '<uses-permission android:name="' + $_ + '"/>' + "`n    " }) -join ''
+$manifest = ([regex]'<application\b').Replace($manifest, { param($m) $uses + $m.Value }, 1)
 if ($manifest -notmatch 'radiodash\.version') { throw "meta-data radiodash.version non ajoutée au manifeste" }
+if ($manifest -notmatch 'radiodash\.bridge') { throw "meta-data radiodash.bridge non ajoutée au manifeste" }
 if ($manifest -notmatch 'app\.mg4dash\.radiodash\.BridgeService') { throw "service du pont non ajouté au manifeste" }
+if ($manifest -notmatch 'app\.mg4dash\.radiodash\.BridgeReceiver') { throw "récepteur du pont non ajouté au manifeste" }
+foreach ($p in $perms) {
+    if (-not $manifest.Contains('<uses-permission android:name="' + $p + '"/>')) { throw "droit $p non ajouté au manifeste" }
+}
 [IO.File]::WriteAllText($manifestPath, $manifest)
-Write-Host "Version Radio Dash : $version"
+Write-Host "Version Radio Dash : $version, pont $bridgeN"
 New-Item -ItemType Directory -Force "$app\smali\app\mg4dash\radiodash" | Out-Null
 Copy-Item -Force "$h\decoded\smali\app\mg4dash\radiodash\*.smali" "$app\smali\app\mg4dash\radiodash\"
 
