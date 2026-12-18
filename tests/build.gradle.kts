@@ -11,7 +11,8 @@ java {
 }
 
 sourceSets {
-    main { java.setSrcDirs(listOf("../helper/src")) }
+    // Le pont radio et le raccourci (bridge/) sont testés avec le module d'aide, dont ils partagent BridgeProtocol
+    main { java.setSrcDirs(listOf("../helper/src", "../bridge/service/src", "../bridge/shortcut/src")) }
 }
 
 val androidAll = "org.robolectric:android-all:9-robolectric-4913185-2"
@@ -30,6 +31,7 @@ tasks.withType<JavaCompile>().configureEach {
 tasks.test {
     // Les tests de contrat lisent le smali et les ressources : les relancer quand ils changent
     inputs.dir("../dash").withPropertyName("dash")
+    inputs.dir("../bridge/iface").withPropertyName("bridgeIface")
     inputs.file("../VERSION").withPropertyName("version")
     testLogging {
         events("failed")

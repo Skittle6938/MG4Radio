@@ -47,8 +47,11 @@ import java.util.Locale;
  * Onglets : DAB+ (si la voiture a le DAB+, comme l'onglet d'origine), FM, et Radio d'origine sur les anciens
  * firmwares (Focus.legacy). DAB+ : la bascule automatique en FM de Radio Dash (DabFallback, avant un bouton
  * « Bascule FM » dans l'en-tête des stations) avec le suivi de service, et les annonces DAB+. Radio d'origine :
- * l'interrupteur de StockRadio (même clé que dans MG4Dash), pour qui n'a pas MG4Dash, et le rappel que Radio Dash
- * est faite pour MG4Dash (choix du propriétaire, 15/12/2026 : « on ne va pas imposer Dash, mais prévenir »).
+ * sur les SWI68 et SWI133, l'interrupteur « Remplacer la radio d'origine » du pont radio (BridgeInstall), avec ce
+ * qui se passe et le redémarrage de l'écran tant qu'il attend ; l'interrupteur de StockRadio (même clé que dans
+ * MG4Dash), pour qui n'a pas MG4Dash, tant que le pont n'est pas en place (ensuite, plus rien à reprendre) ; et le
+ * rappel que Radio Dash est faite pour MG4Dash (choix du propriétaire, 15/12/2026 : « on ne va pas imposer Dash, mais
+ * prévenir »).
  *
  * En cas d'échec, la page d'origine reste affichée telle quelle.
  */
@@ -261,20 +264,101 @@ public final class RdsPage {
         if (Focus.legacy(a)) {
             Tab orig = new Tab(TAB_STOCK, tr(23));
             Panel take = new Panel(tr(23), false);
-            final ContentResolver cr = a.getContentResolver();
-            take.rows.add(new Row(tr(24), tr(25), new Toggle() {
-                @Override public boolean on() { return StockRadio.enabled(global(cr, StockRadio.KEY)); }
-                @Override public boolean enabled() { return true; }
-                @Override public void flip() {
-                    try { Settings.Global.putString(cr, StockRadio.KEY, on() ? "0" : "1"); }
-                    catch (Throwable t) { Log.w(TAG, "reprise de la radio d'origine : " + t); }
-                }
-            }));
+            int bridge = BridgeInstall.state(a);
+            if (bridge != BridgeInstall.ST_NONE) addBridge(a, take, bridge);
+            // Pont radio en place : la radio d'origine n'est plus là, rien à reprendre
+            if (!BridgeInstall.bridged(a)) {
+                final ContentResolver cr = a.getContentResolver();
+                take.rows.add(new Row(tr(24), tr(25), new Toggle() {
+                    @Override public boolean on() { return StockRadio.enabled(global(cr, StockRadio.KEY)); }
+                    @Override public boolean enabled() { return true; }
+                    @Override public void flip() {
+                        try { Settings.Global.putString(cr, StockRadio.KEY, on() ? "0" : "1"); }
+                        catch (Throwable t) { Log.w(TAG, "reprise de la radio d'origine : " + t); }
+                    }
+                }));
+            }
             take.note = tr(26);
             orig.left.add(take);
             tabs.add(orig);
         }
         return tabs;
+    }
+
+    /**
+     * Pont radio (SWI68, SWI133, BridgeInstall) : « Remplacer la radio d'origine », avec ce qui se passe (inconnue, en
+     * attente de la lecture, échec), et le redémarrage de l'écran tant qu'il attend. Après un appui, le redémarrage est
+     * proposé dès que le pont est installé ou retiré.
+     */
+    private static void addBridge(final Activity a, Panel p, int state) {
+        String note = BridgeInstall.note(a);
+        final boolean known = state != BridgeInstall.ST_UNKNOWN;
+        String detail = !known ? String.format(tr(BridgeInstall.T_UNKNOWN), note)
+                : state == BridgeInstall.ST_WAITING ? tr(BridgeInstall.T_WAITING)
+                : state == BridgeInstall.ST_FAILED ? String.format(tr(BridgeInstall.T_FAILED), note)
+                : tr(BridgeInstall.T_DETAIL);
+        p.rows.add(new Row(tr(BridgeInstall.T_SWITCH), detail, new Toggle() {
+            @Override public boolean on() { return known && BridgeInstall.isOn(a); }
+            @Override public boolean enabled() { return known; }
+            @Override public void flip() {
+                BridgeInstall.setOn(a, !BridgeInstall.isOn(a), new Runnable() {
+                    @Override public void run() { if (!a.isFinishing()) BridgeInstall.offerReboot(a); }
+                });
+            }
+        }));
+        if (BridgeInstall.rebootPending(a)) {
+            // Un seul bouton, à la couleur de sélection : une action, pas un choix
+            p.rows.add(new Row(tr(BridgeInstall.T_RESTART_TITLE), new Choice() {
+                @Override public int selected() { return 0; }
+                @Override public void choose(int i) { BridgeInstall.reboot(a); }
+            }, new CharSequence[]{tr(BridgeInstall.T_RESTART)}));
+        }
+    }
+
+    /**
+     * Question posée sur l'écran de Radio Dash, au style de cette page : panneau, titre, bouton d'action à la couleur
+     * de sélection et bouton « plus tard ». Sert au redémarrage proposé par le pont radio (BridgeInstall).
+     */
+    static void ask(final Activity a, String title, String yes, String no, final Runnable onYes) {
+        final Dialog d = new Dialog(a);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(rounded(a, Palette.map(BG), 14, Palette.map(LINE)));
+        box.setPadding(dp(a, 32), dp(a, 28), dp(a, 32), dp(a, 24));
+        TextView t = text(a, title, 28, TEXT);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout buttons = new LinearLayout(a);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.END);
+        String[] labels = {no, yes};
+        for (int i = 0; i < labels.length; i++) {
+            final boolean action = i == 1;
+            TextView b = text(a, labels[i], 24, action ? KNOB_ON : TEXT);
+            b.setGravity(Gravity.CENTER);
+            b.setSingleLine(true);
+            b.setMinWidth(dp(a, 150));
+            b.setPadding(dp(a, 24), 0, dp(a, 24), 0);
+            if (action) b.setTypeface(Typeface.DEFAULT_BOLD);
+            b.setBackground(rounded(a, Palette.map(action ? SELECT : BUTTON), 12, 0));
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try { d.dismiss(); } catch (Throwable ignored) { }
+                    if (action) onYes.run();
+                }
+            });
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, dp(a, 56));
+            if (i > 0) blp.setMarginStart(dp(a, 16));
+            buttons.addView(b, blp);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(a, 28);
+        box.addView(buttons, lp);
+        d.setContentView(box, new ViewGroup.LayoutParams(dp(a, 620), -2));
+        Window w = d.getWindow();
+        if (w != null) w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        d.show();
     }
 
     /** Ligne d'un interrupteur de la page d'origine : son libellé, et un appui qui fait celui de la radio. */

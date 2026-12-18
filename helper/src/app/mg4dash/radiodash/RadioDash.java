@@ -93,6 +93,7 @@ public final class RadioDash {
             watchSwipe(a);
             connectSession(a);
             bindRadioService(a);
+            BridgeInstall.check(a, "écran", null);
         } catch (Throwable t) {
             Log.w(TAG, "onCreate : " + t);
         }
@@ -131,6 +132,7 @@ public final class RadioDash {
             scrolledContext = "";   // retour dans l'appli : la liste repart du haut (station écoutée visible)
             main.removeCallbacks(tick);
             main.post(tick);
+            BridgeInstall.offerReboot(a);
         } catch (Throwable t) {
             Log.w(TAG, "onResume : " + t);
         }
