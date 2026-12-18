@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks the APKs built by scripts/build_bridge.sh: aligned, the stock radio apps' package names, versionCode 1 like
 # them, versionName from bridge/VERSION, the system uid in the SWI133 bridge only, their code in the dex, and with
-# --cert, signed (v2; apksigner only checks v1 below API 24) by that platform certificate.
+# --cert, signed (v2 or v3; apksigner only checks v1 below API 24, and from API 28 it checks v3 and skips v2 when
+# both are there, like Android 9) by that platform certificate.
 # Usage: scripts/verify_bridge.sh DIR [--cert platform.x509.pem]
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -37,7 +38,8 @@ check() {
   rm -f "$dex"
   if [ -n "$cert" ]; then
     out=$("$bt/apksigner" verify --verbose --print-certs "$apk") || fail "$name: signature does not verify"
-    grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' <<<"$out" || fail "$name: no v2 signature"
+    grep -Eq 'Verified using v[23] scheme \(APK Signature Scheme v[23]\): true' <<<"$out" \
+      || fail "$name: no v2 or v3 signature"
     want=$(openssl x509 -in "$cert" -outform der | sha256sum | cut -d' ' -f1)
     grep -qi "certificate SHA-256 digest: $want" <<<"$out" || fail "$name: not signed with the platform certificate"
   fi

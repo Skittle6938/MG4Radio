@@ -2,8 +2,8 @@
 # Checks a built Radio Dash APK: aligned, the radio's package, the version from VERSION in the manifest, the bridge
 # service declared and exported, the bridge's number from bridge/VERSION, its receiver (start-up, update) and the
 # rights to install, remove and restart, the bridge APKs in assets/bridge/ (checked by verify_bridge.sh), the helper
-# module in the dex, and with --cert, signed (v2; apksigner only checks v1 below API 24) by that platform certificate,
-# like the bridge APKs inside.
+# module in the dex, and with --cert, signed (v2 or v3; apksigner only checks v1 below API 24, and from API 28 it
+# checks v3 and skips v2 when both are there) by that platform certificate, like the bridge APKs inside.
 # Usage: scripts/verify_apk.sh APK [--cert platform.x509.pem]
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -74,7 +74,7 @@ grep -aq 'Lapp/mg4dash/radiodash/RadioDash;' "$dex" || fail "helper module missi
 grep -aq 'Lapp/mg4dash/radiodash/BridgeService;' "$dex" || fail "bridge service missing from classes.dex"
 if [ -n "$cert" ]; then
   out=$("$bt/apksigner" verify --verbose --print-certs "$apk") || fail "signature does not verify"
-  grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' <<<"$out" || fail "no v2 signature"
+  grep -Eq 'Verified using v[23] scheme \(APK Signature Scheme v[23]\): true' <<<"$out" || fail "no v2 or v3 signature"
   want=$(openssl x509 -in "$cert" -outform der | sha256sum | cut -d' ' -f1)
   grep -qi "certificate SHA-256 digest: $want" <<<"$out" || fail "not signed with the platform certificate"
 fi
