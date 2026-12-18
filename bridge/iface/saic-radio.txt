@@ -1,0 +1,305 @@
+# Binder interface of the stock SAIC radio service (com.saicmotor.service.radio), read from the decoded
+# stock APKs by scripts/saic_iface.py. Do not edit by hand; BridgeFormatTest checks the bridge against it.
+#
+# function <firmware> <code> <name>(<arguments, in read order>) <reply: V none, Z bool, I int, L typed list,
+#          B RadioBean, M Bitmap, P other parcelable>
+# listener <firmware> <code> <message>
+# parcel <firmware> RadioBean <writeToParcel calls, in order>
+function SWI68_R46 1 addListener(binder) V
+function SWI68_R46 2 removeListener(binder) V
+function SWI68_R46 3 addCollection(RadioBean) V
+function SWI68_R46 4 cancelCollection(int,int) V
+function SWI68_R46 5 cancelDabCollection(int,int) V
+function SWI68_R46 6 clearCollection(int) V
+function SWI68_R46 7 getCollectionList(int) L
+function SWI68_R46 8 tune(int,int) V
+function SWI68_R46 9 tuneDab(int,long,int,int) V
+function SWI68_R46 10 seek(int,bool,bool) V
+function SWI68_R46 11 scan(int,bool,binder) V
+function SWI68_R46 12 cancelSeek(int) V
+function SWI68_R46 13 next(int) Z
+function SWI68_R46 14 previous(int) Z
+function SWI68_R46 15 step(bool,binder) V
+function SWI68_R46 16 skip(bool,binder) V
+function SWI68_R46 17 setSkipMode(int) V
+function SWI68_R46 18 setMuted(bool,int) V
+function SWI68_R46 19 getCurrentRadioInfo() B
+function SWI68_R46 20 getLastModeRadio() B
+function SWI68_R46 21 getLastRadioInfo(int) B
+function SWI68_R46 22 getRadioList(int) L
+function SWI68_R46 23 orderProgram(DabSubRadioBean) V
+function SWI68_R46 24 cancelOrderProgram(DabSubRadioBean) V
+function SWI68_R46 25 recovery() Z
+function SWI68_R46 26 startRadioActivity() Z
+function SWI68_R46 27 srcPlayRadio() Z
+function SWI68_R46 28 srcPauseRadio() V
+function SWI68_R46 29 getRadioCtInfo() P
+function SWI68_R46 30 setFmAfConfig(bool) V
+function SWI68_R46 31 setFmTaConfig(bool) V
+function SWI68_R46 32 setFmRegionalConfig(bool) V
+function SWI68_R46 33 setFmEhhancedConfig(bool) V
+function SWI68_R46 34 setServiceFollowingConfig(bool) V
+function SWI68_R46 35 getFmAfConfig() Z
+function SWI68_R46 36 getFmTaConfig() Z
+function SWI68_R46 37 getFmRegionalConfig() Z
+function SWI68_R46 38 getFmEhhancedConfig() Z
+function SWI68_R46 39 getServiceFollowingConfig() Z
+function SWI68_R46 40 radioDabClose() V
+function SWI68_R46 41 radioDabSwitchSource(int) V
+function SWI68_R46 42 radioDabTune(int,long,int,int) V
+function SWI68_R46 43 radioDabStep(int) V
+function SWI68_R46 44 radioDabScan(int) V
+function SWI68_R46 45 radioDabServiceFollow(bool) V
+function SWI68_R46 46 radioDabSetAnnouncement(RadioSdkAnnouncement) V
+function SWI68_R46 47 getAnnouncement() P
+function SWI68_R46 48 radioDabStopAnnouncement() V
+function SWI68_R46 49 radioDabQueryDabStationList() V
+function SWI68_R46 50 setFollowingChange(bool) V
+function SWI68_R46 51 isTaAudioFocus() Z
+function SWI68_R46 52 getRadioDabLogo() M
+listener SWI68_R46 1 onHardwareError
+listener SWI68_R46 2 onProgramListChanged
+listener SWI68_R46 3 orderProgramNotice
+listener SWI68_R46 4 onCurrentProgramChanged
+listener SWI68_R46 5 onCollectionListChange
+listener SWI68_R46 6 onPlaybackStateChanged
+listener SWI68_R46 7 onRdsMessageChange
+listener SWI68_R46 8 onSearching
+listener SWI68_R46 9 onRdsTAInfoChanged
+listener SWI68_R46 10 onRdsConfigChanged
+listener SWI68_R46 11 onDabCTChanged
+listener SWI68_R46 12 onDabServiceFollowingNotify
+listener SWI68_R46 13 onDabAnnouncementsStatusChanged
+listener SWI68_R46 14 onDabServiceLogoChanged
+listener SWI68_R46 15 onFollowingNotify
+listener SWI68_R46 16 onDabServiceLogoChangedOnLauncher
+callback SWI68_R46 ITuneCallback 1 onFinished
+parcel SWI68_R46 RadioBean byte string byte string int int int byte string int int long int int int chars chars chars chars byte list list parcelable
+function SWI68_R73 1 addListener(binder) V
+function SWI68_R73 2 removeListener(binder) V
+function SWI68_R73 3 addCollection(RadioBean) V
+function SWI68_R73 4 cancelCollection(int,int) V
+function SWI68_R73 5 cancelDabCollection(int,int) V
+function SWI68_R73 6 clearCollection(int) V
+function SWI68_R73 7 getCollectionList(int) L
+function SWI68_R73 8 tune(int,int) V
+function SWI68_R73 9 tuneDab(int,long,int,int) V
+function SWI68_R73 10 seek(int,bool,bool) V
+function SWI68_R73 11 scan(int,bool,binder) V
+function SWI68_R73 12 cancelSeek(int) V
+function SWI68_R73 13 next(int) Z
+function SWI68_R73 14 previous(int) Z
+function SWI68_R73 15 step(bool,binder) V
+function SWI68_R73 16 skip(bool,binder) V
+function SWI68_R73 17 setSkipMode(int) V
+function SWI68_R73 18 setMuted(bool,int) V
+function SWI68_R73 19 getCurrentRadioInfo() B
+function SWI68_R73 20 getLastModeRadio() B
+function SWI68_R73 21 getLastRadioInfo(int) B
+function SWI68_R73 22 getRadioList(int) L
+function SWI68_R73 23 orderProgram(DabSubRadioBean) V
+function SWI68_R73 24 cancelOrderProgram(DabSubRadioBean) V
+function SWI68_R73 25 recovery() Z
+function SWI68_R73 26 startRadioActivity() Z
+function SWI68_R73 27 srcPlayRadio() Z
+function SWI68_R73 28 srcPauseRadio() V
+function SWI68_R73 29 getRadioCtInfo() P
+function SWI68_R73 30 setFmAfConfig(bool) V
+function SWI68_R73 31 setFmTaConfig(bool) V
+function SWI68_R73 32 setFmRegionalConfig(bool) V
+function SWI68_R73 33 setFmEhhancedConfig(bool) V
+function SWI68_R73 34 setServiceFollowingConfig(bool) V
+function SWI68_R73 35 getFmAfConfig() Z
+function SWI68_R73 36 getFmTaConfig() Z
+function SWI68_R73 37 getFmRegionalConfig() Z
+function SWI68_R73 38 getFmEhhancedConfig() Z
+function SWI68_R73 39 getServiceFollowingConfig() Z
+function SWI68_R73 40 radioDabClose() V
+function SWI68_R73 41 radioDabSwitchSource(int) V
+function SWI68_R73 42 radioDabTune(int,long,int,int) V
+function SWI68_R73 43 radioDabStep(int) V
+function SWI68_R73 44 radioDabScan(int) V
+function SWI68_R73 45 radioDabServiceFollow(bool) V
+function SWI68_R73 46 radioDabSetAnnouncement(RadioSdkAnnouncement) V
+function SWI68_R73 47 getAnnouncement() P
+function SWI68_R73 48 radioDabStopAnnouncement() V
+function SWI68_R73 49 radioDabQueryDabStationList() V
+function SWI68_R73 50 setFollowingChange(bool) V
+function SWI68_R73 51 isTaAudioFocus() Z
+function SWI68_R73 52 getRadioDabLogo() M
+listener SWI68_R73 1 onHardwareError
+listener SWI68_R73 2 onProgramListChanged
+listener SWI68_R73 3 orderProgramNotice
+listener SWI68_R73 4 onCurrentProgramChanged
+listener SWI68_R73 5 onCollectionListChange
+listener SWI68_R73 6 onPlaybackStateChanged
+listener SWI68_R73 7 onRdsMessageChange
+listener SWI68_R73 8 onSearching
+listener SWI68_R73 9 onRdsTAInfoChanged
+listener SWI68_R73 10 onRdsConfigChanged
+listener SWI68_R73 11 onDabCTChanged
+listener SWI68_R73 12 onDabServiceFollowingNotify
+listener SWI68_R73 13 onDabAnnouncementsStatusChanged
+listener SWI68_R73 14 onDabServiceLogoChanged
+listener SWI68_R73 15 onFollowingNotify
+listener SWI68_R73 16 onDabServiceLogoChangedOnLauncher
+callback SWI68_R73 ITuneCallback 1 onFinished
+parcel SWI68_R73 RadioBean byte string byte string int int int byte string int int long int int int chars chars chars chars byte list list parcelable
+function SWI133_R36 1 addListener(binder) V
+function SWI133_R36 2 removeListener(binder) V
+function SWI133_R36 3 addCollection(RadioBean) V
+function SWI133_R36 4 cancelCollection(int,int) V
+function SWI133_R36 5 cancelDabCollection(int,int) V
+function SWI133_R36 6 clearCollection(int) V
+function SWI133_R36 7 getCollectionList(int) L
+function SWI133_R36 8 tune(int,int) V
+function SWI133_R36 9 tuneDab(int,long,int,int) V
+function SWI133_R36 10 seek(int,bool,bool) V
+function SWI133_R36 11 scan(int,bool,binder) V
+function SWI133_R36 12 cancelSeek(int) V
+function SWI133_R36 13 next(int) Z
+function SWI133_R36 14 previous(int) Z
+function SWI133_R36 15 step(bool,binder) V
+function SWI133_R36 16 skip(bool,binder) V
+function SWI133_R36 17 setSkipMode(int) V
+function SWI133_R36 18 setMuted(bool,int) V
+function SWI133_R36 19 getCurrentRadioInfo() B
+function SWI133_R36 20 getLastModeRadio() B
+function SWI133_R36 21 getLastRadioInfo(int) B
+function SWI133_R36 22 getRadioList(int) L
+function SWI133_R36 23 orderProgram(DabSubRadioBean) V
+function SWI133_R36 24 cancelOrderProgram(DabSubRadioBean) V
+function SWI133_R36 25 recovery() Z
+function SWI133_R36 26 startRadioActivity() Z
+function SWI133_R36 27 srcPlayRadio() Z
+function SWI133_R36 28 srcPauseRadio() V
+function SWI133_R36 29 getRadioCtInfo() P
+function SWI133_R36 30 setFmAfConfig(bool) V
+function SWI133_R36 31 setFmTaConfig(bool) V
+function SWI133_R36 32 setFmRegionalConfig(bool) V
+function SWI133_R36 33 setFmEhhancedConfig(bool) V
+function SWI133_R36 34 setServiceFollowingConfig(bool) V
+function SWI133_R36 35 getFmAfConfig() Z
+function SWI133_R36 36 getFmTaConfig() Z
+function SWI133_R36 37 getFmRegionalConfig() Z
+function SWI133_R36 38 getFmEhhancedConfig() Z
+function SWI133_R36 39 getServiceFollowingConfig() Z
+function SWI133_R36 40 radioDabClose() V
+function SWI133_R36 41 radioDabSwitchSource(int) V
+function SWI133_R36 42 radioDabTune(int,long,int,int) V
+function SWI133_R36 43 radioDabStep(int) V
+function SWI133_R36 44 radioDabScan(int) V
+function SWI133_R36 45 radioDabServiceFollow(bool) V
+function SWI133_R36 46 radioDabSetAnnouncement(RadioSdkAnnouncement) V
+function SWI133_R36 47 getAnnouncement() P
+function SWI133_R36 48 radioDabStopAnnouncement() V
+function SWI133_R36 49 radioDabQueryDabStationList() V
+function SWI133_R36 50 setFollowingChange(bool) V
+function SWI133_R36 51 isTaAudioFocus() Z
+function SWI133_R36 52 getRadioDabLogo() M
+function SWI133_R36 53 saveAudioState(int) V
+function SWI133_R36 54 resumeAudioState(int) V
+function SWI133_R36 55 hasDabModule() Z
+function SWI133_R36 56 setStep(int,int) V
+function SWI133_R36 57 getStep(int) I
+function SWI133_R36 58 searchState(int,binder) V
+listener SWI133_R36 1 onHardwareError
+listener SWI133_R36 2 onProgramListChanged
+listener SWI133_R36 3 orderProgramNotice
+listener SWI133_R36 4 onCurrentProgramChanged
+listener SWI133_R36 5 onCollectionListChange
+listener SWI133_R36 6 onPlaybackStateChanged
+listener SWI133_R36 7 onRdsMessageChange
+listener SWI133_R36 8 onSearching
+listener SWI133_R36 9 onRdsTAInfoChanged
+listener SWI133_R36 10 onRdsConfigChanged
+listener SWI133_R36 11 onDabCTChanged
+listener SWI133_R36 12 onDabServiceFollowingNotify
+listener SWI133_R36 13 onDabAnnouncementsStatusChanged
+listener SWI133_R36 14 onDabServiceLogoChanged
+listener SWI133_R36 15 onScanAmNumber
+listener SWI133_R36 16 onFollowingNotify
+listener SWI133_R36 17 onDabServiceLogoChangedOnLauncher
+listener SWI133_R36 18 onStepChange
+callback SWI133_R36 ITuneCallback 1 onFinished
+callback SWI133_R36 ISearchCallback 1 onSearchStateChange
+parcel SWI133_R36 RadioBean byte string byte string int int int byte string int int long int int int chars chars chars chars byte list list parcelable
+function SWI133_R42 1 addListener(binder) V
+function SWI133_R42 2 removeListener(binder) V
+function SWI133_R42 3 addCollection(RadioBean) V
+function SWI133_R42 4 cancelCollection(int,int) V
+function SWI133_R42 5 cancelDabCollection(int,int) V
+function SWI133_R42 6 clearCollection(int) V
+function SWI133_R42 7 getCollectionList(int) L
+function SWI133_R42 8 tune(int,int) V
+function SWI133_R42 9 tuneDab(int,long,int,int) V
+function SWI133_R42 10 seek(int,bool,bool) V
+function SWI133_R42 11 scan(int,bool,binder) V
+function SWI133_R42 12 cancelSeek(int) V
+function SWI133_R42 13 next(int) Z
+function SWI133_R42 14 previous(int) Z
+function SWI133_R42 15 step(bool,binder) V
+function SWI133_R42 16 skip(bool,binder) V
+function SWI133_R42 17 setSkipMode(int) V
+function SWI133_R42 18 setMuted(bool,int) V
+function SWI133_R42 19 getCurrentRadioInfo() B
+function SWI133_R42 20 getLastModeRadio() B
+function SWI133_R42 21 getLastRadioInfo(int) B
+function SWI133_R42 22 getRadioList(int) L
+function SWI133_R42 23 orderProgram(DabSubRadioBean) V
+function SWI133_R42 24 cancelOrderProgram(DabSubRadioBean) V
+function SWI133_R42 25 recovery() Z
+function SWI133_R42 26 startRadioActivity() Z
+function SWI133_R42 27 srcPlayRadio() Z
+function SWI133_R42 28 srcPauseRadio() V
+function SWI133_R42 29 getRadioCtInfo() P
+function SWI133_R42 30 setFmAfConfig(bool) V
+function SWI133_R42 31 setFmTaConfig(bool) V
+function SWI133_R42 32 setFmRegionalConfig(bool) V
+function SWI133_R42 33 setFmEhhancedConfig(bool) V
+function SWI133_R42 34 setServiceFollowingConfig(bool) V
+function SWI133_R42 35 getFmAfConfig() Z
+function SWI133_R42 36 getFmTaConfig() Z
+function SWI133_R42 37 getFmRegionalConfig() Z
+function SWI133_R42 38 getFmEhhancedConfig() Z
+function SWI133_R42 39 getServiceFollowingConfig() Z
+function SWI133_R42 40 radioDabClose() V
+function SWI133_R42 41 radioDabSwitchSource(int) V
+function SWI133_R42 42 radioDabTune(int,long,int,int) V
+function SWI133_R42 43 radioDabStep(int) V
+function SWI133_R42 44 radioDabScan(int) V
+function SWI133_R42 45 radioDabServiceFollow(bool) V
+function SWI133_R42 46 radioDabSetAnnouncement(RadioSdkAnnouncement) V
+function SWI133_R42 47 getAnnouncement() P
+function SWI133_R42 48 radioDabStopAnnouncement() V
+function SWI133_R42 49 radioDabQueryDabStationList() V
+function SWI133_R42 50 setFollowingChange(bool) V
+function SWI133_R42 51 isTaAudioFocus() Z
+function SWI133_R42 52 getRadioDabLogo() M
+function SWI133_R42 53 saveAudioState(int) V
+function SWI133_R42 54 resumeAudioState(int) V
+function SWI133_R42 55 hasDabModule() Z
+function SWI133_R42 56 setStep(int,int) V
+function SWI133_R42 57 getStep(int) I
+function SWI133_R42 58 searchState(int,binder) V
+listener SWI133_R42 1 onHardwareError
+listener SWI133_R42 2 onProgramListChanged
+listener SWI133_R42 3 orderProgramNotice
+listener SWI133_R42 4 onCurrentProgramChanged
+listener SWI133_R42 5 onCollectionListChange
+listener SWI133_R42 6 onPlaybackStateChanged
+listener SWI133_R42 7 onRdsMessageChange
+listener SWI133_R42 8 onSearching
+listener SWI133_R42 9 onRdsTAInfoChanged
+listener SWI133_R42 10 onRdsConfigChanged
+listener SWI133_R42 11 onDabCTChanged
+listener SWI133_R42 12 onDabServiceFollowingNotify
+listener SWI133_R42 13 onDabAnnouncementsStatusChanged
+listener SWI133_R42 14 onDabServiceLogoChanged
+listener SWI133_R42 15 onScanAmNumber
+listener SWI133_R42 16 onFollowingNotify
+listener SWI133_R42 17 onDabServiceLogoChangedOnLauncher
+listener SWI133_R42 18 onStepChange
+callback SWI133_R42 ITuneCallback 1 onFinished
+callback SWI133_R42 ISearchCallback 1 onSearchStateChange
+parcel SWI133_R42 RadioBean byte string byte string int int int byte string int int long int int int chars chars chars chars byte list list parcelable
