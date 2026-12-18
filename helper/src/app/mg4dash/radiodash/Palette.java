@@ -177,9 +177,10 @@ public final class Palette {
 
     /**
      * Fond et boutons : index de 0 à 23 (24 couleurs de MG4Dash, contrat theme-24-colours). Un index absent, illisible ou
-     * hors plage donne le défaut de MG4Dash (fond Noir, boutons Bleu), sans empêcher la lecture des autres champs.
+     * hors plage donne le défaut de MG4Dash, sans empêcher la lecture des autres champs : fond Noir (theme_bg 1) et
+     * boutons Bleu ciel (Themes.DEFAULT_ACCENT, 23 depuis le 05/12/2026, à la place du bleu roi).
      */
-    static final int DEFAULT_BG = 1, DEFAULT_ACC = 0;
+    static final int DEFAULT_BG = 1, DEFAULT_ACC = 23;
 
     static int id(String[] p, int i, int count, int fallback) {
         if (p.length <= i) return fallback;
@@ -349,6 +350,10 @@ public final class Palette {
     /** Recolore une vue et ses enfants (déjà traités : ignorés). */
     public static void recolor(View v) {
         if (identity || v == null) return;
+        // Image du lecteur (Immersive) : son fond et son fondu sont la couleur du fond du logo ou du bord de l'image, déjà
+        // dans le thème. Recolorés, le blanc du fond d'un logo passait en foncé dans le thème clair (fond Noir) : bande
+        // sombre sur la gauche des logos qui ne sont pas des plaques (15/12/2026).
+        if (Immersive.TAG_HOLDER.equals(v.getTag())) return;
         try {
             Drawable bg = v.getBackground();
             if (bg != null && !done.contains(bg)) {

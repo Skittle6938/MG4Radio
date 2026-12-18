@@ -44,11 +44,11 @@
 
         <!-- Commandes -->
         <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:id="@id/ll_radio_base_function" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="8.0dip">
+            <!-- Comme le widget média de MG4Dash (MG4Radio #25) : pilule 160 x 76 sous le texte, puis ◀ ▶ à droite (80 x 80, icône 44) -->
+            <ImageButton android:id="@id/btn_play_pause" android:background="@drawable/rd_bg_play" android:tint="#FF1A1A1A" android:layout_width="160.0dip" android:layout_height="76.0dip" android:scaleType="center" />
             <Space android:layout_width="0.0dip" android:layout_height="1.0dip" android:layout_weight="1.0" />
-            <Button android:id="@id/btn_previous" android:background="@drawable/rd_btn_prev" android:layout_width="116.0dip" android:layout_height="108.0dip" />
-            <ImageButton android:id="@id/btn_play_pause" android:background="@drawable/rd_bg_play" android:tint="#FF1A1A1A" android:layout_width="200.0dip" android:layout_height="100.0dip" android:scaleType="center" android:layout_marginStart="24.0dip" android:layout_marginEnd="24.0dip" />
-            <Button android:id="@id/btn_next" android:background="@drawable/rd_btn_next" android:layout_width="116.0dip" android:layout_height="108.0dip" />
-            <Space android:layout_width="0.0dip" android:layout_height="1.0dip" android:layout_weight="1.0" />
+            <Button android:id="@id/btn_previous" android:background="@drawable/rd_btn_prev" android:layout_width="80.0dip" android:layout_height="80.0dip" />
+            <Button android:id="@id/btn_next" android:background="@drawable/rd_btn_next" android:layout_width="80.0dip" android:layout_height="80.0dip" android:layout_marginStart="20.0dip" />
             <Button android:id="@id/btn_favorite_list" android:background="@drawable/rd_btn_fav_list" android:visibility="gone" android:layout_width="1.0dip" android:layout_height="1.0dip" />
             <Button android:visibility="gone" android:id="@id/btn_search_list" android:background="@drawable/rd_btn_search_list" android:layout_width="108.0dip" android:layout_height="108.0dip" />
         </LinearLayout>

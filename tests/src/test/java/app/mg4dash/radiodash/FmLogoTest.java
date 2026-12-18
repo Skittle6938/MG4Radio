@@ -303,15 +303,21 @@ public class FmLogoTest {
         assertTrue(FmLogo.askNow(5_000L, 100));                   // horloge repartie de zéro
     }
 
-    /** Lecteur, session et liste : logo diffusé d'abord, sinon logo téléchargé, et la marque « logo » pour MG4Dash. */
+    /**
+     * Lecteur, session et liste : logo de la collection (celui de la FM) d'abord, demandé s'il manque, sinon logo
+     * diffusé (SPI), et la marque « logo » pour MG4Dash ; l'empreinte des cases suit le même ordre.
+     */
     @Test public void dabUsesTheDownloadedLogoWhenTheStationSendsNone() throws Exception {
         String art = new String(Files.readAllBytes(new File("../helper/src/app/mg4dash/radiodash/Art.java").toPath()), "UTF-8");
-        int at = art.indexOf("private static Bitmap stationLogo(");
+        int at = art.indexOf("static Bitmap stationLogo(");
         assertTrue(at > 0);
         String body = art.substring(at, art.indexOf("\n    }\n", at));
-        assertTrue(body.indexOf("logo(c, sid)") < body.indexOf("FmLogo.forSid(c, sid)"));
-        assertTrue(body.contains("FmLogo.wantSid(c, sid)"));
-        assertEquals(3, art.split("stationLogo\\(c, sid\\)", -1).length);   // forPlayer et forTile
+        assertTrue(body.indexOf("FmLogo.forSid(c, sid)") < body.indexOf("FmLogo.wantSid(c, sid)"));
+        assertTrue(body.indexOf("FmLogo.wantSid(c, sid)") < body.indexOf("return logo(c, sid);"));
+        int key = art.indexOf("static String tileKey(");
+        String keyBody = art.substring(key, art.indexOf("\n    }\n", key));
+        assertTrue(keyBody.indexOf("FmLogo.hasSid(c, sid)") < keyBody.indexOf("logoBean(c, sid)"));
+        assertEquals(2, art.split("stationLogo\\(c, sid\\)", -1).length);   // forTile (forPlayer passe par forTile)
         assertTrue(art.contains("putString(FmLogo.KIND_KEY"));
         String smali = new String(Files.readAllBytes(new File("../dash/smali/com/saicmotor/radio/service/RadioMBService.smali").toPath()), "UTF-8");
         // Les deux méthodes qui publient une image DAB+ (image, puis titre) posent la marque juste avant build()
@@ -489,5 +495,22 @@ public class FmLogoTest {
         assertTrue(st.contains("FmLogo.misnamed(c, ((Number) ch).intValue(), n)) return \"\";"));
         String fm = new String(java.nio.file.Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/FmLogo.java").toPath()), "UTF-8");
         assertTrue(fm.contains("if (heardFor(channel, name)) return false;"));
+    }
+
+    /** Portugal (MG4Dash #210) : logos nommés « PI_NOM.png », trouvés dans la page d'index du dossier du pays. */
+    @Test public void namedFilesFromTheCountryFolderListing() {
+        String dir = FmLogo.fmdxDir("PT");
+        assertEquals("https://tef.noobish.eu/logos/POR/", dir);
+        String html = "<html><head><title>Index of /logos/POR/</title></head><body><pre><a href=\"../\">../</a>\n"
+                + "<a href=\"8201_RTPANTENA1.png\">8201_RTPANTENA1.png</a>   06-May-2026 13:54   62K\n"
+                + "<a href=\"8203.svg\">8203.svg</a>   06-May-2026 13:54   7116\n"
+                + "<a href=\"8204_ANTENA3.png\">8204_ANTENA3.png</a>   06-May-2026 13:54   12K\n"
+                + "<a href=\"8221_R%C3%81DIORENASCEN%C3%87A.png\">8221_RÁDIORENASCENÇA.png</a>   06-May-2026 13:54   21K\n"
+                + "<a href=\"82010.png\">82010.png</a>\n<a href=\"FFFF.png\">FFFF.png</a>\n</pre></body></html>";
+        assertEquals(java.util.Collections.singletonList(dir + "8201_RTPANTENA1.png"), FmLogo.namedFiles(dir, html, 0x8201));
+        assertEquals(java.util.Collections.singletonList(dir + "8221_R%C3%81DIORENASCEN%C3%87A.png"), FmLogo.namedFiles(dir, html, 0x8221));
+        assertTrue(FmLogo.namedFiles(dir, html, 0x8203).isEmpty());   // 8203.svg : déjà essayé sous son nom simple
+        assertTrue(FmLogo.namedFiles(dir, html, 0x8231).isEmpty());
+        assertTrue(FmLogo.namedFiles(dir, null, 0x8201).isEmpty());
     }
 }

@@ -47,5 +47,5 @@ body:
     id: log
     attributes:
       label: Log (optional)
-      description: `adb logcat -d` if you have ADB.
+      description: Anything the app showed (error message, MG4Dash compatibility report), if you have it.
       render: text

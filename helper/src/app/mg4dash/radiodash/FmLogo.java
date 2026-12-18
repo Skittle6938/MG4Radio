@@ -211,6 +211,7 @@ public final class FmLogo {
         try {
             final int khz = khz(frequency);
             if (!validPi(pi) || khz <= 0) return;
+            synchronized (livePi) { livePi.put(khz, pi); }
             Run.main.post(new Runnable() {
                 @Override public void run() { onStation(c, khz, pi); }
             });
@@ -376,6 +377,7 @@ public final class FmLogo {
         // station est retenu même sans logo : le tuner ne le redonne pas toujours en revenant sur la fréquence.
         if (forget(c, khz, key)) clear(khz);
         remember(c, khz, key);
+        heardAt(c, khz, System.currentTimeMillis() / 60_000);
         final File miss = new File(dir(c), key + ".nologo");   // « .none » et « .miss » : anciens échecs (avant les SVG, ou réseau raté compté à tort), ignorés
         if (b != null) {
             show(gen, khz, b);
@@ -522,7 +524,7 @@ public final class FmLogo {
     }
 
     // ── Même station en DAB+ sous un autre code qu'en FM : lien par le nom ───
-    // Vu sur la voiture (Paris, 12/12/2026) : RTL et RFI ont le même code en DAB+ et en FM, mais EUROPE 2 (F20E en
+    // Vu sur la voiture d'essai (12/12/2026) : RTL et RFI ont le même code en DAB+ et en FM, mais EUROPE 2 (F20E en
     // DAB+, F2E2 en FM) et RTL2 (F2F6, F215) non, et la collection ne connaît que les codes FM.
     // Le nom FM vient du message RDS qui porte aussi le code PI (named), pas du nom gardé par fréquence : celui-ci
     // peut rester d'une autre station (favori 100.3 nommé « EUROPE 2 » avec le logo NRJ : EUROPE 2 en DAB+ prenait
@@ -614,6 +616,23 @@ public final class FmLogo {
     }
 
     /**
+     * Fréquence FM (kHz) de la même station qu'un service DAB+, pour la bascule DAB+ → FM (DabFallback) : même code,
+     * sinon même nom, parmi les fréquences déjà entendues avec leur code (index). 0 si aucune n'est connue.
+     */
+    static int fmKhz(Context c, long sid, String dabName, int preferKhz) {
+        try {
+            String cc = country(c);
+            if (cc == null) return 0;
+            Map<Integer, String> idx;
+            Map<String, String> fm;
+            Map<Integer, Long> when;
+            synchronized (FmLogo.class) { idx = new HashMap<>(index(c)); fm = new HashMap<>(names(c)); when = new HashMap<>(heardAt(c)); }
+            int code = sidCode(sid);
+            return DabFallback.fallbackKhz(code == 0 ? null : cacheKey(cc, code), brand(dabName), idx, fm, when, preferKhz);
+        } catch (Throwable t) { return 0; }
+    }
+
+    /**
      * Vrai si le nom affiché pour une fréquence FM est celui d'une autre station : le tuner l'a donné pour un autre
      * code PI, et pas pour celui de cette fréquence. La case montre alors sa fréquence en attendant son vrai nom.
      */
@@ -627,7 +646,7 @@ public final class FmLogo {
 
     static boolean wrongName(String key, String name, Map<String, String> fmNames) {
         String b = brand(name);
-        // Fréquence sans code connu (aucun RDS reçu, comme NRJ 100.3 au garage) : le nom d'une station connue
+        // Fréquence sans code connu (aucun RDS reçu, comme NRJ 100.3 dans un parking couvert) : le nom d'une station connue
         // ailleurs n'est pas le sien non plus, tant que le tuner ne l'a pas donné pour elle
         if (b.isEmpty() || fmNames == null) return false;
         boolean other = false;
@@ -715,8 +734,8 @@ public final class FmLogo {
     }
 
     /**
-     * Station DAB+ sans logo diffusé : cherche son logo dans la collection, en tâche de fond, une station après
-     * l'autre. Rien si le téléchargement est coupé, si la station a déjà été cherchée sans succès (14 jours) ou si
+     * Station DAB+ : cherche son logo dans la collection (il passe avant celui que la station diffuse), en tâche de
+     * fond, une station après l'autre. Rien si le téléchargement est coupé, si la station a déjà été cherchée sans succès (14 jours) ou si
      * le logo est déjà là. À l'arrivée, la liste et la session média se mettent à jour.
      */
     static void wantSid(final Context ctx, final long sid) {
@@ -847,6 +866,57 @@ public final class FmLogo {
         return true;
     }
 
+    /**
+     * Fréquence (kHz) → dernière écoute avec son code (minutes depuis 1970) : la bascule DAB+ → FM prend, pour une
+     * station nationale, la fréquence entendue en dernier, donc celle de la région où l'on roule.
+     */
+    private static Map<Integer, Long> heardAt;
+    /** Une écriture au plus par fréquence toutes les 6 h : assez pour suivre un changement de région. */
+    static final long SEEN_WRITE_MIN = 6 * 60;
+
+    private static synchronized Map<Integer, Long> heardAt(Context c) {
+        if (heardAt == null) heardAt = parseSeen(readText(new File(dir(c), "seen")));
+        return heardAt;
+    }
+
+    static Map<Integer, Long> parseSeen(String text) {
+        Map<Integer, Long> m = new HashMap<>();
+        for (String line : text.split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            try { m.put(Integer.parseInt(line.substring(0, eq).trim()), Long.parseLong(line.substring(eq + 1).trim())); }
+            catch (NumberFormatException ignored) {}
+        }
+        return m;
+    }
+
+    /** Retour sur une fréquence après en avoir écouté une autre : noté si la dernière note a 10 min ou plus. */
+    static final long SEEN_SWITCH_MIN = 10;
+
+    /**
+     * Vrai s'il faut écrire : fréquence jamais notée, notée il y a 6 h ou plus, ou une autre fréquence notée depuis
+     * (aller-retour A → B → A : sans cela, B resterait la plus récente pendant 6 h). Pas plus d'une fois toutes les
+     * 10 min, pour qu'un va-et-vient entre deux stations n'écrive pas à chaque fois.
+     */
+    static boolean seenWorthWriting(Long had, long newestOther, long nowMin) {
+        if (had == null || nowMin - had >= SEEN_WRITE_MIN) return true;
+        return newestOther > had && nowMin - had >= SEEN_SWITCH_MIN;
+    }
+
+    private static synchronized void heardAt(Context c, int khz, long nowMin) {
+        Map<Integer, Long> m = heardAt(c);
+        long newestOther = Long.MIN_VALUE;
+        for (Map.Entry<Integer, Long> e : m.entrySet())
+            if (e.getKey() != khz && e.getValue() > newestOther) newestOther = e.getValue();
+        if (!seenWorthWriting(m.get(khz), newestOther, nowMin)) return;
+        m.put(khz, nowMin);
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<Integer, Long> e : m.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
+        try (FileOutputStream o = new FileOutputStream(new File(dir(c), "seen"))) {
+            o.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable t) { Log.w(TAG, "logo FM (écoutes) : " + t); }
+    }
+
     private static void writeIndex(Context c, Map<Integer, String> m) {
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<Integer, String> e : m.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
@@ -864,6 +934,12 @@ public final class FmLogo {
 
     private static byte[] find(Context c, String cc, int khz, int pi) {
         for (String u : fmdxUrls(cc, pi)) {
+            byte[] b = fetch(u);
+            if (b != null) { Log.i(TAG, "logo FM : " + u); return b; }
+        }
+        // Nommé « PI_NOM.png » dans la collection (Portugal : 8201_RTPANTENA1.png, MG4Dash #210) : pris dans la liste
+        // du dossier du pays, lue au plus une fois par jour
+        for (String u : namedUrls(cc, pi)) {
             byte[] b = fetch(u);
             if (b != null) { Log.i(TAG, "logo FM : " + u); return b; }
         }
@@ -890,6 +966,53 @@ public final class FmLogo {
         }
     }
 
+    static final int MAX_LIST_BYTES = 512 * 1024;
+    static final long LIST_TTL_MS = 24 * 3600_000L;
+    private static final Map<String, String> lists = new HashMap<>();
+    private static final Map<String, Long> listsAt = new HashMap<>();
+
+    /** Adresses des fichiers « PI_….png/svg/jpg » du dossier du pays (liste gardée en mémoire un jour). */
+    private static List<String> namedUrls(String cc, int pi) {
+        String dir = fmdxDir(cc);
+        String html;
+        synchronized (lists) {
+            Long at = listsAt.get(dir);
+            html = at != null && System.currentTimeMillis() - at < LIST_TTL_MS ? lists.get(dir) : null;
+        }
+        if (html == null) {
+            byte[] b = get(dir, MAX_LIST_BYTES);
+            if (b == null) return new ArrayList<>();
+            html = new String(b, StandardCharsets.UTF_8);
+            synchronized (lists) { lists.put(dir, html); listsAt.put(dir, System.currentTimeMillis()); }
+        }
+        return namedFiles(dir, html, pi);
+    }
+
+    private static final Pattern HREF = Pattern.compile("href=\"([^\"?#/]+)\"");
+
+    /**
+     * Page d'index du dossier (nginx autoindex : href en UTF-8 encodé en %) → adresses des fichiers « PI_NOM.ext »
+     * de ce code PI, PNG d'abord, puis SVG, puis JPEG.
+     */
+    static List<String> namedFiles(String dirUrl, String html, int pi) {
+        String prefix = piHex(pi) + "_";
+        List<String> png = new ArrayList<>(), svg = new ArrayList<>(), jpg = new ArrayList<>();
+        Matcher m = HREF.matcher(html == null ? "" : html);
+        while (m.find()) {
+            String href = m.group(1), name;
+            try { name = java.net.URLDecoder.decode(href.replace("+", "%2B"), "UTF-8"); } catch (Exception e) { continue; }
+            if (!name.toUpperCase(Locale.ROOT).startsWith(prefix)) continue;
+            String low = name.toLowerCase(Locale.ROOT);
+            String url = dirUrl + href;
+            if (low.endsWith(".png")) png.add(url);
+            else if (low.endsWith(".svg")) svg.add(url);
+            else if (low.endsWith(".jpg") || low.endsWith(".jpeg")) jpg.add(url);
+        }
+        png.addAll(svg);
+        png.addAll(jpg);
+        return png;
+    }
+
     /** Un logo de la collection (PNG, JPEG, ou SVG dessiné en PNG) ; retient son adresse et son empreinte (ETag). */
     private static byte[] fetch(String url) {
         unchanged = false;
@@ -897,7 +1020,7 @@ public final class FmLogo {
         byte[] b = get(url, MAX_LOGO_BYTES);
         String tag = lastTag;
         if (b == null) return null;
-        if (url.endsWith(".svg")) b = svgToPng(b);
+        if (url.toLowerCase(Locale.ROOT).endsWith(".svg")) b = svgToPng(b);
         if (b == null || !(isPng(b) || isJpeg(b))) return null;
         foundUrl = url;
         foundTag = tag;
@@ -988,17 +1111,48 @@ public final class FmLogo {
 
     static String cacheKey(String cc, int pi) { return cc + "_" + piHex(pi); }
 
+    /** Dernier code PI donné par le tuner pour chaque fréquence, depuis le démarrage (aussitôt, sans attendre l'index). */
+    private static final Map<Integer, Integer> livePi = new HashMap<>();
+
+    /** Code PI d'une fréquence (hex), entendu depuis le démarrage, sinon celui de l'index ; null si inconnu. */
+    static String stationOf(Context c, int khz) {
+        Integer p;
+        synchronized (livePi) { p = livePi.get(khz); }
+        if (p != null) return piHex(p);
+        String key;
+        synchronized (FmLogo.class) { key = index(c).get(khz); }
+        return piOfKey(key);
+    }
+
+    /** « FR_F211 » → « F211 ». */
+    static String piOfKey(String key) {
+        if (key == null) return null;
+        int u = key.lastIndexOf('_');
+        String pi = u < 0 ? key : key.substring(u + 1);
+        return pi.isEmpty() ? null : pi.toUpperCase(Locale.ROOT);
+    }
+
+    /** 1 même station (même code PI), 0 autre station, -1 pas encore su. */
+    static int sameStation(String piA, String piB) {
+        if (piA == null || piB == null) return -1;
+        return piA.equalsIgnoreCase(piB) ? 1 : 0;
+    }
+
     /**
      * Adresse dans la collection FM-DX : dossiers en codes ITU (F, D, HOL, BEL…), vérifié le 11/12/2026 ; un pays
      * absent de la table est essayé sous son code ISO.
      */
     static List<String> fmdxUrls(String cc, int pi) {
-        String itu = ITU.get(cc);
         List<String> out = new ArrayList<>();
         // PNG d'abord ; quelques stations n'ont que le SVG (Europe 1, Europe 2) ou, plus rarement, un JPEG
-        for (String ext : new String[]{".png", ".svg", ".jpg"})
-            out.add("https://tef.noobish.eu/logos/" + (itu == null ? cc : itu) + "/" + piHex(pi) + ext);
+        for (String ext : new String[]{".png", ".svg", ".jpg"}) out.add(fmdxDir(cc) + piHex(pi) + ext);
         return out;
+    }
+
+    /** Dossier du pays dans la collection, avec la barre finale (sa page d'index liste les fichiers). */
+    static String fmdxDir(String cc) {
+        String itu = ITU.get(cc);
+        return "https://tef.noobish.eu/logos/" + (itu == null ? cc : itu) + "/";
     }
 
     /** Nom RadioDNS : 09820.f201.fe1.fm.radiodns.org (fréquence en 10 kHz, PI, premier chiffre du PI + ECC). */
@@ -1187,6 +1341,9 @@ public final class FmLogo {
         } catch (Throwable t) { Log.w(TAG, "logo FM (cache) : " + t); }
     }
 
+    /** Fichiers de suivi jamais retirés par le ménage du cache (petits, et la bascule DAB+ → FM s'en sert). */
+    static final java.util.Set<String> KEPT = new java.util.HashSet<>(Arrays.asList("index", "names", "seen"));
+
     /** Cache plafonné : les logos les plus anciens partent d'abord. */
     static void trim(File d) {
         File[] fs = d.listFiles();
@@ -1197,7 +1354,7 @@ public final class FmLogo {
         Arrays.sort(fs, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
         for (File f : fs) {
             if (total <= CACHE_BYTES) break;
-            if (f.getName().equals("index")) continue;
+            if (KEPT.contains(f.getName())) continue;
             total -= f.length();
             f.delete();
         }

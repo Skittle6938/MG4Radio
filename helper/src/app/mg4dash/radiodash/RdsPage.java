@@ -1,0 +1,760 @@
+package app.mg4dash.radiodash;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.provider.Settings;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.CompoundButton;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Page de réglages de la radio, ouverte par la roue dentée du lecteur, au style des réglages de MG4Dash (demande du
+ * propriétaire, 15/12/2026 : « la passer dans le style de MG4 Dash et Radio Dash », maquette validée le même soir).
+ *
+ * La fenêtre d'origine (RadioRDSSettingsDialog, 1046 × 575) reste celle de la radio : elle garde ses interrupteurs et
+ * tout ce qu'ils font (annonces, suivi de service, RDS). Le smali de dash/ appelle onResume à la fin de son onResume :
+ * la fenêtre prend alors toute la place de la radio (le dock reste visible ; un appui dessus ferme la page, comme un
+ * appui hors de la fenêtre d'origine, et fait ce qu'il fait), sa page d'origine est cachée et cette page est posée
+ * par-dessus. Chaque interrupteur de la page fait ce que fait un appui sur celui de la
+ * radio (CustomSwitchView : setChecked, puis onSwitchViewClicked de la fenêtre), les boutons Distant / Local et
+ * Fermer sont ceux de la radio (performClick). Les libellés des réglages de la radio sont les siens, déjà traduits.
+ *
+ * Onglets : DAB+ (si la voiture a le DAB+, comme l'onglet d'origine), FM, et Radio d'origine sur les anciens
+ * firmwares (Focus.legacy). DAB+ : la bascule automatique en FM de Radio Dash (DabFallback, avant un bouton
+ * « Bascule FM » dans l'en-tête des stations) avec le suivi de service, et les annonces DAB+. Radio d'origine :
+ * l'interrupteur de StockRadio (même clé que dans MG4Dash), pour qui n'a pas MG4Dash, et le rappel que Radio Dash
+ * est faite pour MG4Dash (choix du propriétaire, 15/12/2026 : « on ne va pas imposer Dash, mais prévenir »).
+ *
+ * En cas d'échec, la page d'origine reste affichée telle quelle.
+ */
+@SuppressWarnings("deprecation")
+public final class RdsPage {
+    private RdsPage() {}
+
+    private static final String TAG = "RadioDash";
+    static final String PAGE_TAG = "rd_rds_page";
+
+    // Couleurs d'origine de Radio Dash, passées au thème de MG4Dash par Palette.map
+    static final int BG = 0xFF0B0F17, BUTTON = 0xFF1C2231, KNOB_ON = 0xFF12161F;
+    static final int TEXT = 0xFFFFFFFF, SUB = 0xFFA0AEC0, TITLE = 0xFF8A94A6, SELECT = 0xFF00D2FF;
+    /** Fond des panneaux et traits, comme la maquette (#0A0A0B et #16171A sur le fond Noir de MG4Dash). */
+    static final int PANEL_FILL = 0x6612161F, LINE = 0x662A3142;
+
+    /** Onglets, dans l'ordre. */
+    static final int TAB_DAB = 0, TAB_FM = 1, TAB_STOCK = 2;
+
+    /** Un réglage à interrupteur : son état, s'il peut changer, et ce que fait un appui. */
+    interface Toggle {
+        boolean on();
+        boolean enabled();
+        void flip();
+    }
+
+    /** Un choix entre plusieurs boutons (Distant / Local) : celui qui est choisi (-1 : aucun), et un appui sur l'un. */
+    interface Choice {
+        int selected();
+        void choose(int i);
+    }
+
+    static final class Row {
+        final CharSequence label, detail;
+        final Toggle toggle;
+        final Choice choice;
+        final CharSequence[] options;
+
+        Row(CharSequence label, CharSequence detail, Toggle toggle) {
+            this.label = label; this.detail = detail; this.toggle = toggle; this.choice = null; this.options = null;
+        }
+
+        Row(CharSequence label, Choice choice, CharSequence[] options) {
+            this.label = label; this.detail = null; this.toggle = null; this.choice = choice; this.options = options;
+        }
+    }
+
+    static final class Panel {
+        final CharSequence title;
+        final boolean grid;
+        final List<Row> rows = new ArrayList<>();
+        /** Phrase sous le titre (annonces DAB+), et rappel en bas du panneau (Radio d'origine). */
+        CharSequence intro, note;
+
+        Panel(CharSequence title, boolean grid) { this.title = title; this.grid = grid; }
+    }
+
+    static final class Tab {
+        final int kind;
+        final CharSequence title;
+        final List<Panel> left = new ArrayList<>(), right = new ArrayList<>();
+
+        Tab(int kind, CharSequence title) { this.kind = kind; this.title = title; }
+    }
+
+    // ── Appel du smali ───────────────────────────────────────────────────────
+
+    /** Fin de RadioRDSSettingsDialog.onResume : fenêtre à la place de la radio, et la page posée (ou remise à jour). */
+    public static void onResume(android.app.DialogFragment f) {
+        View stock = null;
+        try {
+            Activity a = f.getActivity();
+            Dialog d = f.getDialog();
+            stock = f.getView();
+            if (a == null || d == null || stock == null || d.getWindow() == null) return;
+            // Barres SAIC cachées comme sur l'écran de la radio (MG4Radio #29), déjà fait avant l'affichage par
+            // RadioDash.watchDialogs ; sans effet si rien n'a changé
+            RadioDash.hideBars(d);
+            // Posée sur toute la fenêtre (le cadre, pas seulement le contenu) : une barre de titre vide, selon le thème
+            // de la fenêtre, ne la décale pas
+            View decor = d.getWindow().getDecorView();
+            View content = d.findViewById(android.R.id.content);
+            FrameLayout host = decor instanceof FrameLayout ? (FrameLayout) decor
+                    : content instanceof FrameLayout ? (FrameLayout) content : null;
+            if (host == null) return;
+            // Un appui hors de la page (le dock) la ferme, comme la fenêtre d'origine, et fait aussi ce qu'il fait
+            d.setCanceledOnTouchOutside(true);
+            place(a, d.getWindow(), true);
+            View old = host.findViewWithTag(PAGE_TAG);
+            String theme = themeKey();
+            if (old != null && theme.equals(old.getTag(THEME_KEY))) {
+                refresh(old);
+            } else {
+                int tab = old != null && old.getTag(TAB_KEY) instanceof Integer ? (Integer) old.getTag(TAB_KEY)
+                        : (visible(a, stock, "ll_fm_rds") ? TAB_FM : TAB_DAB);
+                if (old != null) host.removeView(old);
+                List<Tab> tabs = tabs(a, f, stock);
+                View page = page(a, tabs, tab, version(a), closer(a, f, stock));
+                page.setTag(THEME_KEY, theme);
+                host.addView(page, new FrameLayout.LayoutParams(-1, -1));
+            }
+            if (stock.getVisibility() != View.INVISIBLE) stock.setVisibility(View.INVISIBLE);
+        } catch (Throwable t) {
+            Log.w(TAG, "réglages de la radio : " + t);
+            if (stock != null) stock.setVisibility(View.VISIBLE);
+        }
+    }
+
+    // ── Fenêtre ──────────────────────────────────────────────────────────────
+
+    /**
+     * La fenêtre prend la place de la radio : celle de sa vue (premier enfant du contenu, qui laisse la place au dock
+     * de Radio Dash, voir RadioDash.installDock). Sans voile derrière, et les appuis hors de la fenêtre vont à
+     * l'activité : le dock reste utilisable (et l'appui ferme la page, FLAG_WATCH_OUTSIDE_TOUCH). Coordonnées de
+     * l'écran (FLAG_LAYOUT_IN_SCREEN, et les drapeaux du plein écran de RadioDash.hideBars : le repère reste tout
+     * l'écran même si la barre latérale SAIC revient, MG4Radio #29), recalées une fois posée. Si la radio n'est pas
+     * encore mesurée (fenêtre rouverte avec l'activité, après un passage jour / nuit), on recommence une fois qu'elle
+     * l'est.
+     */
+    private static void place(final Activity a, final Window w, boolean retry) {
+        final ViewGroup content = a.findViewById(android.R.id.content);
+        View area = content != null && content.getChildCount() > 0 && content.getChildAt(0).getWidth() > 0
+                ? content.getChildAt(0) : content;
+        if (area == null || area.getWidth() <= 0 || area.getHeight() <= 0) {
+            if (retry && content != null) {
+                content.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override public void onGlobalLayout() {
+                        if (content.getWidth() <= 0) return;
+                        content.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                        try { place(a, w, false); } catch (Throwable t) { Log.w(TAG, "réglages de la radio : " + t); }
+                    }
+                });
+            }
+            return;
+        }
+        final int[] at = new int[2];
+        area.getLocationOnScreen(at);
+        WindowManager.LayoutParams lp = w.getAttributes();
+        lp.gravity = Gravity.TOP | Gravity.LEFT;
+        lp.x = at[0];
+        lp.y = at[1];
+        lp.width = area.getWidth();
+        lp.height = area.getHeight();
+        lp.dimAmount = 0f;
+        lp.flags = (lp.flags & ~WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
+        w.setAttributes(lp);
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        final View decor = w.getDecorView();
+        decor.setPadding(0, 0, 0, 0);
+        // Recalage : si la fenêtre n'est pas tombée où il faut (cadre du système), on corrige l'écart une fois
+        decor.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                int[] got = new int[2];
+                v.getLocationOnScreen(got);
+                int dx = got[0] - at[0], dy = got[1] - at[1];
+                if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return;
+                WindowManager.LayoutParams p = w.getAttributes();
+                p.x -= dx;
+                p.y -= dy;
+                w.setAttributes(p);
+            }
+        });
+    }
+
+    // ── Contenu, tiré de la page d'origine ───────────────────────────────────
+
+    /** Les onglets et leurs panneaux, avec les réglages de la page d'origine qui existent sur cette voiture. */
+    static List<Tab> tabs(final Activity a, Object dialog, View stock) {
+        List<Tab> tabs = new ArrayList<>();
+        if (visible(a, stock, "ll_dab_btn_layout")) {
+            // Comme la maquette validée : Bascule automatique et Suivi de service à gauche, Annonces DAB+ à droite
+            Tab dab = new Tab(TAB_DAB, "DAB+");
+            Panel lost = new Panel(tr(20), false);
+            lost.rows.add(new Row(tr(21), tr(22), new Toggle() {
+                @Override public boolean on() { return DabFallback.isOn(a); }
+                @Override public boolean enabled() { return true; }
+                @Override public void flip() { DabFallback.setOn(a, !DabFallback.isOn(a)); }
+            }));
+            dab.left.add(lost);
+            Panel follow = new Panel(tr(27), false);
+            addSwitch(a, dialog, stock, follow, "tv_dab_service_following", "dab_service_following_swich");
+            if (!follow.rows.isEmpty()) dab.left.add(follow);
+            Panel ann = new Panel(tr(28), true);
+            ann.intro = tr(29);
+            for (String n : new String[]{"news", "weather", "sports", "finance", "travel", "event", "special", "radio_info",
+                    "warning", "traffic", "alarm"}) {
+                addSwitch(a, dialog, stock, ann, "tv_dab_" + n, "dab_" + n + "_swich");
+            }
+            if (!ann.rows.isEmpty()) dab.right.add(ann);
+            tabs.add(dab);
+        }
+        Tab fm = new Tab(TAB_FM, "FM");
+        Panel rds = new Panel("RDS", false);
+        addSwitch(a, dialog, stock, rds, "tv_fm_traffic_announcement", "fm_traffic_announcement_swich");
+        addSwitch(a, dialog, stock, rds, "tv_fm_alternative_frequency", "fm_alternative_frequency_swich");
+        final View lo = find(a, stock, "btn_rds_dist_lo"), dx = find(a, stock, "btn_rds_dist_dx");
+        View eon = find(a, stock, "tv_fm_enhanced_other_networks");
+        if (lo instanceof TextView && dx instanceof TextView && eon instanceof TextView) {
+            rds.rows.add(new Row(((TextView) eon).getText(), new Choice() {
+                @Override public int selected() { return lo.isSelected() ? 0 : dx.isSelected() ? 1 : -1; }
+                @Override public void choose(int i) { (i == 0 ? lo : dx).performClick(); }
+            }, new CharSequence[]{((TextView) lo).getText(), ((TextView) dx).getText()}));
+        }
+        addSwitch(a, dialog, stock, rds, "tv_fm_rds_regional", "fm_rds_regional_swich");
+        if (!rds.rows.isEmpty()) fm.left.add(rds);
+        tabs.add(fm);
+        if (Focus.legacy(a)) {
+            Tab orig = new Tab(TAB_STOCK, tr(23));
+            Panel take = new Panel(tr(23), false);
+            final ContentResolver cr = a.getContentResolver();
+            take.rows.add(new Row(tr(24), tr(25), new Toggle() {
+                @Override public boolean on() { return StockRadio.enabled(global(cr, StockRadio.KEY)); }
+                @Override public boolean enabled() { return true; }
+                @Override public void flip() {
+                    try { Settings.Global.putString(cr, StockRadio.KEY, on() ? "0" : "1"); }
+                    catch (Throwable t) { Log.w(TAG, "reprise de la radio d'origine : " + t); }
+                }
+            }));
+            take.note = tr(26);
+            orig.left.add(take);
+            tabs.add(orig);
+        }
+        return tabs;
+    }
+
+    /** Ligne d'un interrupteur de la page d'origine : son libellé, et un appui qui fait celui de la radio. */
+    private static void addSwitch(Activity a, final Object dialog, View stock, Panel p, String label, String id) {
+        View t = find(a, stock, label), s = find(a, stock, id);
+        if (!(t instanceof TextView) || !(s instanceof CompoundButton) || s.getVisibility() == View.GONE) return;
+        final CompoundButton sw = (CompoundButton) s;
+        p.rows.add(new Row(((TextView) t).getText(), null, new Toggle() {
+            @Override public boolean on() { return sw.isChecked(); }
+            @Override public boolean enabled() { return sw.isEnabled(); }
+            @Override public void flip() {
+                boolean next = !sw.isChecked();
+                sw.setChecked(next);
+                try { clicked(dialog, sw, next); }
+                catch (Throwable e) { Log.w(TAG, "réglage de la radio : " + e); sw.setChecked(!next); }
+            }
+        }));
+    }
+
+    /** Ce que fait un appui sur un interrupteur de la radio (CustomSwitchView → onSwitchViewClicked de la fenêtre). */
+    static void clicked(Object dialog, Object sw, boolean on) throws Exception {
+        for (Method m : dialog.getClass().getMethods()) {
+            Class<?>[] p = m.getParameterTypes();
+            if (m.getName().equals("onSwitchViewClicked") && p.length == 2 && p[1] == boolean.class && p[0].isInstance(sw)) {
+                m.invoke(dialog, sw, on);
+                return;
+            }
+        }
+        throw new NoSuchMethodException("onSwitchViewClicked");
+    }
+
+    /** Fermer : le bouton d'origine (même chemin que la radio), sinon la fenêtre directement. */
+    private static Runnable closer(final Activity a, final android.app.DialogFragment f, final View stock) {
+        return new Runnable() {
+            @Override public void run() {
+                View cancel = find(a, stock, "btn_cancel");
+                if (cancel != null && cancel.performClick()) return;
+                try { f.dismissAllowingStateLoss(); } catch (Throwable t) { Log.w(TAG, "fermeture des réglages : " + t); }
+            }
+        };
+    }
+
+    private static View find(Activity a, View root, String name) {
+        int id = a.getResources().getIdentifier(name, "id", a.getPackageName());
+        return id == 0 ? null : root.findViewById(id);
+    }
+
+    private static boolean visible(Activity a, View root, String name) {
+        View v = find(a, root, name);
+        return v != null && v.getVisibility() == View.VISIBLE;
+    }
+
+    private static String global(ContentResolver cr, String key) {
+        try { return Settings.Global.getString(cr, key); } catch (Throwable t) { return null; }
+    }
+
+    /** Version de Radio Dash, posée dans le manifeste par la construction (méta-donnée « radiodash.version »). */
+    static String version(Context c) {
+        try {
+            ApplicationInfo ai = c.getPackageManager().getApplicationInfo(c.getPackageName(), PackageManager.GET_META_DATA);
+            Object v = ai.metaData != null ? ai.metaData.get("radiodash.version") : null;
+            return v != null ? "Radio Dash " + v : "Radio Dash";
+        } catch (Throwable t) {
+            return "Radio Dash";
+        }
+    }
+
+    private static String tr(int i) { return Texts.tr(Locale.getDefault(), i); }
+
+    /** Les couleurs du thème : la page est refaite quand il change (MG4Dash passé en clair pendant qu'elle est ouverte). */
+    private static String themeKey() {
+        return Palette.isLight() + "|" + Integer.toHexString(Palette.map(BG)) + "|" + Integer.toHexString(Palette.map(SELECT));
+    }
+
+    // ── Page ─────────────────────────────────────────────────────────────────
+
+    /** Clés des étiquettes de la page (ids propres à Radio Dash, comme RadioDash et Palette ; 0x7f7a0010 est pris). */
+    private static final int TAB_KEY = 0x7f7a0020, REFRESH_KEY = 0x7f7a0021, THEME_KEY = 0x7f7a0022;
+
+    /**
+     * La page, comme la maquette validée le 15/12 : en-tête de 95 dp (titre et version, onglets, fermer), un trait,
+     * puis les panneaux de l'onglet choisi en deux colonnes. Couleurs du thème de MG4Dash (Palette.map).
+     */
+    static View page(final Context c, final List<Tab> tabs, int selected, CharSequence version, final Runnable close) {
+        final FrameLayout page = new FrameLayout(c);
+        page.setTag(PAGE_TAG);
+        page.setBackgroundColor(Palette.map(BG));
+        page.setClickable(true);
+        final List<Runnable> refresh = new ArrayList<>();
+        page.setTag(REFRESH_KEY, refresh);
+        final Runnable after = new Runnable() {
+            @Override public void run() { for (Runnable r : refresh) r.run(); }
+        };
+
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(c, 16), 0, dp(c, 20), 0);
+        page.addView(col, new FrameLayout.LayoutParams(-1, -1));
+
+        // En-tête : titre et version, onglets, fermer
+        LinearLayout head = new LinearLayout(c);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titles = new LinearLayout(c);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setMinimumWidth(dp(c, 330));
+        TextView title = text(c, tr(19), 32, TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setSingleLine(true);
+        titles.addView(title);
+        TextView ver = text(c, String.valueOf(version), 24, TITLE);
+        ver.setSingleLine(true);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
+        vlp.topMargin = dp(c, 2);
+        titles.addView(ver, vlp);
+        head.addView(titles, new LinearLayout.LayoutParams(-2, -2));
+
+        final LinearLayout tabRow = new LinearLayout(c);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(-2, -1);
+        trp.setMarginStart(dp(c, 30));
+        head.addView(tabRow, trp);
+        head.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1f));
+        FrameLayout closeB = new FrameLayout(c);
+        GradientDrawable ring = new GradientDrawable();
+        ring.setShape(GradientDrawable.OVAL);
+        ring.setColor(Palette.map(BUTTON));
+        closeB.setBackground(ring);
+        closeB.addView(new Cross(c), new FrameLayout.LayoutParams(-1, -1));
+        closeB.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { close.run(); } catch (Throwable t) { Log.w(TAG, "fermeture des réglages : " + t); }
+            }
+        });
+        head.addView(closeB, new LinearLayout.LayoutParams(dp(c, 56), dp(c, 56)));
+        col.addView(head, new LinearLayout.LayoutParams(-1, dp(c, 95)));
+
+        View line = new View(c);
+        line.setBackgroundColor(Palette.map(LINE));
+        col.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1))));
+
+        // Panneaux de chaque onglet, un seul visible ; seule la barre de défilement, sans fondu en bas
+        final ScrollView scroll = new ScrollView(c);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setVerticalFadingEdgeEnabled(false);
+        final FrameLayout bodies = new FrameLayout(c);
+        bodies.setPadding(0, dp(c, 14), 0, dp(c, 16));
+        scroll.addView(bodies, new FrameLayout.LayoutParams(-1, -2));
+        col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        final List<View> bodyViews = new ArrayList<>();
+        final List<TextView> tabTexts = new ArrayList<>();
+        final List<View> marks = new ArrayList<>();
+        int sel = 0;
+        for (int i = 0; i < tabs.size(); i++) if (tabs.get(i).kind == selected) sel = i;
+        for (int i = 0; i < tabs.size(); i++) {
+            Tab t = tabs.get(i);
+            LinearLayout body = new LinearLayout(c);
+            body.setOrientation(LinearLayout.HORIZONTAL);
+            body.addView(column(c, t.left, refresh, after), new LinearLayout.LayoutParams(0, -2, 1f));
+            body.addView(new View(c), new LinearLayout.LayoutParams(dp(c, 18), 1));
+            body.addView(column(c, t.right, refresh, after), new LinearLayout.LayoutParams(0, -2, 1f));
+            bodies.addView(body, new FrameLayout.LayoutParams(-1, -2));
+            bodyViews.add(body);
+
+            // Onglet : texte un peu sous le milieu de l'en-tête, souligné de 3 dp à 6 dp du bas quand il est choisi
+            FrameLayout tab = new FrameLayout(c);
+            TextView tt = text(c, String.valueOf(t.title), 26, TEXT);
+            tt.setSingleLine(true);
+            tt.setGravity(Gravity.CENTER);
+            tt.setPadding(dp(c, 8), 0, dp(c, 8), 0);
+            FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+            tlp.topMargin = dp(c, 10);
+            tab.addView(tt, tlp);
+            View mark = new View(c);
+            mark.setBackgroundColor(Palette.map(SELECT));
+            FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(-1, dp(c, 3), Gravity.BOTTOM);
+            mlp.bottomMargin = dp(c, 6);
+            tab.addView(mark, mlp);
+            LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(-2, -1);
+            if (i > 0) tabLp.setMarginStart(dp(c, 26));
+            tabRow.addView(tab, tabLp);
+            tabTexts.add(tt);
+            marks.add(mark);
+            final int index = i;
+            tab.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    show(page, tabs, index, bodyViews, tabTexts, marks);
+                    scroll.scrollTo(0, 0);
+                }
+            });
+        }
+        show(page, tabs, sel, bodyViews, tabTexts, marks);
+        after.run();
+        return page;
+    }
+
+    private static void show(View page, List<Tab> tabs, int index, List<View> bodies, List<TextView> texts, List<View> marks) {
+        for (int i = 0; i < bodies.size(); i++) {
+            boolean on = i == index;
+            bodies.get(i).setVisibility(on ? View.VISIBLE : View.GONE);
+            texts.get(i).setTextColor(Palette.map(on ? TEXT : SUB));
+            texts.get(i).setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            marks.get(i).setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        }
+        if (index >= 0 && index < tabs.size()) page.setTag(TAB_KEY, tabs.get(index).kind);
+    }
+
+    /** Remet chaque interrupteur et chaque choix de la page à l'état des réglages (retour sur la page). */
+    @SuppressWarnings("unchecked")
+    private static void refresh(View page) {
+        Object r = page.getTag(REFRESH_KEY);
+        if (r instanceof List) for (Object x : (List<Object>) r) if (x instanceof Runnable) ((Runnable) x).run();
+    }
+
+    private static View column(Context c, List<Panel> panels, List<Runnable> refresh, Runnable after) {
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < panels.size(); i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) lp.topMargin = dp(c, 14);
+            col.addView(panel(c, panels.get(i), refresh, after), lp);
+        }
+        return col;
+    }
+
+    /**
+     * Panneau de MG4Dash : fond à peine plus clair que la page, contour fin estompé vers le bas, coins de 14 dp ; titre
+     * en capitales grises espacées. En grille (annonces), deux réglages par ligne, chacun sous un trait.
+     */
+    private static View panel(Context c, Panel p, List<Runnable> refresh, Runnable after) {
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(new PanelBack(dp(c, 14), 1.5f * c.getResources().getDisplayMetrics().density,
+                Palette.map(PANEL_FILL), Palette.map(SUB)));
+        box.setPadding(dp(c, 20), dp(c, 18), dp(c, 20), dp(c, 16));
+        if (p.title != null) {
+            TextView t = text(c, String.valueOf(p.title), 28, TITLE);
+            t.setAllCaps(true);
+            t.setLetterSpacing(0.09f);
+            t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.bottomMargin = dp(c, 6);
+            box.addView(t, lp);
+        }
+        if (p.intro != null) {
+            TextView t = text(c, String.valueOf(p.intro), 24, SUB);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = dp(c, 2);
+            lp.bottomMargin = dp(c, 6);
+            box.addView(t, lp);
+        }
+        int n = p.rows.size();
+        if (!p.grid) {
+            for (int i = 0; i < n; i++) {
+                if (i > 0) box.addView(divider(c), new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1))));
+                box.addView(row(c, p.rows.get(i), 64, refresh, after), new LinearLayout.LayoutParams(-1, -2));
+            }
+        } else {
+            for (int i = 0; i < n; i += 2) {
+                LinearLayout pair = new LinearLayout(c);
+                pair.setOrientation(LinearLayout.HORIZONTAL);
+                pair.addView(cell(c, p.rows.get(i), refresh, after), new LinearLayout.LayoutParams(0, -2, 1f));
+                pair.addView(new View(c), new LinearLayout.LayoutParams(dp(c, 40), 1));
+                View second = i + 1 < n ? cell(c, p.rows.get(i + 1), refresh, after) : new View(c);
+                pair.addView(second, new LinearLayout.LayoutParams(0, -2, 1f));
+                box.addView(pair, new LinearLayout.LayoutParams(-1, -2));
+            }
+        }
+        if (p.note != null) {
+            TextView note = text(c, String.valueOf(p.note), 24, SUB);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = dp(c, 6);
+            box.addView(note, lp);
+        }
+        return box;
+    }
+
+    /** Case de la grille : un trait au-dessus, puis le réglage. */
+    private static View cell(Context c, Row r, List<Runnable> refresh, Runnable after) {
+        LinearLayout v = new LinearLayout(c);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.addView(divider(c), new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1))));
+        v.addView(row(c, r, 62, refresh, after), new LinearLayout.LayoutParams(-1, -2));
+        return v;
+    }
+
+    private static View divider(Context c) {
+        View v = new View(c);
+        v.setBackgroundColor(Palette.map(LINE));
+        return v;
+    }
+
+    /** Ligne : libellé (et explication) à gauche, interrupteur ou choix à droite ; toute la ligne se touche. */
+    private static View row(final Context c, final Row row, int minDp, List<Runnable> refresh, final Runnable after) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setMinimumHeight(dp(c, minDp));
+        l.setPadding(0, dp(c, 6), 0, dp(c, 6));
+        LinearLayout texts = new LinearLayout(c);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.addView(text(c, String.valueOf(row.label), 26, TEXT));
+        if (row.detail != null) {
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
+            dlp.topMargin = dp(c, 2);
+            texts.addView(text(c, String.valueOf(row.detail), 24, SUB), dlp);
+        }
+        l.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (row.toggle != null) {
+            final SwitchView sw = new SwitchView(c);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(c, 84), dp(c, 48));
+            slp.setMarginStart(dp(c, 24));
+            l.addView(sw, slp);
+            refresh.add(new Runnable() {
+                @Override public void run() { sw.set(row.toggle.on(), row.toggle.enabled()); }
+            });
+            l.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try {
+                        if (!row.toggle.enabled()) return;
+                        row.toggle.flip();
+                    } catch (Throwable t) {
+                        Log.w(TAG, "réglage : " + t);
+                    }
+                    after.run();
+                }
+            });
+        } else if (row.choice != null && row.options != null) {
+            LinearLayout seg = new LinearLayout(c);
+            seg.setOrientation(LinearLayout.HORIZONTAL);
+            seg.setPadding(dp(c, 3), dp(c, 3), dp(c, 3), dp(c, 3));
+            seg.setBackground(rounded(c, Palette.map(BUTTON), 12, 0));
+            final List<TextView> opts = new ArrayList<>();
+            for (int i = 0; i < row.options.length; i++) {
+                TextView o = text(c, String.valueOf(row.options[i]), 24, TEXT);
+                o.setGravity(Gravity.CENTER);
+                o.setSingleLine(true);
+                o.setMinWidth(dp(c, 110));
+                o.setPadding(dp(c, 18), 0, dp(c, 18), 0);
+                final int index = i;
+                o.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        try { row.choice.choose(index); } catch (Throwable t) { Log.w(TAG, "réglage : " + t); }
+                        after.run();
+                    }
+                });
+                seg.addView(o, new LinearLayout.LayoutParams(-2, -1));
+                opts.add(o);
+            }
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, dp(c, 52));
+            slp.setMarginStart(dp(c, 24));
+            l.addView(seg, slp);
+            refresh.add(new Runnable() {
+                @Override public void run() {
+                    int s = row.choice.selected();
+                    for (int i = 0; i < opts.size(); i++) {
+                        boolean on = i == s;
+                        opts.get(i).setTextColor(Palette.map(on ? KNOB_ON : SUB));
+                        opts.get(i).setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                        opts.get(i).setBackground(on ? rounded(c, Palette.map(SELECT), 10, 0) : null);
+                    }
+                }
+            });
+        }
+        return l;
+    }
+
+    private static GradientDrawable rounded(Context c, int fill, int radiusDp, int stroke) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(dp(c, radiusDp));
+        if (stroke != 0) g.setStroke(Math.max(1, dp(c, 1)), stroke);
+        return g;
+    }
+
+    private static TextView text(Context c, String s, int sp, int color) {
+        TextView t = new TextView(c);
+        t.setText(s);
+        t.setTextColor(Palette.map(color));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setIncludeFontPadding(true);
+        return t;
+    }
+
+    private static int dp(Context c, int v) {
+        return Math.round(v * c.getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * Fond d'un panneau : rectangle arrondi plein, et contour fin de la couleur des textes secondaires, estompé vers le
+     * bas comme le contour « Estompé » des panneaux de MG4Dash (opacité 0x8C en haut, 0x40 au milieu, rien en bas).
+     */
+    static final class PanelBack extends android.graphics.drawable.Drawable {
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF box = new RectF();
+        private final float radius, stroke;
+        private final int edgeColor;
+        private int shaderTop = Integer.MIN_VALUE, shaderBottom = Integer.MIN_VALUE;
+
+        PanelBack(float radius, float stroke, int fillColor, int edgeColor) {
+            this.radius = radius;
+            this.stroke = stroke;
+            this.edgeColor = edgeColor;
+            fill.setColor(fillColor);
+            edge.setStyle(Paint.Style.STROKE);
+            edge.setStrokeWidth(stroke);
+        }
+
+        @Override public void draw(Canvas cv) {
+            android.graphics.Rect b = getBounds();
+            if (b.isEmpty()) return;
+            if (b.top != shaderTop || b.bottom != shaderBottom) {
+                shaderTop = b.top;
+                shaderBottom = b.bottom;
+                int rgb = edgeColor & 0xFFFFFF;
+                edge.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.bottom,
+                        new int[]{0x8C000000 | rgb, 0x40000000 | rgb, rgb}, new float[]{0f, 0.45f, 0.9f},
+                        android.graphics.Shader.TileMode.CLAMP));
+            }
+            float h = stroke / 2f;
+            box.set(b.left + h, b.top + h, b.right - h, b.bottom - h);
+            cv.drawRoundRect(box, radius, radius, fill);
+            cv.drawRoundRect(box, radius - h, radius - h, edge);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) {}
+
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /**
+     * Interrupteur de MG4Dash (84 × 48) : piste arrondie et rond de 36 ; allumé, piste à la couleur de sélection du
+     * thème et rond foncé à droite ; éteint, piste du bouton au repos et rond gris à gauche ; grisé quand la radio le
+     * bloque.
+     */
+    static final class SwitchView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF box = new RectF();
+        boolean on, enabled = true;
+
+        SwitchView(Context c) { super(c); }
+
+        void set(boolean on, boolean enabled) {
+            if (this.on == on && this.enabled == enabled) return;
+            this.on = on;
+            this.enabled = enabled;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            int alpha = enabled ? 255 : 90;
+            paint.setColor(Palette.map(on ? SELECT : BUTTON));
+            paint.setAlpha(alpha);
+            box.set(0, 0, w, h);
+            cv.drawRoundRect(box, h / 2f, h / 2f, paint);
+            float pad = h * 0.125f, r = h / 2f - pad;
+            paint.setColor(Palette.map(on ? KNOB_ON : TITLE));
+            paint.setAlpha(alpha);
+            cv.drawCircle(on ? w - pad - r : pad + r, h / 2f, r, paint);
+        }
+    }
+
+    /** Croix du bouton fermer : deux traits de 24 dp sur 56, épaisseur 3 dp. */
+    static final class Cross extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Cross(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas cv) {
+            float s = Math.min(getWidth(), getHeight()) * 0.152f, cx = getWidth() / 2f, cy = getHeight() / 2f;
+            paint.setColor(Palette.map(TEXT));
+            paint.setStrokeWidth(Math.max(2f, getHeight() * 3f / 56f));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            cv.drawLine(cx - s, cy - s, cx + s, cy + s, paint);
+            cv.drawLine(cx - s, cy + s, cx + s, cy - s, paint);
+        }
+    }
+}

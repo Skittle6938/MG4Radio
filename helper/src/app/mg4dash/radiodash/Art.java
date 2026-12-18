@@ -24,10 +24,12 @@ import java.util.Map;
  *  - le logo SPI, diffusé à part avec le guide des programmes ; la radio le range par station dans sa base
  *    (RadioStorage.getDabLogoInfoList, table dab_logo_info_list_table) et le garde.
  *
- * Règle : une image du diaporama ne vaut que 5 minutes après son arrivée (ou jusqu'à la suivante). Ensuite, le logo
- * de la station, sinon la dernière image gardée. Lecteur et MG4Dash (session média) : diaporama récent, sinon logo,
- * sinon la dernière image du diaporama (la même que la liste). Liste des stations :
+ * Règle : une image du diaporama (en général la pochette ou l'émission en cours) ne vaut que 5 minutes après son
+ * arrivée (ou jusqu'à la suivante). Lecteur et MG4Dash (session média) : diaporama récent, sinon logo, sinon rien : une
+ * pochette plus vieille ne correspond plus à ce qui passe (choix du propriétaire, 14/12/2026). Liste des stations :
  * logo d'abord (il identifie la station), sinon la dernière image du diaporama, sinon le nom seul.
+ * Logo : celui de la collection de logos, la même base que la FM (FmLogo, en général le vrai logo de la station), avant
+ * celui que la station diffuse (SPI), qui ne sert qu'en attendant ou à défaut (choix du propriétaire, 14/12/2026).
  *
  * Branché dans le smali : DabTunerCallback.onDabSlideShowChanged → live() ; RadioMBService.toSetSessionMetadataDabBitmap
  * → session() ; RadioMBService.toSetSessionMetadataDabTitle → current().
@@ -85,14 +87,14 @@ public final class Art {
         }
     }
 
-    /** Lecteur et session média : voir forPlayer. */
+    /** Session média : voir forPlayer (la même règle que le lecteur de la radio). */
     public static Bitmap current(Context c, Object station) {
         if (c == null || station == null) return null;
         try { FmLogo.label(sid(station), Stations.dabLabel(station)); } catch (Throwable ignored) { }
         return forPlayer(c, sid(station));
     }
 
-    /** Cinq minutes après la dernière image du diaporama : la session repasse au logo (ou à rien). */
+    /** Cinq minutes après la dernière image du diaporama : la session repasse au logo, sinon garde cette image (forPlayer). */
     private static final Runnable expire = new Runnable() {
         @Override public void run() {
             Object svc = service.get();
@@ -116,27 +118,29 @@ public final class Art {
     // ── Choix de l'image ─────────────────────────────────────────────────────
 
     /**
-     * Lecteur et session média : diaporama de moins de 5 minutes, sinon logo SPI, sinon la dernière image du diaporama
-     * gardée pour la station (comme la case de la liste), plutôt que rien : beaucoup de multiplexes n'envoient aucun logo.
+     * Session média (carte média de MG4Dash) et lecteur de la radio, une seule règle (le propriétaire, 15/12/2026 : tout
+     * traité comme en FM, et sans logo FM garder l'image DAB même de plus de 5 minutes) : l'image du diaporama reçue il y
+     * a moins de 5 minutes (pas toute noire), sinon ce que montre la case de la liste (forTile) : le logo de la FM
+     * (collection), sinon celui que la station diffuse (SPI), sinon la dernière image du diaporama, même ancienne ;
+     * sinon rien (le lecteur montre son icône radio).
      */
     static Bitmap forPlayer(Context c, long sid) {
         if (sid <= 0) return null;
         Bitmap s = slide(c, sid);
-        if (s != null) return s;
-        Bitmap l = stationLogo(c, sid);
-        return l != null ? l : lastSlide(c, sid);
+        if (s != null && !Immersive.isBlank(s)) return s;
+        return forTile(c, sid);
     }
 
     /**
-     * Logo de la station : celui qu'elle diffuse (SPI), sinon celui de la collection de logos (la même base que la
-     * FM, FmLogo), demandé en tâche de fond s'il n'est pas encore là.
+     * Logo de la station : celui de la collection de logos (la même base que la FM, FmLogo : celui de la station
+     * écoutée en FM, ou téléchargé de la même façon sous le code du service DAB+), demandé en tâche de fond s'il n'est
+     * pas encore là ; en attendant, ou s'il n'y en a pas, celui que la station diffuse (SPI).
      */
     private static Bitmap stationLogo(Context c, long sid) {
-        Bitmap l = logo(c, sid);
+        Bitmap l = FmLogo.forSid(c, sid);
         if (l != null) return l;
-        l = FmLogo.forSid(c, sid);
-        if (l == null) FmLogo.wantSid(c, sid);
-        return l;
+        FmLogo.wantSid(c, sid);
+        return logo(c, sid);
     }
 
     /** Un logo téléchargé vient d'arriver : la session média de la station écoutée est remise à jour (cases : FmLogo.stamp). */
@@ -155,7 +159,8 @@ public final class Art {
 
     /**
      * RadioMBService.toSetSessionMetadataDabBitmap, juste avant build() : dit à MG4Dash que l'image publiée est un logo
-     * téléchargé (fond transparent, à traiter comme en FM), ou retire la marque pour une image diffusée.
+     * (téléchargé ou diffusé par la station : à traiter comme en FM, voir isLogo), ou retire la marque pour une image du
+     * diaporama.
      */
     public static void kind(Context svc, Object builder) {
         try {
@@ -164,13 +169,14 @@ public final class Art {
             f.setAccessible(true);
             Object b = f.get(svc);
             ((android.media.MediaMetadata.Builder) builder).putString(FmLogo.KIND_KEY,
-                    b instanceof Bitmap && FmLogo.isLogo((Bitmap) b) ? "logo" : null);
+                    b instanceof Bitmap && isLogo((Bitmap) b) ? "logo" : null);
         } catch (Throwable t) { Log.w(TAG, "image DAB+ (genre) : " + t); }
     }
 
     /**
-     * Case de la liste : logo, sinon la dernière image du diaporama quel que soit son âge (beaucoup de multiplexes
-     * ne diffusent aucun logo SPI : la liste n'aurait plus que des noms), sinon null (la case montre le nom).
+     * Case de la liste : logo (collection, sinon SPI), sinon la dernière image du diaporama quel que soit son âge
+     * (beaucoup de multiplexes ne diffusent aucun logo SPI : la liste n'aurait plus que des noms), sinon null (la case
+     * montre le nom).
      */
     static Bitmap forTile(Context c, long sid) {
         if (sid <= 0) return null;
@@ -178,20 +184,36 @@ public final class Art {
         return l != null ? l : lastSlide(c, sid);
     }
 
-    /** Ce que montre la case : change quand un logo ou une image arrive. */
+    /**
+     * Vrai si cette image est un logo, téléchargé (collection, comme en FM) ou diffusé par la station (SPI), et non une
+     * image du diaporama : le lecteur, les cases et MG4Dash (marque « logo ») le traitent comme un logo FM (le
+     * propriétaire, 15/12/2026 : « tout traité comme ce qui est fait par la FM »).
+     */
+    static boolean isLogo(Bitmap b) {
+        if (b == null) return false;
+        if (FmLogo.isLogo(b)) return true;
+        for (Object[] e : logos.snapshot().values()) if (e[1] == b) return true;
+        return false;
+    }
+
+    /** Ce que montre la case, dans l'ordre de forTile : change quand un logo ou une image arrive. */
     static String tileKey(Context c, long sid) {
+        if (FmLogo.hasSid(c, sid)) return "F";   // logo de la collection
         Object bean = logoBean(c, sid);
         if (bean != null) {
             byte[] buf = (byte[]) callQuiet(bean, "getmLogoBuffer");
             return "L" + (buf == null ? 0 : buf.length);
         }
-        if (FmLogo.hasSid(c, sid)) return "F";   // logo téléchargé
         long m = file(c, sid).lastModified();
         return m > 0 ? "S" + m : "-";
     }
 
-    /** Dernière image du diaporama gardée pour la station, même ancienne. */
+    /**
+     * Dernière image du diaporama gardée pour la station, même ancienne : cases de la liste, lecteur et session quand
+     * la station n'a ni image récente ni logo.
+     */
     private static Bitmap lastSlide(Context c, long sid) {
+        if (sid <= 0) return null;
         synchronized (Art.class) {
             if (sid == liveSid && liveBitmap != null && !liveBitmap.isRecycled()) return liveBitmap;
         }

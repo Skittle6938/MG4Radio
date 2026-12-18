@@ -40,7 +40,7 @@ import java.util.Locale;
  * Habillage MG4Dash de l'appli radio SAIC (fork MG4-Radio-Dash).
  *
  * Appelé depuis RadioMainActivity (onCreate / onResume / onPause) par trois lignes smali.
- * - plein écran (barres SAIC masquées, glisser depuis le bord pour les revoir) ;
+ * - plein écran (barres SAIC masquées, glisser depuis le bord pour les revoir), fenêtres de la radio comprises ;
  * - dock MG4Dash en bas (heure + Accueil, Véhicule, Clim, Énergie, Android Auto, Paramètres) ;
  * - grande pochette : vues marquées android:tag="rd_art", alimentées par la session média
  *   de la radio (la même image que sur l'accueil), avec le cache DAB du patch en secours ;
@@ -49,48 +49,11 @@ import java.util.Locale;
 public final class RadioDash {
     private static final String TAG = "RadioDash";
 
-    /** Libellés du dock et de l'aide, dans la langue de la voiture (anglais par défaut). */
-    private static final String[][] I18N = {
-            // en, fr, de, es, it, nl
-            {"Home", "Accueil", "Start", "Inicio", "Home", "Start"},
-            {"Vehicle", "Véhicule", "Fahrzeug", "Vehículo", "Veicolo", "Voertuig"},
-            {"Climate", "Clim", "Klima", "Clima", "Clima", "Klimaat"},
-            {"Energy", "Énergie", "Energie", "Energía", "Energia", "Energie"},
-            {"Android Auto", "Android Auto", "Android Auto", "Android Auto", "Android Auto", "Android Auto"},
-            {"Settings", "Paramètres", "Einstellungen", "Ajustes", "Impostazioni", "Instellingen"},
-            {"No favourites yet: choose All stations above, then tap a star",
-                    "Pas encore de favori : choisissez Toutes les stations ci-dessus, puis touchez une étoile",
-                    "Noch keine Favoriten: oben Alle Sender wählen, dann einen Stern antippen",
-                    "Aún no hay favoritos: elija Todas las emisoras arriba y toque una estrella",
-                    "Nessun preferito: scegli Tutte le stazioni qui sopra, poi tocca una stella",
-                    "Nog geen favorieten: kies hierboven Alle zenders en tik op een ster"},
-            {"Favourites", "Favoris", "Favoriten", "Favoritos", "Preferiti", "Favorieten"},
-            {"All stations", "Toutes les stations", "Alle Sender", "Todas las emisoras", "Tutte le stazioni", "Alle zenders"},
-            {"Scan", "Scan", "Suchlauf", "Buscar", "Scansione", "Scannen"},
-            {"Stop", "Arrêter", "Stopp", "Detener", "Ferma", "Stoppen"},
-            {"Searching for stations…", "Recherche des stations…", "Sendersuche…", "Buscando emisoras…", "Ricerca stazioni…", "Zenders zoeken…"},
-            {"%d found", "%d trouvées", "%d gefunden", "%d encontradas", "%d trovate", "%d gevonden"},
-            {"Listen", "Écoute", "Hören", "Escucha", "Ascolto", "Luisteren"},
-            {"No stations known yet: press Scan to search for them",
-                    "Aucune station connue pour l'instant : touchez Scan pour les chercher",
-                    "Noch keine Sender bekannt: Suchlauf antippen, um danach zu suchen",
-                    "Aún no hay emisoras conocidas: toque Buscar para encontrarlas",
-                    "Nessuna stazione ancora nota: tocca Scansione per cercarle",
-                    "Nog geen zenders bekend: tik op Scannen om ze te zoeken"},
-            {"No stations known yet: choose All stations above, then press Scan",
-                    "Aucune station connue pour l'instant : choisissez Toutes les stations ci-dessus, puis touchez Scan",
-                    "Noch keine Sender bekannt: oben Alle Sender wählen, dann Suchlauf antippen",
-                    "Aún no hay emisoras conocidas: elija Todas las emisoras arriba y toque Buscar",
-                    "Nessuna stazione ancora nota: scegli Tutte le stazioni qui sopra, poi tocca Scansione",
-                    "Nog geen zenders bekend: kies hierboven Alle zenders en tik op Scannen"},
-            {"Scan done: %d stations", "Scan terminé : %d stations", "Suchlauf beendet: %d Sender",
-                    "Búsqueda terminada: %d emisoras", "Scansione finita: %d stazioni", "Scan klaar: %d zenders"},
-    };
-
+    /** Texte i de Radio Dash dans la langue de la voiture (table dans Texts). */
     private static String tr(int i) {
-        int col = java.util.Arrays.asList("en", "fr", "de", "es", "it", "nl").indexOf(Locale.getDefault().getLanguage());
-        return I18N[i][Math.max(col, 0)];
+        return Texts.tr(Locale.getDefault(), i);
     }
+
     private static final String DASH = "app.mg4dash";
 
     // Charte MG4Dash
@@ -99,14 +62,17 @@ public final class RadioDash {
     private static final int ACTION = 0xFF2979FF, COLD = 0xFF00D2FF;
     /** Fond de la case de la station écoutée : la couleur d'action à 40 %. */
     static final int SELECTED_FILL = 0x662979FF;
-    /** Taille du nom sous l'image d'une case (DAB+ et logo FM). */
-    static final int TILE_NAME_SP = 21;
+    /** Taille du nom sous l'image d'une case (DAB+ et logo FM) ; dans les grandes cases (MG4Radio #21), 24 sp. */
+    static final int TILE_NAME_SP = 21, TILE_NAME_BIG_SP = 24;
+    /** Côté de l'étoile des favoris en haut à droite d'une case ; dans les grandes cases, 54 dp. */
+    static final int STAR_DP = 48, STAR_BIG_DP = 54;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static Activity current;
+    /** Entre onResume et onPause (fil principal) : le rafraîchissement ne tourne qu'avec la radio devant. */
+    private static boolean resumed;
     private static MediaBrowser browser;
     private static MediaController controller;
-    private static Bitmap art;
     private static Object radioManager;
     private static TextView clock, date;
 
@@ -121,6 +87,7 @@ public final class RadioDash {
             Palette.load(a);
             watchTheme(a);
             fullscreen(a);
+            watchDialogs(a);
             installDock(a);
             watchSquare(a);
             watchSwipe(a);
@@ -156,6 +123,7 @@ public final class RadioDash {
 
     public static void onResume(Activity a) {
         current = a;
+        resumed = true;
         try {
             // Thème changé dans MG4Dash : on reconstruit l'écran avec les nouvelles couleurs
             if (Palette.load(a)) { a.recreate(); return; }
@@ -169,15 +137,19 @@ public final class RadioDash {
     }
 
     public static void onPause(Activity a) {
+        resumed = false;
         main.removeCallbacks(tick);
         if (scan != null) scan.stop(true, "radio en arrière-plan");
+        Reception.viewing(false);   // plus de lecteur DAB+ à l'écran : son indicateur ne lit plus le tuner
     }
 
     /** Rafraîchissement : horloge, pochettes, barre de favoris (toutes les 2 s). */
     private static final Runnable tick = new Runnable() {
         @Override public void run() {
             Activity a = current;
-            if (a == null) return;
+            // Radio en arrière-plan : un rafraîchissement posté après onPause (tune, mise en page, attente de la grille)
+            // ne relance pas la boucle ; onResume la relance
+            if (a == null || !resumed) return;
             try {
                 // Thème auto : MG4Dash republie le thème quand les feux s'allument ou s'éteignent,
                 // même si la radio reste affichée ; on le relit ici et on redessine l'écran.
@@ -199,6 +171,7 @@ public final class RadioDash {
                 renderFavorites(a);
                 scanUi(a);
                 dabInfo(a);
+                signal(a);
                 updateFmDial(a);
                 Palette.recolor(a.getWindow().getDecorView());
                 Palette.tintStars(a.getWindow().getDecorView());
@@ -213,12 +186,21 @@ public final class RadioDash {
 
     // ── Plein écran ──────────────────────────────────────────────────────────
 
+    /**
+     * Plein écran : barre latérale et bandeau SAIC cachés (glisser depuis le bord pour les revoir), et la mise en page
+     * dans le repère de tout l'écran, que les barres soient là ou non. Comme Fullscreen.HIDDEN de MG4Dash.
+     */
+    static final int BARS_HIDDEN = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN;
+
+    /** Étiquette posée sur une fenêtre de la radio une fois ses écouteurs des barres en place (id propre à Radio Dash). */
+    private static final int BARS_KEY = 0x7f7a0030;
+
     @SuppressWarnings("deprecation")
     private static void fullscreen(final Activity a) {
         final View decor = a.getWindow().getDecorView();
-        final int flags = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN;
+        final int flags = BARS_HIDDEN;
         decor.setSystemUiVisibility(flags);
         decor.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
             @Override public void onSystemUiVisibilityChange(int visibility) {
@@ -229,6 +211,59 @@ public final class RadioDash {
                 }
             }
         });
+    }
+
+    /**
+     * Fenêtres que la radio ouvre par-dessus son écran (réglages, liste des programmes DAB+, effacement des favoris) :
+     * les drapeaux du plein écran, posés avant qu'elles s'affichent (MG4Radio #29, SWI68 R67). Sans eux, la fenêtre
+     * qui prenait le focus ramenait la barre latérale et le bandeau SAIC, et la page de réglages, placée par rapport
+     * à l'écran moins la barre latérale, partait à droite hors de l'écran et sous le bandeau, bouton Fermer compris :
+     * on n'en sortait que par la touche Accueil. Les rappels arrivent après onActivityCreated (contenu posé) et avant
+     * onStart, où DialogFragment affiche la fenêtre ; ils suivent aussi les fragments imbriqués.
+     */
+    @SuppressWarnings("deprecation")
+    private static void watchDialogs(Activity a) {
+        a.getFragmentManager().registerFragmentLifecycleCallbacks(new android.app.FragmentManager.FragmentLifecycleCallbacks() {
+            @Override public void onFragmentActivityCreated(android.app.FragmentManager fm, android.app.Fragment f,
+                    android.os.Bundle saved) {
+                if (f instanceof android.app.DialogFragment) hideBars(((android.app.DialogFragment) f).getDialog());
+            }
+
+            @Override public void onFragmentResumed(android.app.FragmentManager fm, android.app.Fragment f) {
+                if (f instanceof android.app.DialogFragment) hideBars(((android.app.DialogFragment) f).getDialog());
+            }
+        }, true);
+    }
+
+    /**
+     * Les drapeaux du plein écran sur la fenêtre d'un dialogue de la radio, remis quand elle reprend le focus et 4 s
+     * après un retour des barres (comme l'écran de la radio). Sans effet si rien n'a changé.
+     */
+    @SuppressWarnings("deprecation")
+    static void hideBars(android.app.Dialog d) {
+        try {
+            android.view.Window w = d == null ? null : d.getWindow();
+            if (w == null) return;
+            final View decor = w.getDecorView();
+            decor.setSystemUiVisibility(BARS_HIDDEN);
+            if (decor.getTag(BARS_KEY) != null) return;
+            decor.setTag(BARS_KEY, Boolean.TRUE);
+            decor.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
+                @Override public void onSystemUiVisibilityChange(int visibility) {
+                    if ((visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) != 0) return;
+                    main.postDelayed(new Runnable() {
+                        @Override public void run() { decor.setSystemUiVisibility(BARS_HIDDEN); }
+                    }, 4000);
+                }
+            });
+            decor.getViewTreeObserver().addOnWindowFocusChangeListener(new android.view.ViewTreeObserver.OnWindowFocusChangeListener() {
+                @Override public void onWindowFocusChanged(boolean hasFocus) {
+                    if (hasFocus) decor.setSystemUiVisibility(BARS_HIDDEN);
+                }
+            });
+        } catch (Throwable t) {
+            Log.w(TAG, "barres SAIC d'une fenêtre de la radio : " + t);
+        }
     }
 
     // ── Dock ─────────────────────────────────────────────────────────────────
@@ -501,7 +536,7 @@ public final class RadioDash {
                 moved |= fmStrip(a, band);
                 moved |= alignTabs(a);
                 moved |= gearButton(a);
-                moved |= centerControls(a);
+                moved |= controlsRow(a);
                 moved |= alignFavsTop(a);
                 moved |= alignWait(a);
                 if (band == 4) dabInfo(a);   // canal posé dès que la radio écrit le multiplex, pas au rafraîchissement suivant
@@ -660,6 +695,47 @@ public final class RadioDash {
         dabInfoSet = b.toString();
         if (!dabInfoSet.equals(shown)) tv.setText(dabInfoSet);
     }
+
+    /**
+     * Indicateur de réception du lecteur DAB+ (MG4Radio #22) : 4 barres à la place de l'antenne devant le multiplex,
+     * orange quand la réception se dégrade, éteintes avec « Non reçue » quand la station est perdue ; l'antenne tant
+     * que rien de sûr n'est mesuré (Signal). Lecteur DAB+ à l'écran et radio devant (entre onResume et onPause), le
+     * journal du tuner est lu (Reception.viewing) ; sinon la lecture s'arrête, sauf relevé ou bascule allumés.
+     */
+    private static void signal(Activity a) {
+        boolean dab = shownBand(a) == 4;
+        Reception.viewing(dab && resumed);
+        if (!dab) return;
+        // Dans le lecteur seulement : iv_radio_dab_type est aussi l'icône des lignes de la liste DAB+ d'origine
+        // (fl_dab_list, à côté de fragment_container), qui garderaient les barres pendant un changement de bande
+        View player = byName(a, "fragment_container");
+        if (player == null) return;
+        View icon = byName(player, a, "iv_radio_dab_type");
+        if (icon == null) return;
+        View name = byName(player, a, "tv_dab_radio_ensemble_name");
+        View lost = player.findViewWithTag("rd_signal_lost");
+        int[] s = Signal.now(android.os.SystemClock.elapsedRealtime());
+        if (s[0] == Signal.UNKNOWN) {
+            if (icon.getBackground() instanceof SignalBars) {
+                int res = a.getResources().getIdentifier("icon_radio_dab_type_img", "mipmap", a.getPackageName());
+                if (res != 0) icon.setBackgroundResource(res);
+            }
+        } else {
+            // Barres de la couleur du nom du multiplex (blanc sur l'image), éteintes à 28 % ; orange si dégradée
+            int text = name instanceof TextView ? ((TextView) name).getCurrentTextColor() : 0xFFF2F2F2;
+            SignalBars bars = icon.getBackground() instanceof SignalBars ? (SignalBars) icon.getBackground() : new SignalBars();
+            bars.set(s[1], s[0] == Signal.WEAK ? Signal.WEAK_COLOR : text, (text & 0x00FFFFFF) | 0x47000000);
+            if (icon.getBackground() != bars) icon.setBackground(bars);
+        }
+        if (lost instanceof TextView) {
+            TextView t = (TextView) lost;
+            int vis = s[0] == Signal.LOST ? View.VISIBLE : View.GONE;
+            if (vis == View.VISIBLE && !tr(18).contentEquals(t.getText())) t.setText(tr(18));
+            if (t.getCurrentTextColor() != Signal.LOST_COLOR) t.setTextColor(Signal.LOST_COLOR);
+            if (t.getVisibility() != vis) t.setVisibility(vis);
+        }
+    }
+
     private static long createdAt;
     private static int drawnBand = -2;
     private static boolean favsDirty;
@@ -1013,37 +1089,29 @@ public final class RadioDash {
         if (band != 4 && player != null) Immersive.styleFmButtons(a, player);
         modeButtons(a);
         hookSkipButtons(a);
-        centerControls(a);
+        controlsRow(a);
     }
 
     /**
-     * Lecteur Immersive (pochette cachée) : la colonne d'infos garde sa marge de 28 dp à gauche, et ◀ ▶ / lecture
-     * étaient centrés sur elle, 14 dp à droite du centre du lecteur. La rangée la reprend. Appelé avant chaque image.
+     * Rangée des commandes du DAB+ : sur un écran de 1920 px, la radio la cale à gauche et la décale de 144 px et de
+     * 28 px vers le bas (DabFragment, à chaque écran créé). Elle reste sous la colonne de texte, sur toute sa largeur :
+     * pilule sous le texte, ◀ ▶ à droite, comme le widget média de MG4Dash (MG4Radio #25). Appelé avant chaque image.
      * @return true si la mise en page a changé
      */
-    private static boolean centerControls(Activity a) {
+    private static boolean controlsRow(Activity a) {
         int id = a.getResources().getIdentifier("ll_dab_base_function", "id", a.getPackageName());
         View v = id == 0 ? null : a.findViewById(id);
-        if (v != null && v.getLayoutParams() instanceof LinearLayout.LayoutParams) {
-            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) v.getLayoutParams();
-            int start = 0;
-            View info = byName(a, "ll_dab_info");
-            if (info != null && info.getParent() instanceof ViewGroup && info.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-                ViewGroup row = (ViewGroup) info.getParent();
-                View art = row.getChildCount() > 0 ? row.getChildAt(0) : null;
-                if (art != null && art != info && art.getVisibility() == View.GONE)
-                    start = -((ViewGroup.MarginLayoutParams) info.getLayoutParams()).getMarginStart();
-            }
-            if (lp.leftMargin != start || lp.topMargin != 0 || lp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
-                lp.setMargins(start, 0, 0, 0);
-                lp.setMarginStart(start);
-                lp.gravity = Gravity.NO_GRAVITY;
-                lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                v.setLayoutParams(lp);
-                return true;
-            }
-        }
-        return false;
+        if (v == null || !(v.getLayoutParams() instanceof LinearLayout.LayoutParams)) return false;
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) v.getLayoutParams();
+        if (lp.leftMargin == 0 && lp.topMargin == 0 && lp.rightMargin == 0 && lp.bottomMargin == 0
+                && lp.gravity == Gravity.NO_GRAVITY && lp.width == ViewGroup.LayoutParams.MATCH_PARENT) return false;
+        lp.setMargins(0, 0, 0, 0);
+        lp.setMarginStart(0);
+        lp.setMarginEnd(0);
+        lp.gravity = Gravity.NO_GRAVITY;
+        lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        v.setLayoutParams(lp);
+        return true;
     }
 
     // ── Pochette : session média de la radio ────────────────────────────────
@@ -1065,31 +1133,22 @@ public final class RadioDash {
         browser.connect();
     }
 
+    /** La session média a changé (image du diaporama, station, logo arrivé) : le lecteur se remet à jour tout de suite. */
     private static void updateArt(MediaMetadata md) {
-        if (md == null) return;
-        Bitmap b = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-        if (b == null) b = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
-        if (b == null) b = md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-        // Station sans image : on oublie celle de la station précédente (cache de la station, sinon fond uni)
-        artLogo = b != null && "logo".equals(md.getString(FmLogo.KIND_KEY));
-        art = b;
-        if (current != null) applyArt(current);
+        if (md == null || current == null) return;
+        applyArt(current);
+        if (resumed) immersive(current);
     }
 
-    private static boolean artLogo;
-
     /**
-     * Image du lecteur DAB+ : celle de la session, sinon diaporama de moins de 5 min, sinon logo. Un logo téléchargé
-     * (fond transparent) est posé sur un fond uni, comme dans le lecteur FM.
+     * Image du lecteur DAB+ : la même que la session média (Art.forPlayer : diaporama de moins de 5 min, sinon l'image de
+     * la case de la liste, logo FM, logo diffusé, puis dernière image même ancienne). Un logo, téléchargé ou diffusé par
+     * la station, est posé sur son fond comme en FM (le propriétaire, 15/12/2026). Avant, le lecteur prenait l'image de
+     * la session telle quelle : un logo diffusé restait sans fond, et sans logo l'image partait après 5 min (noir).
      */
     private static Bitmap playerArt(Activity a) {
-        Bitmap b = art;
-        boolean logo = artLogo;
-        if (b == null) {
-            b = Art.forPlayer(a, currentDabServiceId(a));
-            logo = FmLogo.isLogo(b);
-        }
-        return b != null && logo ? Immersive.opaque(b) : b;
+        Bitmap b = Art.forPlayer(a, currentDabServiceId(a));
+        return b != null && Art.isLogo(b) ? Immersive.opaque(b) : b;
     }
 
     /** Lecteur Immersif (réglage de MG4Dash) : l'image de la station derrière tout le panneau. */
@@ -1271,6 +1330,9 @@ public final class RadioDash {
     }
     private static final int ICON_TAG = 0x7f7a0009;
 
+    // La bascule DAB+ → FM (DabFallback) s'allume dans la page de réglages de la radio (RdsPage, roue dentée) depuis la
+    // 1.6.5 bêta 15, et plus dans l'en-tête des stations (demande du propriétaire, 15/12/2026).
+
     private static final int MODE_TAG = 0x7f7a0005;
 
     private static void toggleMode(Activity a) {
@@ -1406,7 +1468,7 @@ public final class RadioDash {
     /**
      * Haut des stations de la case de droite au niveau du haut du lecteur (pochette DAB+, panneau FM / AM) : la marge
      * au-dessus de l'en-tête bouge, puis celle d'en dessous si la place manque. Les cases rapetissent d'elles-mêmes
-     * pour garder 3 rangées (renderFavorites).
+     * pour garder 3 rangées, ou 2 jusqu'à 8 stations (renderFavorites).
      * @return true si la mise en page a changé
      */
     private static boolean alignFavsTop(Activity a) {
@@ -1813,7 +1875,7 @@ public final class RadioDash {
 
     // ── Case de droite : favoris ou toutes les stations ──────────────────────
 
-    /** Colonnes de cases : 3 sur la carte de 640 dp, davantage quand elle s'élargit (DAB+ immersif). */
+    /** Colonnes de cases : 3 sur la carte de 640 dp, davantage quand elle s'élargit (DAB+ immersif), 4 en grandes cases (Grid). */
     private static int COLUMNS = 3;
     private static String scrolledFor = "";
     private static boolean scrollPending;
@@ -1873,15 +1935,17 @@ public final class RadioDash {
         final boolean dab = band == 4;
         final boolean favOnly = Stations.favOnly(a);
         favsHeader(a, band, favOnly);
+        List<?> favs = Stations.favorites(storage, band);
+        List<Object> list = favOnly ? (favs == null ? new ArrayList<Object>() : new ArrayList<Object>(favs)) : Stations.all(a, storage, band);
+        // Colonnes et rangées visibles : jusqu'à 8 stations, 2 rangées de 4 grandes cases (MG4Radio #21)
+        int[] shape = Grid.shape(grid.getWidth(), dp(a, Grid.TILE_DP), list.size());
+        final boolean bigTiles = shape[1] == 2;
         // Réglage « Écoute » de l'en-tête : largeur d'une case, au-dessus de la dernière colonne
         View wait = a.getWindow().getDecorView().findViewWithTag("rd_scan_wait");
         if (wait != null && wait.getLayoutParams() != null) {
-            int cols = Math.max(3, Math.round(grid.getWidth() / (float) dp(a, 215)));
-            int w = (grid.getWidth() - 2 * dp(a, 5) * cols) / cols;
+            int w = (grid.getWidth() - 2 * dp(a, 5) * shape[0]) / shape[0];
             if (wait.getLayoutParams().width != w) { wait.getLayoutParams().width = w; wait.requestLayout(); }
         }
-        List<?> favs = Stations.favorites(storage, band);
-        List<Object> list = favOnly ? (favs == null ? new ArrayList<Object>() : new ArrayList<Object>(favs)) : Stations.all(a, storage, band);
         long curDab = dab ? currentDabServiceId(a) : -1;
         int curFm = dab ? -1 : currentFmChannel(storage, band == 0 ? 0 : 1);
         boolean noStations = list.isEmpty() && (!favOnly || Stations.all(a, storage, band).isEmpty());
@@ -1902,23 +1966,24 @@ public final class RadioDash {
         java.util.Set<String> favKeys = new java.util.HashSet<>();
         if (favs != null) for (Object f : favs) favKeys.add(String.valueOf(callQuiet(f, dab ? "getServiceId" : "getChannelNumber")));
         int gap = dp(a, 5);
-        COLUMNS = Math.max(3, Math.round(grid.getWidth() / (float) dp(a, 215)));
+        COLUMNS = shape[0];
+        int rows = shape[1];
         int tileW = (grid.getWidth() - 2 * gap * COLUMNS) / COLUMNS;
-        // Exactement 3 rangées visibles avant de faire défiler : la case rapetisse si la hauteur manque
-        // (marges, bords de la case, légende du nom en DAB)
+        int nameSp = bigTiles ? TILE_NAME_BIG_SP : TILE_NAME_SP, starDp = bigTiles ? STAR_BIG_DP : STAR_DP;
+        // Exactement 3 rangées visibles avant de faire défiler (2 dans les grandes cases) : la case rapetisse si la
+        // hauteur manque (marges, bords de la case, légende du nom en DAB)
         int logoSide = tileW - dp(a, 28);
         View scroll = (View) grid.getParent();
         int visible = scroll.getHeight() - scroll.getPaddingTop() - scroll.getPaddingBottom();
-        int labelH = 0;   // légende du nom sous l'image en DAB+
-        if (dab) {
-            android.text.TextPaint tp = new android.text.TextPaint();
-            tp.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TILE_NAME_SP, a.getResources().getDisplayMetrics()));
-            Paint.FontMetricsInt fm = tp.getFontMetricsInt();
-            labelH = fm.bottom - fm.top + dp(a, 6);
-        }
+        // Hauteur de la légende du nom sous une image (texte et sa marge de 6 dp)
+        android.text.TextPaint tp = new android.text.TextPaint();
+        tp.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, nameSp, a.getResources().getDisplayMetrics()));
+        Paint.FontMetricsInt nm = tp.getFontMetricsInt();
+        int nameH = nm.bottom - nm.top + dp(a, 6);
+        int labelH = dab ? nameH : 0;   // légende du nom sous l'image en DAB+
         if (visible > 0) {
-            // 3 rangées qui remplissent la hauteur (1 px de marge pour les arrondis, sinon la case défilerait)
-            int fit = (visible - 2) / 3 - 2 * gap - dp(a, 14) - labelH;
+            // 3 rangées (ou 2) qui remplissent la hauteur (1 px de marge pour les arrondis, sinon la case défilerait)
+            int fit = (visible - 2) / rows - 2 * gap - dp(a, 14) - labelH;
             logoSide = Math.min(logoSide, fit);
         }
         LinearLayout row = null;
@@ -1938,11 +2003,11 @@ public final class RadioDash {
                 long id = ((Number) call(st, "getServiceId")).longValue();
                 selected = id == curDab;
                 label = Stations.dabLabel(st);
-                // Logo SPI de la station (gardé), sinon la dernière image du diaporama, sinon le nom seul
+                // Logo (celui de la FM, sinon celui que la station diffuse), sinon la dernière image du diaporama, sinon le nom seul
                 FmLogo.label(id, label);   // le nom relie la station à son logo FM quand son code DAB+ diffère
                 Bitmap b = Art.forTile(a, id);
-                if (b != null && FmLogo.isLogo(b)) {
-                    // Logo téléchargé (la base de la FM) : la même image qu'en FM, le logo entier sur son fond uni
+                if (b != null && Art.isLogo(b)) {
+                    // Logo, téléchargé ou diffusé par la station : traité comme en FM, le logo entier sur son fond uni
                     face = logoFace(a, b);
                 } else if (b != null || label.isEmpty()) {
                     ImageView logo = new ImageView(a);
@@ -1961,7 +2026,7 @@ public final class RadioDash {
                     LinearLayout card = new LinearLayout(a);
                     card.setOrientation(LinearLayout.VERTICAL);
                     card.setGravity(Gravity.CENTER);
-                    card.setPadding(dp(a, 10), dp(a, 44), dp(a, 10), dp(a, 12));
+                    card.setPadding(dp(a, 10), dp(a, starDp - 4), dp(a, 10), dp(a, 12));
                     TextView big = text(a, label, 28, TEXT);
                     big.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                     big.setGravity(Gravity.CENTER);
@@ -1989,14 +2054,14 @@ public final class RadioDash {
                 LinearLayout card = new LinearLayout(a);
                 card.setOrientation(LinearLayout.VERTICAL);
                 card.setGravity(Gravity.CENTER);
-                card.setPadding(dp(a, 10), dp(a, label.isEmpty() ? 44 : 12), dp(a, 10), dp(a, 12));   // haut : place de l'étoile
+                card.setPadding(dp(a, 10), dp(a, label.isEmpty() ? starDp - 4 : 12), dp(a, 10), dp(a, 12));   // haut : place de l'étoile
                 if (!label.isEmpty()) {
                     // Fréquence en haut à gauche, à côté de l'étoile : le nom garde toute la hauteur, donc la même
                     // taille que la fréquence seule d'une station sans nom (réduite seulement s'il ne tient pas)
                     TextView small = text(a, f, 17, SUB);
                     small.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
                     small.setSingleLine(true);
-                    small.setPadding(dp(a, 4), 0, dp(a, 40), 0);
+                    small.setPadding(dp(a, 4), 0, dp(a, starDp - 8), 0);
                     card.addView(small, new LinearLayout.LayoutParams(-1, dp(a, 32)));
                 }
                 TextView big = text(a, label.isEmpty() ? f : label, 28, TEXT);
@@ -2021,12 +2086,12 @@ public final class RadioDash {
             // Carte du nom seul en DAB+ : la hauteur de l'image et de sa légende, pour garder les rangées alignées
             boolean nameCard = dab && label == null;
             // Logo FM : la légende prend sa place dans la hauteur de la case (les rangées FM n'en prévoient pas)
-            int fmLabelH = fmLogoTile ? dp(a, 34) : 0;
+            int fmLabelH = fmLogoTile ? Math.max(dp(a, 34), nameH) : 0;
             tile.addView(face, new LinearLayout.LayoutParams(dab && !nameCard ? logoSide : tileW - dp(a, 16),
                     nameCard ? logoSide + labelH : logoSide - fmLabelH));
             if (label != null) {
                 // Nom sous l'image : grand, gras et dans la couleur du texte principal, lisible en roulant (MG4Radio #16)
-                TextView t = text(a, label, TILE_NAME_SP, TEXT);
+                TextView t = text(a, label, nameSp, TEXT);
                 t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));   // DAB+ : nom en gras, plus lisible
                 t.setSingleLine(true);
                 t.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -2044,7 +2109,7 @@ public final class RadioDash {
             // Favourite badge in the top right corner, the same in every band (Palette.starBadge): filled with the theme
             // colour and a white star when in favourites, dark with a hollow star otherwise; a touch toggles it
             final boolean on = favKeys.contains(String.valueOf(callQuiet(st, dab ? "getServiceId" : "getChannelNumber")));
-            TextView star = text(a, on ? "★" : "☆", 28, on ? Palette.STAR_ON : Palette.STAR_OFF);
+            TextView star = text(a, on ? "★" : "☆", bigTiles ? 32 : 28, on ? Palette.STAR_ON : Palette.STAR_OFF);
             star.setGravity(Gravity.CENTER);
             star.setIncludeFontPadding(false);
             star.setBackground(Palette.starBadge(a, on));
@@ -2057,7 +2122,7 @@ public final class RadioDash {
             });
             FrameLayout cell = new FrameLayout(a);
             cell.addView(tile, new FrameLayout.LayoutParams(-1, -2));
-            FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(dp(a, 48), dp(a, 48), Gravity.TOP | Gravity.END);
+            FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(dp(a, starDp), dp(a, starDp), Gravity.TOP | Gravity.END);
             slp.setMargins(0, dp(a, 12), dp(a, 12), 0);
             cell.addView(star, slp);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tileW, -2);
@@ -2363,9 +2428,21 @@ public final class RadioDash {
      * il est appelé une vingtaine de fois par image dans watchSquare, d'où l'id gardé en cache (il ne change pas).
      */
     private static View byName(Activity a, String name) {
+        int id = idOf(a, name);
+        return id == 0 ? null : a.findViewById(id);
+    }
+
+    /** Même chose sous root seulement (le lecteur, sans la liste DAB+ d'origine posée à côté). */
+    private static View byName(View root, Activity a, String name) {
+        int id = idOf(a, name);
+        return id == 0 ? null : root.findViewById(id);
+    }
+
+    /** Id de la radio par son nom (0 si la radio ne l'a pas), gardé en cache. */
+    private static int idOf(Activity a, String name) {
         Integer id = ids.get(name);
         if (id == null) { id = a.getResources().getIdentifier(name, "id", a.getPackageName()); ids.put(name, id); }
-        return id == 0 ? null : a.findViewById(id);
+        return id;
     }
     private static final java.util.Map<String, Integer> ids = new java.util.concurrent.ConcurrentHashMap<>();
 

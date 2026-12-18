@@ -79,6 +79,14 @@ public class ReceptionTest {
         assertNull(Reception.fmRow("14:03:36", "105900", null));
     }
 
+    /** Chaque démarrage du relevé dit si c'est l'autoradio entier ou la radio seule qui a redémarré. */
+    @Test public void startLineTellsARebootFromARestart() throws Exception {
+        assertEquals("# 2026-12-12 14:45:47 start uptime=35s pid=3559", Reception.startLine("2026-12-12 14:45:47", 35_400, 3559));
+        assertTrue(Reception.startLine("d", 0, 1).startsWith("# "));   // ligne de commentaire, ignorée par l'analyse
+        String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Reception.java").toPath()), "UTF-8");
+        assertTrue(src.contains("j.add(startLine(stamp(\"yyyy-MM-dd HH:mm:ss\"), SystemClock.elapsedRealtime(), android.os.Process.myPid()),"));
+    }
+
     /** Règle du projet : aucun journal sans demande. Seule la valeur 1 allume le relevé. */
     @Test public void offByDefault() throws Exception {
         assertFalse(Reception.enabled(null));
@@ -88,8 +96,10 @@ public class ReceptionTest {
         assertTrue(Reception.enabled("1"));
         assertTrue(Reception.enabled(" 1 "));
         String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Reception.java").toPath()), "UTF-8");
-        // Le relevé n'existe (et la mesure FM n'écrit) que si la clé est à 1
-        assertTrue(src.contains("if (on == (journal != null)) return;"));
+        // Le fichier n'existe (et la mesure FM n'écrit) que si la clé est à 1 ; la bascule et l'indicateur du lecteur
+        // DAB+ (MG4Radio #22) lisent le tuner sans écrire
+        assertTrue(src.contains("if (log && journal == null) {"));
+        assertTrue(src.contains("boolean read = logOn || fallbackOn || viewing;"));
         assertTrue(src.contains("if (j == null || signal == null) return;"));
         // La mesure FM n'écrit jamais elle-même le fichier (elle arrive sur le fil du tuner)
         int fm = src.indexOf("public static void fm(Object signal)"), end = src.indexOf("private static Method storageInstance;");
@@ -188,7 +198,7 @@ public class ReceptionTest {
     /** Le relevé est suivi dès le démarrage du service, et la mesure FM passe par le rappel du tuner. */
     @Test public void wiring() throws Exception {
         String bands = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Bands.java").toPath()), "UTF-8");
-        assertTrue(bands.contains("try { Reception.watch(service); } catch (Throwable ignored) {}"));
+        assertTrue(bands.contains("try { DabFallback.attach(service, session); Reception.watch(service); } catch (Throwable ignored) {}"));
         String smali = new String(Files.readAllBytes(Repo.file("dash/smali/com/saicmotor/radio/service/RadioService$InternalRadioCallback.smali").toPath()), "UTF-8");
         int method = smali.indexOf(".method public onSignalInfoChanged(Landroid/hardware/radio/RadioSignal;)V");
         int hook = smali.indexOf("invoke-static {p1}, Lapp/mg4dash/radiodash/Reception;->fm(Ljava/lang/Object;)V");

@@ -113,10 +113,17 @@ public class PaletteTest {
         }
     }
 
-    @Test public void unknownIdsFallBackToBlackAndBlueAndKeepTheOtherFields() {
+    /** Défauts de MG4Dash (Prefs.themeBackground, Themes.DEFAULT_ACCENT) : fond Noir, boutons Bleu ciel depuis le 05/12. */
+    @Test public void defaultsAreMg4Dashs() {
+        assertEquals("fond Noir", 1, Palette.DEFAULT_BG);
+        assertEquals("boutons Bleu ciel", 23, Palette.DEFAULT_ACC);
+    }
+
+    @Test public void unknownIdsFallBackToBlackAndSkyAndKeepTheOtherFields() {
         Palette.apply("24,99,0,1,0,1,1,0,1,2,com.example/.Main,0");
         assertEquals("fond Noir", 0xFF050506, Palette.map(TOP));
-        assertEquals("boutons Bleu", BLUE, Palette.map(BLUE));
+        assertEquals("boutons Bleu ciel", ACTION[23], Palette.map(BLUE));
+        assertEquals("boutons Bleu ciel", 0xFF40C4FF, Palette.accent());
         assertTrue(Palette.verticalDock);
         assertTrue(Palette.wideBar);
         assertTrue(Palette.rightBar);
@@ -125,15 +132,18 @@ public class PaletteTest {
         assertEquals("com.example/.Main", Palette.aaApp);
         Palette.apply("-1,x,1,1");
         assertEquals("fond clair Noir", 0xFFEDEDED, Palette.map(TOP));
-        assertEquals("boutons clairs Bleu", 0xFF1E63D6, Palette.map(BLUE));
+        assertEquals("boutons clairs Bleu ciel", ACTION_L[23], Palette.map(BLUE));
         assertTrue(Palette.isLight());
         assertTrue(Palette.verticalDock);
     }
 
-    @Test public void unreadableValueKeepsTheOriginalColours() {
+    /** Valeur illisible : les défauts de MG4Dash (fond Noir, boutons Bleu ciel), en sombre. */
+    @Test public void unreadableValueGivesMg4DashsDefaults() {
         Palette.apply("2,2");
         Palette.apply("abc");
-        assertEquals(BLUE, Palette.map(BLUE));
+        assertEquals(0xFF050506, Palette.map(TOP));
+        assertEquals(ACTION[23], Palette.map(BLUE));
+        assertEquals(SELECT[23], Palette.map(CYAN));
         assertFalse(Palette.isLight());
     }
 

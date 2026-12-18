@@ -21,12 +21,14 @@ import android.widget.TextView;
 /**
  * Lecteur « Immersif » (réglage « Lecteur de l'accueil » de MG4Dash, partagé avec l'accueil) : comme
  * le lecteur d'Android Auto, l'image de la station couvre tout le panneau, prolongée par la couleur de
- * son bord ; textes en blanc par-dessus, bouton lecture en pilule et icônes précédent / suivant
- * blanches, à la couleur vive de l'image. Les vues d'origine (et leurs identifiants) restent en place :
- * on pose seulement l'image derrière le panneau et on change leurs fonds.
+ * son bord ; textes en blanc par-dessus, bouton lecture en pilule à la couleur vive de l'image et icônes
+ * précédent / suivant blanches, placés et dimensionnés comme sur le widget média de MG4Dash (MG4Radio #25).
+ * Les vues d'origine (et leurs identifiants) restent en place : on pose seulement l'image derrière le panneau
+ * et on change leurs fonds.
  */
 final class Immersive {
-    private static final String TAG_HOLDER = "rd_imm";
+    /** Image du lecteur posée derrière le panneau : Palette.recolor ne la touche pas (ses couleurs viennent de l'image). */
+    static final String TAG_HOLDER = "rd_imm";
     private static Bitmap lastArt;
     private static boolean painted;
     private static int accent = 0xFF2979FF, artAccent = 0xFF2979FF, edge = 0xFF1C2230;
@@ -81,34 +83,62 @@ final class Immersive {
         }
     }
 
-    /** Logo transparent posé sur un fond uni : blanc sous un logo sombre, presque noir sinon. */
+    /**
+     * Logo téléchargé posé sur son fond (LogoBack, règle du propriétaire du 14/12/2026) : la couleur de son bord si
+     * c'est une plaque (carré ou rectangle plein, de couleur uniforme tout le tour), sinon le fond du thème de Dash,
+     * blanc ou presque noir si son bord s'y perd. Refait quand le thème change.
+     */
     static Bitmap opaque(Bitmap logo) {
+        int theme = themeBack();
         synchronized (opaqued) {
-            Bitmap out = opaqued.get(logo);
-            if (out != null && !out.isRecycled()) return out;
-            out = Bitmap.createBitmap(logo.getWidth(), logo.getHeight(), Bitmap.Config.ARGB_8888);
-            out.eraseColor(background(logo));
-            new android.graphics.Canvas(out).drawBitmap(logo, 0, 0, null);
-            opaqued.put(logo, out);
-            return out;
+            Object[] known = opaqued.get(logo);
+            if (known != null && (Integer) known[0] == theme && !((Bitmap) known[1]).isRecycled()) return (Bitmap) known[1];
         }
+        int bg = LogoBack.backing(shapeOf(logo), theme);
+        Bitmap out = Bitmap.createBitmap(logo.getWidth(), logo.getHeight(), Bitmap.Config.ARGB_8888);
+        out.eraseColor(bg);
+        new android.graphics.Canvas(out).drawBitmap(logo, 0, 0, null);
+        synchronized (opaqued) {
+            opaqued.put(logo, new Object[]{theme, out});
+            backOf.put(out, bg);
+        }
+        return out;
     }
     /**
-     * Une version opaque par logo en mémoire (clé faible : elle part avec le logo). Le lecteur FM et le lecteur DAB+
-     * en demandent chacun une à chaque rafraîchissement : une seule place les ferait recréer l'image toutes les 2 s.
+     * Une version opaque par logo en mémoire (clé faible : elle part avec le logo), avec le fond du thème pour lequel
+     * elle a été faite. Le lecteur FM et le lecteur DAB+ en demandent chacun une à chaque rafraîchissement : une seule
+     * place les ferait recréer l'image toutes les 2 s.
      */
-    private static final java.util.Map<Bitmap, Bitmap> opaqued = new java.util.WeakHashMap<>();
+    private static final java.util.Map<Bitmap, Object[]> opaqued = new java.util.WeakHashMap<>();
+    /** Fond de chaque version opaque : c'est aussi la couleur du prolongement à gauche dans le lecteur. */
+    private static final java.util.Map<Bitmap, Integer> backOf = new java.util.WeakHashMap<>();
+    /** Forme de chaque logo (plaque, points du bord), calculée une fois. */
+    private static final java.util.Map<Bitmap, LogoBack.Shape> shapes = new java.util.WeakHashMap<>();
 
-    static int background(Bitmap logo) { return backing(luma(logo)); }
+    private static LogoBack.Shape shapeOf(Bitmap logo) {
+        synchronized (shapes) {
+            LogoBack.Shape s = shapes.get(logo);
+            if (s != null) return s;
+        }
+        int w = logo.getWidth(), h = logo.getHeight();
+        int[] px = new int[w * h];
+        logo.getPixels(px, 0, w, 0, 0, w, h);
+        LogoBack.Shape s = LogoBack.shape(px, w, h);
+        synchronized (shapes) { shapes.put(logo, s); }
+        return s;
+    }
 
-    /** Fond uni d'un logo selon sa luminosité moyenne : blanc sous un logo sombre, presque noir sinon. */
-    static int backing(int logoLuma) { return logoLuma >= 0 && logoLuma < DARK_LOGO ? 0xFFFFFFFF : 0xFF0B0E14; }
+    /** Fond du thème de Dash sous un logo : la couleur de panneau du thème choisi (clair ou sombre). */
+    static int themeBack() { return 0xFF000000 | Palette.map(0xFF12161F); }
 
-    /** Sous cette luminosité moyenne (0 à 255) un logo est sombre. */
-    static final int DARK_LOGO = 70;
-
-    /** Luminosité moyenne (0 à 255) des points opaques d'un logo ; -1 s'il n'en a aucun. */
-    static int luma(Bitmap logo) { return shades(logo)[3]; }
+    /** Couleur du prolongement à gauche : le fond d'un logo, sinon la couleur moyenne du bord gauche de l'image. */
+    private static int edgeOf(Bitmap art, Bitmap shown) {
+        synchronized (opaqued) {
+            Integer bg = backOf.get(art);
+            if (bg != null) return bg;
+        }
+        return edgeColor(shown);
+    }
 
     /** Luminosité (0 à 255) d'une couleur. */
     static int luma(int color) {
@@ -120,8 +150,8 @@ final class Immersive {
 
     /**
      * Ce qu'il faut savoir d'un logo pour lui choisir un fond, gardé avec lui : part des points opaques clairs et
-     * part des points sombres (en millièmes), 1 si le logo est plein (aucune transparence dans son cadre : il porte
-     * déjà son fond), et sa luminosité moyenne (-1 s'il n'a aucun point opaque).
+     * part des points sombres (en millièmes), 1 si le logo est plein (moins de CLEAR_SHARE % de transparence dans
+     * son cadre : il porte déjà son fond), et sa luminosité moyenne (-1 s'il n'a aucun point opaque).
      */
     static int[] shades(Bitmap logo) {
         synchronized (shadesOf) {
@@ -141,6 +171,13 @@ final class Immersive {
     }
     private static final java.util.Map<Bitmap, int[]> shadesOf = new java.util.WeakHashMap<>();
 
+    /**
+     * Sous cette part (en %) de points transparents dans son cadre, un logo est plein : des coins arrondis
+     * transparents (Voltage, environ 5 %) n'en font pas un logo transparent. Même règle que MG4Dash (12/12/2026) ;
+     * les vrais logos transparents en ont 20 % et plus.
+     */
+    static final int CLEAR_SHARE = 10;
+
     /** Même calcul sur une grille de luminosités (-1 = point transparent), rangée ligne par ligne. */
     static int[] shades(int[] lumas, int cols) {
         int n = 0, light = 0, dark = 0, x0 = Integer.MAX_VALUE, x1 = -1, y0 = Integer.MAX_VALUE, y1 = -1;
@@ -155,7 +192,7 @@ final class Immersive {
         }
         if (n == 0) return new int[]{0, 0, 0, -1};
         int box = (x1 - x0 + 1) * (y1 - y0 + 1);
-        return new int[]{light * 1000 / n, dark * 1000 / n, n * 100 >= box * 97 ? 1 : 0, (int) (sum / n)};
+        return new int[]{light * 1000 / n, dark * 1000 / n, (box - n) * 100 < box * CLEAR_SHARE ? 1 : 0, (int) (sum / n)};
     }
 
     /** Fonds unis d'une case : celui du thème sombre et celui du thème clair. */
@@ -184,7 +221,7 @@ final class Immersive {
 
     private static void apply(Activity a, View artView, Bitmap art, boolean fm) {
         if (!Palette.immersiveDab() || artView == null) return;
-        if (art != null && !fm && isBlank(art)) art = null;   // image toute noire : comme sans image
+        if (art != null && !fm && !onBacking(art) && isBlank(art)) art = null;   // image toute noire : comme sans image (jamais un logo)
         View frame = (View) artView.getParent();
         if (!(frame.getParent() instanceof ViewGroup)) return;
         ViewGroup row = (ViewGroup) frame.getParent();
@@ -237,7 +274,7 @@ final class Immersive {
                 // Image recadrée à la taille du panneau dans placeFade (rappelé à chaque mise en page)
                 pic.setScaleType(ImageView.ScaleType.FIT_END);
                 shownFor = 0;
-                edge = edgeColor(art);
+                edge = edgeOf(art, art);
                 Integer v = vividColor(art);
                 accent = v != null ? v : Palette.accent();
                 artAccent = accent;
@@ -290,7 +327,7 @@ final class Immersive {
         g.setCornerRadius(dp(a, 14));
         int star = Palette.starColor();
         g.setColor(on ? (star & 0x00FFFFFF) | 0x59000000 : 0x73000000);
-        g.setStroke(on ? dp(a, 2) : 1, on ? star : 0x33FFFFFF);
+        g.setStroke(on ? dp(a, 2) : 1, on ? star : GLASS_EDGE);
         v.setBackground(g);
         v.setTag(GLASS, g);
         v.setTag(GLASS_ON, on);
@@ -310,7 +347,7 @@ final class Immersive {
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(a, 14));
         g.setColor(0x73000000);
-        g.setStroke(1, 0x33FFFFFF);
+        g.setStroke(1, GLASS_EDGE);
         Drawable bg = g;
         if (iconRes != null) {
             int res = a.getResources().getIdentifier(iconRes, "drawable", a.getPackageName());
@@ -328,12 +365,16 @@ final class Immersive {
     }
 
     private static final int GLASS = 0x7f7a0001;
+    /**
+     * Bord des boutons en verre : blanc à 20 %, presque blanc pour que la recoloration du thème clair (qui passe le blanc
+     * pur en foncé) le laisse tel quel.
+     */
+    static final int GLASS_EDGE = 0x33FEFEFE;
 
-    /** Fondu posé sur le bord gauche de l'image (calée à droite). */
     /**
      * Image calée à droite à la hauteur du panneau, jamais rognée sur les côtés : ses bandes noires du haut
      * et du bas ne sont retirées que tant que l'image agrandie tient dans la largeur du panneau. Le fondu
-     * se pose sur son bord gauche.
+     * se pose sur son bord gauche, jamais sur un logo (fadeShown).
      */
     private static void placeFade(FrameLayout holder) {
         View fade = holder.getChildAt(1);
@@ -345,7 +386,7 @@ final class Immersive {
             shownFor = w * 10000 + h;
             Bitmap img = cropBars(art, w, h);
             pic.setImageBitmap(img);
-            int edge = edgeColor(img);
+            int edge = edgeOf(art, img);
             holder.setBackgroundColor(edge);
             fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{edge, edge & 0x00FFFFFF}));
         }
@@ -355,13 +396,26 @@ final class Immersive {
         int imgW = (int) Math.min(w, (long) h * d.getIntrinsicWidth() / d.getIntrinsicHeight());
         final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) fade.getLayoutParams();
         int fw = imgW * 2 / 5;
-        fade.setVisibility(imgW < w ? View.VISIBLE : View.GONE);
+        fade.setVisibility(fadeShown(onBacking(art), imgW, w) ? View.VISIBLE : View.GONE);
         if (lp.leftMargin != w - imgW || lp.width != fw) {
             lp.leftMargin = w - imgW; lp.width = fw;
             fade.post(() -> fade.setLayoutParams(lp));
         }
     }
     private static int shownFor = 0;
+
+    /**
+     * Fondu sur le bord gauche de l'image : seulement pour une pochette ou une image du diaporama plus étroite que le
+     * panneau, pour la fondre dans la couleur de son bord. Un logo est posé sur son fond, qui continue à gauche dans la
+     * même couleur : un fondu ne ferait que voiler la gauche du logo lui-même (bande sombre qui partait du bord du logo
+     * au lieu du bord de l'image, vue le 15/12/2026 sur les logos qui ne sont pas des plaques).
+     */
+    static boolean fadeShown(boolean logo, int imgW, int panelW) { return !logo && imgW < panelW; }
+
+    /** Logo posé sur son fond par opaque(), et non pochette ni image du diaporama. */
+    private static boolean onBacking(Bitmap art) {
+        synchronized (opaqued) { return backOf.containsKey(art); }
+    }
 
     /** « RADIO DAB+ » en haut du panneau : l'onglet DAB le dit déjà, et le panneau carré n'a pas la place. */
     private static void hideBandLabel(View v) {
@@ -379,7 +433,8 @@ final class Immersive {
     private static void whiteTexts(View v) {
         if (v instanceof TextView && !(v instanceof android.widget.Button)) {
             TextView t = (TextView) v;
-            if (t.getCurrentTextColor() != IMG_WHITE && !isAccentText(t)) t.setTextColor(0xFFF2F2F2);
+            // « Non reçue » (indicateur de réception, MG4Radio #22) garde son rouge
+            if (t.getCurrentTextColor() != IMG_WHITE && !isAccentText(t) && !"rd_signal_lost".equals(t.getTag())) t.setTextColor(0xFFF2F2F2);
             t.setShadowLayer(8f, 0f, 2f, 0xE6000000);
         }
         if (v instanceof ViewGroup) {
@@ -413,6 +468,12 @@ final class Immersive {
 
     private static void styleButtons(Activity a, View root) { styleButtons(a, root, Color.WHITE); }
 
+    /**
+     * Mêmes mesures que le widget média de MG4Dash (MediaStyle) : pilule de 160 x 76 dp aux coins de 38 dp, icône
+     * de 36 dp en #1A1A1A ; précédent / suivant dans des cases de 80 x 80 dp, icône de 44 dp (MG4Radio #25).
+     */
+    static final int PILL_W_DP = 160, PILL_H_DP = 76, PILL_RADIUS_DP = 38, SKIP_ICON_DP = 44;
+
     private static void styleButtons(Activity a, View root, int iconColor) {
         for (String n : new String[]{"btn_dab_previous", "btn_previous"}) icon(a, root, n, "rd_ic_prev", iconColor);
         for (String n : new String[]{"btn_dab_next", "btn_next"}) icon(a, root, n, "rd_ic_next", iconColor);
@@ -420,12 +481,14 @@ final class Immersive {
             View p = find(root, n);
             if (!(p instanceof ImageView)) continue;
             GradientDrawable pill = new GradientDrawable();
-            pill.setCornerRadius(dp(a, 50));
+            pill.setCornerRadius(dp(a, PILL_RADIUS_DP));
             pill.setColor(accent);
             p.setBackground(pill);
             ((ImageView) p).setImageTintList(ColorStateList.valueOf(0xFF1A1A1A));
             ViewGroup.LayoutParams lp = p.getLayoutParams();
-            if (lp.width != dp(a, 200)) { lp.width = dp(a, 200); lp.height = dp(a, 100); p.setLayoutParams(lp); }
+            if (lp.width != dp(a, PILL_W_DP) || lp.height != dp(a, PILL_H_DP)) {
+                lp.width = dp(a, PILL_W_DP); lp.height = dp(a, PILL_H_DP); p.setLayoutParams(lp);
+            }
         }
     }
 
@@ -442,7 +505,7 @@ final class Immersive {
         b.setTag(ICON_COLOR, color);
         LayerDrawable ld = new LayerDrawable(new Drawable[]{ic});
         ld.setLayerGravity(0, Gravity.CENTER);
-        ld.setLayerSize(0, dp(a, 56), dp(a, 56));
+        ld.setLayerSize(0, dp(a, SKIP_ICON_DP), dp(a, SKIP_ICON_DP));
         b.setBackground(ld);
         b.setTag(ld);
     }

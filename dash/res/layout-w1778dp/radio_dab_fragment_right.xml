@@ -31,9 +31,14 @@
                 <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="10.0dip">
                     <TextView android:textSize="52.0sp" android:textColor="#FFFFFFFF" android:ellipsize="marquee" android:id="@id/tv_dab_program_name" android:layout_width="0.0dip" android:layout_weight="1.0" android:layout_height="wrap_content" android:text="_" android:singleLine="true" android:includeFontPadding="false" android:fontFamily="sans-serif-light" android:marqueeRepeatLimit="marquee_forever" />
                 </LinearLayout>
-                <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="10.0dip">
+                <!-- Antenne, ou barres de réception (MG4Radio #22, RadioDash.signal), puis le multiplex et « Non reçue » quand la
+                     station est perdue. Rangée à la taille de son contenu et nom à la taille de son texte avec un poids : le nom
+                     garde sa largeur, ne rétrécit (…) que s'il ne laisse plus la place à « Non reçue », et se remet en page à
+                     chaque nouveau texte (en largeur 0, Android 9 gardait l'ancienne largeur : nom coupé, « · 6D » compris). -->
+                <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10.0dip">
                     <ImageView android:id="@id/iv_radio_dab_type" android:background="@mipmap/icon_radio_dab_type_img" android:layout_width="26.0dip" android:layout_height="21.0dip" />
-                    <TextView android:textSize="21.0sp" android:textColor="#FFA0AEC0" android:id="@id/tv_dab_radio_ensemble_name" android:layout_width="fill_parent" android:layout_height="wrap_content" android:text="_" android:singleLine="true" android:includeFontPadding="false" android:layout_marginStart="10.0dip" />
+                    <TextView android:textSize="21.0sp" android:textColor="#FFA0AEC0" android:id="@id/tv_dab_radio_ensemble_name" android:layout_width="wrap_content" android:layout_weight="1.0" android:layout_height="wrap_content" android:text="_" android:singleLine="true" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginStart="10.0dip" />
+                    <TextView android:tag="rd_signal_lost" android:visibility="gone" android:textSize="21.0sp" android:textColor="#FFFF6B6B" android:textStyle="bold" android:layout_width="wrap_content" android:layout_height="wrap_content" android:singleLine="true" android:includeFontPadding="false" android:layout_marginStart="14.0dip" />
                 </LinearLayout>
                 <com.saicmotor.radio.view.widget.MarqueTextView android:textSize="30.0sp" android:textColor="#FF00D2FF" android:ellipsize="end" android:id="@id/tv_dab_frequency_name" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="16.0dip" android:maxLines="3" android:lineSpacingMultiplier="1.05" android:includeFontPadding="false" />
 
@@ -41,11 +46,11 @@
 
                 <!-- Commandes -->
                 <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:id="@id/ll_dab_base_function" android:layout_width="fill_parent" android:layout_height="wrap_content">
+                    <!-- Comme le widget média de MG4Dash (MG4Radio #25) : pilule 160 x 76 sous le texte, puis ◀ ▶ à droite (80 x 80, icône 44) -->
+                    <ImageButton android:id="@id/ib_dab_play_pause" android:background="@drawable/rd_bg_play" android:tint="#FF1A1A1A" android:layout_width="160.0dip" android:layout_height="76.0dip" android:scaleType="center" />
                     <Space android:layout_width="0.0dip" android:layout_height="1.0dip" android:layout_weight="1.0" />
-                    <Button android:id="@id/btn_dab_previous" android:background="@drawable/rd_btn_prev" android:layout_width="116.0dip" android:layout_height="108.0dip" />
-                    <ImageButton android:id="@id/ib_dab_play_pause" android:background="@drawable/rd_bg_play" android:tint="#FF1A1A1A" android:layout_width="200.0dip" android:layout_height="100.0dip" android:scaleType="center" android:layout_marginStart="24.0dip" android:layout_marginEnd="24.0dip" />
-                    <Button android:id="@id/btn_dab_next" android:background="@drawable/rd_btn_next" android:layout_width="116.0dip" android:layout_height="108.0dip" />
-                    <Space android:layout_width="0.0dip" android:layout_height="1.0dip" android:layout_weight="1.0" />
+                    <Button android:id="@id/btn_dab_previous" android:background="@drawable/rd_btn_prev" android:layout_width="80.0dip" android:layout_height="80.0dip" />
+                    <Button android:id="@id/btn_dab_next" android:background="@drawable/rd_btn_next" android:layout_width="80.0dip" android:layout_height="80.0dip" android:layout_marginStart="20.0dip" />
                     <Button android:id="@id/btn_dab_favorite_list" android:background="@drawable/rd_btn_fav_list" android:visibility="gone" android:layout_width="1.0dip" android:layout_height="1.0dip" />
                 </LinearLayout>
             </LinearLayout>
