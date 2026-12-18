@@ -39,7 +39,8 @@ java -jar "$APKTOOL" d -r -f -o "$h/decoded" "$h/helper.apk" > /dev/null
 app="$work/radio_src"
 java -jar "$APKTOOL" d -f -o "$app" "$root/apk/Radio_patched_signed.apk" > /dev/null
 
-# 3. Overlay, then Radio Dash's version in <application> (meta-data "radiodash.version", read by MG4Dash).
+# 3. Overlay, then Radio Dash's version in <application> (meta-data "radiodash.version", read by MG4Dash) and the
+# service the radio bridge binds (BridgeService, exported; it checks the caller's signing key itself).
 # The versionName stays the original radio's (MG4Dash uses it for compatibility).
 cp -a "$root/dash/." "$app/"
 python3 - "$app/AndroidManifest.xml" "$version" <<'PY'
@@ -47,10 +48,12 @@ import re, sys
 path, version = sys.argv[1], sys.argv[2]
 m = open(path, encoding='utf-8').read()
 m = re.sub(r'<meta-data android:name="radiodash\.version"[^>]*/>\s*', '', m)
+m = re.sub(r'<service android:name="app\.mg4dash\.radiodash\.BridgeService"[^>]*/>\s*', '', m)
 meta = '<meta-data android:name="radiodash.version" android:value="%s"/>' % version
-m, n = re.subn(r'(<application\b[^>]*[^/]>)', lambda g: g.group(1) + '\n        ' + meta, m, count=1)
+bridge = '<service android:name="app.mg4dash.radiodash.BridgeService" android:exported="true"/>'
+m, n = re.subn(r'(<application\b[^>]*[^/]>)', lambda g: g.group(1) + '\n        ' + meta + '\n        ' + bridge, m, count=1)
 if n != 1:
-    sys.exit('meta-data radiodash.version not added to the manifest')
+    sys.exit('meta-data radiodash.version and the bridge service not added to the manifest')
 open(path, 'w', encoding='utf-8').write(m)
 PY
 echo "Radio Dash version: $version"
