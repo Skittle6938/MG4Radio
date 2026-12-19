@@ -89,6 +89,8 @@ public final class RdsPage {
         final Toggle toggle;
         final Choice choice;
         final CharSequence[] options;
+        /** Explication ouverte par le bouton i à côté du libellé (MG4Radio #32), ou rien. */
+        CharSequence info;
 
         Row(CharSequence label, CharSequence detail, Toggle toggle) {
             this.label = label; this.detail = detail; this.toggle = toggle; this.choice = null; this.options = null;
@@ -97,14 +99,16 @@ public final class RdsPage {
         Row(CharSequence label, Choice choice, CharSequence[] options) {
             this.label = label; this.detail = null; this.toggle = null; this.choice = choice; this.options = options;
         }
+
+        Row info(CharSequence text) { info = text; return this; }
     }
 
     static final class Panel {
         final CharSequence title;
         final boolean grid;
         final List<Row> rows = new ArrayList<>();
-        /** Phrase sous le titre (annonces DAB+), et rappel en bas du panneau (Radio d'origine). */
-        CharSequence intro, note;
+        /** Phrase sous le titre, rappel en bas du panneau (Radio d'origine), explication du bouton i du titre. */
+        CharSequence intro, note, info;
 
         Panel(CharSequence title, boolean grid) { this.title = title; this.grid = grid; }
     }
@@ -227,39 +231,53 @@ public final class RdsPage {
         if (visible(a, stock, "ll_dab_btn_layout")) {
             // Comme la maquette validée : Bascule automatique et Suivi de service à gauche, Annonces DAB+ à droite
             Tab dab = new Tab(TAB_DAB, "DAB+");
+            // Libellés clairs et bouton i (MG4Radio #32) ; ce que fait chaque réglage, lu dans RadioRDSSettingsDialog
             Panel lost = new Panel(tr(20), false);
-            lost.rows.add(new Row(tr(21), tr(22), new Toggle() {
+            lost.rows.add(new Row(tr(21), null, new Toggle() {
                 @Override public boolean on() { return DabFallback.isOn(a); }
                 @Override public boolean enabled() { return true; }
                 @Override public void flip() { DabFallback.setOn(a, !DabFallback.isOn(a)); }
-            }));
+            }).info(tr(22)));
             dab.left.add(lost);
-            Panel follow = new Panel(tr(27), false);
-            addSwitch(a, dialog, stock, follow, "tv_dab_service_following", "dab_service_following_swich");
+            // Suivi de service : bit 0x10 de la configuration RDS du tuner (même service sur un autre émetteur ou en FM)
+            Panel follow = new Panel(tr(38), false);
+            addSwitch(a, dialog, stock, follow, "tv_dab_service_following", "dab_service_following_swich", tr(39), tr(40));
             if (!follow.rows.isEmpty()) dab.left.add(follow);
             Panel ann = new Panel(tr(28), true);
-            ann.intro = tr(29);
-            for (String n : new String[]{"news", "weather", "sports", "finance", "travel", "event", "special", "radio_info",
-                    "warning", "traffic", "alarm"}) {
-                addSwitch(a, dialog, stock, ann, "tv_dab_" + n, "dab_" + n + "_swich");
+            ann.info = tr(29);
+            // Noms de la radio d'origine, sauf ceux qui ne disaient pas ce qu'ils font (types d'annonces de la norme DAB)
+            String[][] names = {{"news", null}, {"weather", null}, {"sports", null}, {"finance", null}, {"travel", tr(53)},
+                    {"event", null}, {"special", tr(54)}, {"radio_info", tr(55)}, {"warning", null}, {"traffic", tr(56)},
+                    {"alarm", tr(57)}};
+            for (String[] n : names) {
+                addSwitch(a, dialog, stock, ann, "tv_dab_" + n[0], "dab_" + n[0] + "_swich", n[1], null);
             }
             if (!ann.rows.isEmpty()) dab.right.add(ann);
             tabs.add(dab);
         }
+        // FM sur toute la largeur : Infos trafic à gauche, Réception FM à droite
         Tab fm = new Tab(TAB_FM, "FM");
-        Panel rds = new Panel("RDS", false);
-        addSwitch(a, dialog, stock, rds, "tv_fm_traffic_announcement", "fm_traffic_announcement_swich");
-        addSwitch(a, dialog, stock, rds, "tv_fm_alternative_frequency", "fm_alternative_frequency_swich");
+        Panel traffic = new Panel(tr(41), false);
+        addSwitch(a, dialog, stock, traffic, "tv_fm_traffic_announcement", "fm_traffic_announcement_swich", tr(42), tr(43));
+        if (!traffic.rows.isEmpty()) fm.left.add(traffic);
+        Panel rds = new Panel(tr(44), false);
+        addSwitch(a, dialog, stock, rds, "tv_fm_alternative_frequency", "fm_alternative_frequency_swich", tr(45), tr(46));
+        addSwitch(a, dialog, stock, rds, "tv_fm_rds_regional", "fm_rds_regional_swich", tr(47), tr(48));
+        // « Autres réseaux améliorés » n'est pas l'EON : c'est le libellé des boutons Local / Distant (bit 0x2, DX), la
+        // sensibilité du tuner à la recherche (onClick de RadioRDSSettingsDialog, btn_rds_dist_lo / btn_rds_dist_dx)
         final View lo = find(a, stock, "btn_rds_dist_lo"), dx = find(a, stock, "btn_rds_dist_dx");
         View eon = find(a, stock, "tv_fm_enhanced_other_networks");
-        if (lo instanceof TextView && dx instanceof TextView && eon instanceof TextView) {
-            rds.rows.add(new Row(((TextView) eon).getText(), new Choice() {
+        if (lo instanceof TextView && dx instanceof TextView) {
+            CharSequence was = eon instanceof TextView ? ((TextView) eon).getText() : "Local / DX";
+            rds.rows.add(new Row(tr(49), new Choice() {
                 @Override public int selected() { return lo.isSelected() ? 0 : dx.isSelected() ? 1 : -1; }
                 @Override public void choose(int i) { (i == 0 ? lo : dx).performClick(); }
-            }, new CharSequence[]{((TextView) lo).getText(), ((TextView) dx).getText()}));
+            }, new CharSequence[]{tr(51), tr(52)}).info(String.format(tr(50), was)));
         }
-        addSwitch(a, dialog, stock, rds, "tv_fm_rds_regional", "fm_rds_regional_swich");
-        if (!rds.rows.isEmpty()) fm.left.add(rds);
+        if (!rds.rows.isEmpty()) {
+            if (fm.left.isEmpty()) fm.left.add(rds);
+            else fm.right.add(rds);
+        }
         tabs.add(fm);
         if (Focus.legacy(a)) {
             Tab orig = new Tab(TAB_STOCK, tr(23));
@@ -376,11 +394,12 @@ public final class RdsPage {
     }
 
     /** Ligne d'un interrupteur de la page d'origine : son libellé, et un appui qui fait celui de la radio. */
-    private static void addSwitch(Activity a, final Object dialog, View stock, Panel p, String label, String id) {
+    private static void addSwitch(Activity a, final Object dialog, View stock, Panel p, String label, String id,
+            CharSequence name, CharSequence info) {
         View t = find(a, stock, label), s = find(a, stock, id);
         if (!(t instanceof TextView) || !(s instanceof CompoundButton) || s.getVisibility() == View.GONE) return;
         final CompoundButton sw = (CompoundButton) s;
-        p.rows.add(new Row(((TextView) t).getText(), null, new Toggle() {
+        p.rows.add(new Row(name != null ? name : ((TextView) t).getText(), null, new Toggle() {
             @Override public boolean on() { return sw.isChecked(); }
             @Override public boolean enabled() { return sw.isEnabled(); }
             @Override public void flip() {
@@ -389,7 +408,7 @@ public final class RdsPage {
                 try { clicked(dialog, sw, next); }
                 catch (Throwable e) { Log.w(TAG, "réglage de la radio : " + e); sw.setChecked(!next); }
             }
-        }));
+        }).info(info));
     }
 
     /** Ce que fait un appui sur un interrupteur de la radio (CustomSwitchView → onSwitchViewClicked de la fenêtre). */
@@ -616,9 +635,9 @@ public final class RdsPage {
             t.setAllCaps(true);
             t.setLetterSpacing(0.09f);
             t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(p.info != null ? -2 : -1, -2);
             lp.bottomMargin = dp(c, 6);
-            box.addView(t, lp);
+            box.addView(withInfo(c, t, p.title, p.info), lp);
         }
         if (p.intro != null) {
             TextView t = text(c, String.valueOf(p.intro), 24, SUB);
@@ -677,7 +696,8 @@ public final class RdsPage {
         l.setPadding(0, dp(c, 6), 0, dp(c, 6));
         LinearLayout texts = new LinearLayout(c);
         texts.setOrientation(LinearLayout.VERTICAL);
-        texts.addView(text(c, String.valueOf(row.label), 26, TEXT));
+        texts.addView(withInfo(c, text(c, String.valueOf(row.label), 26, TEXT), row.label, row.info),
+                new LinearLayout.LayoutParams(-2, -2));
         if (row.detail != null) {
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
             dlp.topMargin = dp(c, 2);
@@ -741,6 +761,47 @@ public final class RdsPage {
             });
         }
         return l;
+    }
+
+    /**
+     * Un libellé suivi du bouton i qui ouvre son explication (MG4Radio #32) : rond de 48 dp, dans une zone d'appui de
+     * 64 dp pour qu'il soit facile à toucher en voiture. Sans explication, le libellé seul.
+     */
+    static View withInfo(final Context c, TextView label, final CharSequence title, final CharSequence info) {
+        if (info == null) return label;
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        // Poids 1 dans une ligne à sa taille : un libellé trop long se replie au lieu de pousser le i hors de la ligne
+        l.addView(label, new LinearLayout.LayoutParams(-2, -2, 1f));
+        FrameLayout hit = new FrameLayout(c);
+        TextView dot = text(c, "i", 26, SUB);
+        dot.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC));
+        dot.setGravity(Gravity.CENTER);
+        dot.setIncludeFontPadding(false);
+        dot.setBackground(rounded(c, 0, 24, Palette.map(SUB), 2));
+        hit.addView(dot, new FrameLayout.LayoutParams(dp(c, 48), dp(c, 48), Gravity.CENTER));
+        hit.setContentDescription(String.valueOf(title));
+        hit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    if (c instanceof Activity) tell((Activity) c, String.valueOf(title), String.valueOf(info));
+                } catch (Throwable t) {
+                    Log.w(TAG, "explication : " + t);
+                }
+            }
+        });
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(c, 64), dp(c, 64));
+        hlp.setMarginStart(dp(c, 2));
+        hlp.topMargin = hlp.bottomMargin = -dp(c, 8);
+        l.addView(hit, hlp);
+        return l;
+    }
+
+    private static GradientDrawable rounded(Context c, int fill, int radiusDp, int stroke, int strokeDp) {
+        GradientDrawable g = rounded(c, fill, radiusDp, 0);
+        g.setStroke(dp(c, strokeDp), stroke);
+        return g;
     }
 
     private static GradientDrawable rounded(Context c, int fill, int radiusDp, int stroke) {

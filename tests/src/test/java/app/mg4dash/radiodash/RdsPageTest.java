@@ -85,9 +85,9 @@ public class RdsPageTest {
         Set<String> names = new TreeSet<>();
         Matcher m = Pattern.compile("\"((?:tv|ll|btn|dab|fm)_[a-z_]*[a-z])\"").matcher(src);
         while (m.find()) names.add(m.group(1));
-        Matcher arr = Pattern.compile("for \\(String n : new String\\[\\]\\{([^}]*)\\}").matcher(src);
+        Matcher arr = Pattern.compile("String\\[\\]\\[\\] names = \\{(.*?)\\};", Pattern.DOTALL).matcher(src);
         assertTrue("liste des annonces DAB+ introuvable", arr.find());
-        Matcher q = Pattern.compile("\"([a-z_]+)\"").matcher(arr.group(1));
+        Matcher q = Pattern.compile("\\{\"([a-z_]+)\", ").matcher(arr.group(1));
         int announcements = 0;
         while (q.find()) {
             names.add("tv_dab_" + q.group(1));
@@ -103,6 +103,19 @@ public class RdsPageTest {
         byte[] arsc = stockResources();
         for (String n : names) assertTrue(n + " absent de la radio d'origine", inKeyPool(arsc, n));
         assertFalse(inKeyPool(arsc, "dab_news_switch"));
+    }
+
+    /** MG4Radio #32 : libellés clairs, bouton i assez grand, FM sur toute la largeur, Local / Distant bien nommé. */
+    @Test public void settingsAreExplained() {
+        String src = Repo.read(Repo.file(PAGE));
+        String w = src.substring(src.indexOf("static View withInfo("));
+        assertTrue("rond de 48 dp", w.contains("new FrameLayout.LayoutParams(dp(c, 48), dp(c, 48), Gravity.CENTER)"));
+        assertTrue("zone d'appui de 64 dp", w.contains("new LinearLayout.LayoutParams(dp(c, 64), dp(c, 64))"));
+        assertTrue("l'explication s'ouvre dans la fenêtre de la page", w.contains("tell((Activity) c, String.valueOf(title), String.valueOf(info))"));
+        for (int i : new int[]{22, 29, 40, 43, 46, 48, 50}) assertTrue("explication " + i, src.contains("tr(" + i + ")"));
+        assertTrue("Local / Distant n'est pas l'EON", src.contains("new CharSequence[]{tr(51), tr(52)}).info(String.format(tr(50), was))"));
+        assertTrue("FM en deux panneaux", src.contains("else fm.right.add(rds);"));
+        for (String[] row : Texts.I18N) assertTrue(row[0], row[50 + 1].contains("%s"));
     }
 
     /** Un appui fait ce que fait celui de la radio : onSwitchViewClicked de la fenêtre, avec l'interrupteur et son état. */
