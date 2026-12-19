@@ -44,7 +44,19 @@ public class SaicBarsTest {
         assertTrue(w.contains("public void onFragmentActivityCreated("));
         assertTrue(w.contains("public void onFragmentResumed("));
         assertFalse("onStart a déjà affiché la fenêtre", w.contains("onFragmentStarted"));
-        assertEquals(2, count(w, "if (f instanceof android.app.DialogFragment) hideBars(((android.app.DialogFragment) f).getDialog());"));
+        // Sans focus avant l'affichage, focus rendu une fois affichée : la barre SAIC ne clignote plus (MG4Radio #30)
+        assertEquals(1, count(w, "if (f instanceof android.app.DialogFragment) beforeShow(((android.app.DialogFragment) f).getDialog());"));
+        assertEquals(1, count(w, "if (f instanceof android.app.DialogFragment) afterShow(((android.app.DialogFragment) f).getDialog());"));
+        String before = method(s, "static void beforeShow(android.app.Dialog d) {");
+        assertTrue(before.contains("addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)"));
+        assertTrue(before.contains("hideBars(d);"));
+        String after = method(s, "static void afterShow(android.app.Dialog d) {");
+        int hb = after.indexOf("hideBars(d);"), cf = after.indexOf("clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)");
+        assertTrue("drapeaux posés avant de rendre le focus", hb >= 0 && cf > hb);
+        // Les fenêtres de Radio Dash elles-mêmes (soft reset à faire) font pareil
+        String ask = Repo.read(Repo.file(PAGE));
+        int bs = ask.indexOf("RadioDash.beforeShow(d);"), sh = ask.indexOf("d.show();", bs), as = ask.indexOf("RadioDash.afterShow(d);", sh);
+        assertTrue(bs > 0 && sh > bs && as > sh);
 
         String h = method(s, "static void hideBars(android.app.Dialog d) {");
         assertTrue(h.contains("decor.setSystemUiVisibility(BARS_HIDDEN);"));

@@ -228,13 +228,41 @@ public final class RadioDash {
         a.getFragmentManager().registerFragmentLifecycleCallbacks(new android.app.FragmentManager.FragmentLifecycleCallbacks() {
             @Override public void onFragmentActivityCreated(android.app.FragmentManager fm, android.app.Fragment f,
                     android.os.Bundle saved) {
-                if (f instanceof android.app.DialogFragment) hideBars(((android.app.DialogFragment) f).getDialog());
+                if (f instanceof android.app.DialogFragment) beforeShow(((android.app.DialogFragment) f).getDialog());
             }
 
             @Override public void onFragmentResumed(android.app.FragmentManager fm, android.app.Fragment f) {
-                if (f instanceof android.app.DialogFragment) hideBars(((android.app.DialogFragment) f).getDialog());
+                if (f instanceof android.app.DialogFragment) afterShow(((android.app.DialogFragment) f).getDialog());
             }
         }, true);
+    }
+
+    /**
+     * Avant l'affichage d'une fenêtre de la radio : elle ne prend pas le focus et porte déjà les drapeaux du plein
+     * écran. Une fenêtre qui prend le focus sans eux faisait apparaître la barre SAIC une fraction de seconde
+     * (MG4Radio #30, beta 17). {@link #afterShow} lui rend le focus une fois affichée.
+     */
+    static void beforeShow(android.app.Dialog d) {
+        try {
+            android.view.Window w = d == null ? null : d.getWindow();
+            if (w != null) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        } catch (Throwable t) {
+            Log.w(TAG, "fenêtre de la radio sans focus : " + t);
+        }
+        hideBars(d);
+    }
+
+    /** Fenêtre affichée : drapeaux du plein écran remis, puis le focus rendu (clavier, touche retour). */
+    static void afterShow(android.app.Dialog d) {
+        hideBars(d);
+        try {
+            android.view.Window w = d == null ? null : d.getWindow();
+            if (w != null && (w.getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0) {
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "focus d'une fenêtre de la radio : " + t);
+        }
     }
 
     /**

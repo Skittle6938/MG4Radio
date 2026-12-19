@@ -18,7 +18,6 @@ import android.media.session.PlaybackState;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.util.Log;
 
 import java.io.File;
@@ -41,9 +40,10 @@ import java.util.concurrent.TimeUnit;
  * tourne en uid system). La première installation se fait seulement quand la radio d'origine ne peut pas jouer : son
  * service coupé par MG4Dash, ou Radio Dash en lecture (elle a alors le focus audio) ; sinon elle attend la prochaine
  * lecture de Radio Dash. Le pont n'est remplacé que quand son numéro change (bridge/VERSION, méta-donnée
- * « radiodash.bridge »). Après une installation ou un retrait, l'écran de Radio Dash propose une fois de redémarrer
- * l'écran (l'accueil, la barre système et le combiné ne retrouvent la radio qu'après) ; la page de réglages le
- * propose aussi tant qu'il n'est pas fait. Rien ne redémarre seul.
+ * « radiodash.bridge »). Après une installation ou un retrait, l'écran de Radio Dash dit une fois de faire un soft
+ * reset de l'écran (l'accueil, la barre système et le combiné ne retrouvent la radio qu'après) ; la page de réglages
+ * le rappelle tant qu'il n'est pas fait. Radio Dash ne redémarre jamais l'écran elle-même : après pm.reboot, l'écran
+ * d'une voiture est resté noir jusqu'au soft reset (MG4Radio #30).
  *
  * L'interrupteur « Remplacer la radio d'origine » (page de réglages) est éteint par défaut le temps des premiers essais
  * sur SWI68 et SWI133 ({@link #DEFAULT_ON}). Allumé, Radio Dash installe le pont dès que possible ; éteint, elle retire
@@ -216,23 +216,10 @@ final class BridgeInstall {
             SharedPreferences p = Stations.prefs(a);
             if (!p.getBoolean(REBOOT, false) || p.getBoolean(REBOOT_SHOWN, false)) return;
             p.edit().putBoolean(REBOOT_SHOWN, true).apply();
-            RdsPage.ask(a, tr(T_RESTART_TITLE), tr(T_RESTART), tr(T_LATER), new Runnable() {
-                @Override public void run() { reboot(a); }
-            });
+            // Radio Dash ne redémarre plus l'écran elle-même : sur certaines voitures il restait noir (#30)
+            RdsPage.tell(a, tr(T_RESTART_TITLE), tr(T_RESTART));
         } catch (Throwable t) {
             Log.w(TAG, "pont radio : redémarrage proposé : " + t);
-        }
-    }
-
-    /** Redémarrage de l'écran, demandé par l'utilisateur (fenêtre ou page de réglages). */
-    static void reboot(Context c) {
-        try {
-            Stations.prefs(c).edit().putBoolean(REBOOT, false).putBoolean(REBOOT_SHOWN, false).commit();
-            Log.i(TAG, "pont radio : redémarrage de l'écran demandé");
-            PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
-            if (pm != null) pm.reboot(null);
-        } catch (Throwable t) {
-            Log.w(TAG, "pont radio : redémarrage : " + t);
         }
     }
 

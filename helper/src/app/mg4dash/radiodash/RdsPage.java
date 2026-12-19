@@ -307,11 +307,8 @@ public final class RdsPage {
             }
         }));
         if (BridgeInstall.rebootPending(a)) {
-            // Un seul bouton, à la couleur de sélection : une action, pas un choix
-            p.rows.add(new Row(tr(BridgeInstall.T_RESTART_TITLE), new Choice() {
-                @Override public int selected() { return 0; }
-                @Override public void choose(int i) { BridgeInstall.reboot(a); }
-            }, new CharSequence[]{tr(BridgeInstall.T_RESTART)}));
+            // Rappel seulement : c'est l'utilisateur qui fait le soft reset (l'écran restait noir après pm.reboot, #30)
+            p.rows.add(new Row(tr(BridgeInstall.T_RESTART_TITLE), tr(BridgeInstall.T_RESTART), null));
         }
     }
 
@@ -319,7 +316,16 @@ public final class RdsPage {
      * Question posée sur l'écran de Radio Dash, au style de cette page : panneau, titre, bouton d'action à la couleur
      * de sélection et bouton « plus tard ». Sert au redémarrage proposé par le pont radio (BridgeInstall).
      */
+    /** Information au style de cette page : titre, phrase et un seul bouton OK. */
+    static void tell(final Activity a, String title, String message) {
+        ask(a, title, message, "OK", null, null);
+    }
+
     static void ask(final Activity a, String title, String yes, String no, final Runnable onYes) {
+        ask(a, title, null, yes, no, onYes);
+    }
+
+    private static void ask(final Activity a, String title, String message, String yes, String no, final Runnable onYes) {
         final Dialog d = new Dialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = new LinearLayout(a);
@@ -329,12 +335,18 @@ public final class RdsPage {
         TextView t = text(a, title, 28, TEXT);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        if (message != null) {
+            TextView m = text(a, message, 24, SUB);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
+            mlp.topMargin = dp(a, 12);
+            box.addView(m, mlp);
+        }
         LinearLayout buttons = new LinearLayout(a);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.END);
-        String[] labels = {no, yes};
+        String[] labels = no == null ? new String[]{yes} : new String[]{no, yes};
         for (int i = 0; i < labels.length; i++) {
-            final boolean action = i == 1;
+            final boolean action = i == labels.length - 1;
             TextView b = text(a, labels[i], 24, action ? KNOB_ON : TEXT);
             b.setGravity(Gravity.CENTER);
             b.setSingleLine(true);
@@ -345,7 +357,7 @@ public final class RdsPage {
             b.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     try { d.dismiss(); } catch (Throwable ignored) { }
-                    if (action) onYes.run();
+                    if (action && onYes != null) onYes.run();
                 }
             });
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, dp(a, 56));
@@ -358,7 +370,9 @@ public final class RdsPage {
         d.setContentView(box, new ViewGroup.LayoutParams(dp(a, 620), -2));
         Window w = d.getWindow();
         if (w != null) w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        RadioDash.beforeShow(d);
         d.show();
+        RadioDash.afterShow(d);
     }
 
     /** Ligne d'un interrupteur de la page d'origine : son libellé, et un appui qui fait celui de la radio. */
