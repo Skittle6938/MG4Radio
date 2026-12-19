@@ -2136,8 +2136,8 @@ public final class RadioDash {
                     tune(st, dab);
                 }
             });
-            // Favourite badge in the top right corner, the same in every band (Palette.starBadge): filled with the theme
-            // colour and a white star when in favourites, dark with a hollow star otherwise; a touch toggles it
+            // Favourite badge in the top right corner, the same in every band and as the player (Palette.starBadge):
+            // neutral, with a filled white star when in favourites, a hollow light star otherwise; a touch toggles it
             final boolean on = favKeys.contains(String.valueOf(callQuiet(st, dab ? "getServiceId" : "getChannelNumber")));
             TextView star = text(a, on ? "★" : "☆", bigTiles ? 32 : 28, on ? Palette.STAR_ON : Palette.STAR_OFF);
             star.setGravity(Gravity.CENTER);

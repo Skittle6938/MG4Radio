@@ -276,15 +276,16 @@ public final class Palette {
     public static final int STAR_ON = 0xFFFEFEFE;
 
     /**
-     * Favourite badge, the same on the station tiles and on the player's star button, in every band: a rounded
-     * square filled with the theme colour when [on], otherwise dark with a 2 dp border.
+     * Favourite badge, the same on the station tiles and on the player's star button, in every band: a neutral dark
+     * rounded square with a 2 dp border; only the star says it (filled ★ in favourites, hollow ☆ otherwise). Owner,
+     * 19/12: the theme colour made the tiles and the player look different.
      */
     public static android.graphics.drawable.GradientDrawable starBadge(android.content.Context c, boolean on) {
         float d = c.getResources().getDisplayMetrics().density;
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setCornerRadius(12 * d);
-        g.setColor(on ? starColor() : STAR_OFF_FILL);
-        if (!on) g.setStroke(Math.round(2 * d), STAR_OFF_BORDER);
+        g.setColor(STAR_OFF_FILL);
+        g.setStroke(Math.round(2 * d), STAR_OFF_BORDER);
         return g;
     }
 
