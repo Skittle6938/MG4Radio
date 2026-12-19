@@ -311,6 +311,7 @@ public final class Palette {
      * Ne dépend pas du mode clair : appelé à chaque rafraîchissement.
      */
     private static final int STAR_TAG = 0x7f7a0010;
+    private static final int STAR_BADGE_TAG = 0x7f7a0011;
 
     public static void tintStars(View v) {
         if (v == null) return;
@@ -322,9 +323,14 @@ public final class Palette {
                     ImageView iv = (ImageView) v;
                     iv.setImageTintList(null);
                     boolean on = starOn(iv);
-                    if (!Boolean.valueOf(on).equals(iv.getTag(STAR_TAG))) {
-                        iv.setBackground(starBadge(iv.getContext(), on));
+                    // Le fond peut être remplacé après la pose du badge (première ouverture en FM, thème clair :
+                    // carré gris clair et étoile blanche illisible) : reposer le badge dès qu'il n'est plus là.
+                    Object badge = iv.getTag(STAR_BADGE_TAG);
+                    if (!Boolean.valueOf(on).equals(iv.getTag(STAR_TAG)) || badge == null || iv.getBackground() != badge) {
+                        android.graphics.drawable.GradientDrawable g = starBadge(iv.getContext(), on);
+                        iv.setBackground(g);
                         iv.setTag(STAR_TAG, on);
+                        iv.setTag(STAR_BADGE_TAG, g);
                     }
                     float d = iv.getResources().getDisplayMetrics().density;
                     android.view.ViewGroup.LayoutParams lp = iv.getLayoutParams();

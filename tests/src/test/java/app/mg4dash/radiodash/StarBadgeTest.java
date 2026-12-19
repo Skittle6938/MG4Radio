@@ -13,6 +13,8 @@ public class StarBadgeTest {
         String body = p.substring(i, p.indexOf("\n    }", i));
         assertFalse(body.contains("starColor()"));
         assertTrue(body.contains("g.setColor(STAR_OFF_FILL);"));
+        // Badge du lecteur reposé quand son fond a été remplacé (FM, thème clair, première ouverture)
+        assertTrue(p.contains("iv.getBackground() != badge"));
         String r = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java"));
         assertTrue(r.contains("on ? \"★\" : \"☆\""));
     }
