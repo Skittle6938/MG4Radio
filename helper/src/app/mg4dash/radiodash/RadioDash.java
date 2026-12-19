@@ -102,6 +102,9 @@ public final class RadioDash {
     /**
      * Thème publié par MG4Dash (Settings.Global « mg4dash_theme ») : l'écran est recréé dès le changement, et non au
      * rafraîchissement suivant (jusqu'à 2 s plus tard, pendant lesquelles le fond avait déjà changé).
+     * Radio en arrière-plan : jamais recréée tout de suite. La recréation rejoue onStart de la radio d'origine, qui
+     * relance la station et prend le focus audio : Android Auto perdait le son quand les phares changeaient le thème
+     * (19/12, vu deux fois sur la voiture du propriétaire). Le thème est appliqué au retour à l'écran (onResume).
      */
     private static void watchTheme(Context c) {
         if (themeWatched) return;
@@ -111,7 +114,8 @@ public final class RadioDash {
                     android.provider.Settings.Global.getUriFor("mg4dash_theme"), false, new android.database.ContentObserver(main) {
                         @Override public void onChange(boolean selfChange) {
                             Activity a = current;
-                            if (a != null && !a.isFinishing() && Palette.load(a)) a.recreate();
+                            if (a == null || a.isFinishing() || !Palette.load(a)) return;
+                            if (resumed) a.recreate(); else themePending = true;
                         }
                     });
         } catch (Throwable t) {
@@ -119,6 +123,8 @@ public final class RadioDash {
         }
     }
     private static boolean themeWatched;
+    /** Thème changé pendant que la radio était en arrière-plan : à appliquer au retour à l'écran. */
+    private static boolean themePending;
     private static Locale formatLocale;
     private static SimpleDateFormat hourFormat, dayFormat;
 
@@ -127,7 +133,9 @@ public final class RadioDash {
         resumed = true;
         try {
             // Thème changé dans MG4Dash : on reconstruit l'écran avec les nouvelles couleurs
-            if (Palette.load(a)) { a.recreate(); return; }
+            boolean changed = Palette.load(a) | themePending;
+            themePending = false;
+            if (changed) { a.recreate(); return; }
             fullscreen(a);
             scrolledContext = "";   // retour dans l'appli : la liste repart du haut (station écoutée visible)
             main.removeCallbacks(tick);
