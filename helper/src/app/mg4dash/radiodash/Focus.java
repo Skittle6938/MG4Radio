@@ -23,7 +23,7 @@ public final class Focus {
         try {
             if (!legacy(c)) return false;
             switch (change) {
-                case -1: lostForGood = true; Log.i(TAG, "focus audio perdu (définitif)"); StockRadio.lost(); return false;
+                case -1: lostForGood = true; Log.i(TAG, "focus audio perdu (définitif)"); return false;
                 case -2: case -3: lostForGood = false; Log.i(TAG, "focus audio perdu (temporaire)"); return false;
                 case 1:
                     if (!lostForGood) { Log.i(TAG, "focus audio rendu : reprise"); return false; }

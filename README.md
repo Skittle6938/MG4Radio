@@ -6,7 +6,8 @@ MG4Radio restyles the stock SAIC radio app to match **[MG4Dash](https://github.c
 
 **Firmware:** tested on **SWI69** (every revision) and **SWI165 R11**, where MG4Dash offers it normally. On other firmwares (SWI68, SWI131, SWI132, SWI133, SWI165 other than R11, SWI173, SWI181…) MG4Dash still offers it, after a warning (*Not validated on this firmware*, *Install anyway*): it may work, but it has not been checked.
 - On SWI69 and the other firmwares whose stock radio is `com.saicmotor.radio`, MG4Radio **replaces** the stock radio.
-- On SWI68, SWI133 and SWI165, whose stock radio is another app, MG4Radio installs **next to it**, and MG4Dash turns it off in maintenance mode.
+- On SWI68 and SWI133, whose stock radio is another app, MG4Radio **replaces** it by itself (since 1.6.5 beta 20): the home screen, the top bar, the cluster and the steering wheel then show and control MG4Radio. The screen asks once for a soft reset, as when it freezes. *Replace the stock radio* in MG4Radio's settings turns it off.
+- On SWI165 and the other firmwares whose stock radio is another app, MG4Radio installs **next to it**, and MG4Dash turns it off in maintenance mode.
 
 ![MG4Radio, DAB+, favourites with station logos and Auto FM on](screenshots/radio-dash-logos-sim.png)
 
@@ -90,10 +91,9 @@ In DAB+, 4 bars in front of the ensemble name show the reception quality: amber 
 
 ### Settings in MG4Dash
 
-The ⚙ of the player opens MG4Radio's settings page, in MG4Dash's style (since 1.6.5 beta 15): DAB+ (automatic switch to FM, service following, DAB+ announcements), FM (the RDS options of the stock radio) and, on older firmwares, Stock radio (*Take the radio back from the stock radio (trial)*, the same setting as in MG4Dash). MG4Radio is designed to run with MG4Dash. The rest is set in MG4Dash:
+The ⚙ of the player opens MG4Radio's settings page, in MG4Dash's style (since 1.6.5 beta 15): DAB+ (automatic switch to FM, service following, DAB+ announcements), FM (the RDS options of the stock radio) and, on SWI68 and SWI133, Stock radio (*Replace the stock radio*, on by default since 1.6.5 beta 20). MG4Radio is designed to run with MG4Dash. The rest is set in MG4Dash:
 - **Colours and light mode**: MG4Radio follows MG4Dash's background and button colours and its light / dark / Auto mode, the next time it opens.
 - **Long press on MG4Dash's media card**: source and playback at startup (as when the car was switched off, always paused or always playing), *MG4Radio: DAB and FM as two sources* (the source button and the media card then treat them apart), *MG4Radio: AM band*, and the *FM station logos* settings described above.
-- **On older firmwares (for example SWI68)**, in the same place: *Switch off the stock radio (trial)*, and *Take the radio back from the stock radio (trial)* (MG4Dash 1.9.2 beta 11 or later, off by default): when the stock radio takes the tuner (its widget, its card or the source key), MG4Radio takes it back and plays again ([#26](https://github.com/Skittle6938/MG4Radio/pull/26)).
 
 MG4Radio's own texts follow the car's language, in every language of the original radio: Arabic, Bulgarian, Chinese (simplified and traditional), Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hebrew, Hungarian, Italian, Latvian, Lithuanian, Norwegian, Polish, Portuguese (Portugal and Brazil), Romanian, Russian, Serbian, Slovak, Slovenian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese. The bottom bar is translated like the one of MG4Dash (Czech, Dutch, English, French, German, Italian, Spanish and Turkish) and stays in English in the other languages, like MG4Dash.
 

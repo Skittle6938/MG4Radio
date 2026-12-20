@@ -36,13 +36,25 @@ public class BridgeInstallTest {
     /** Numéro du pont embarqué dans les cas ci-dessous. */
     private static final int N = 3;
 
-    /** Premiers essais sur SWI68 et SWI133 : rien ne s'installe tant que le testeur n'a pas allumé l'interrupteur. */
-    @Test public void theSwitchIsOffByDefaultWhileTheBridgeIsTried() {
-        assertFalse(BridgeInstall.DEFAULT_ON);
+    /**
+     * Depuis la 1.6.5 bêta 20, le pont est le seul réglage de la radio d'origine (choix du propriétaire, 20/12/2026) :
+     * allumé par défaut sur SWI68 et SWI133. Seul un interrupteur éteint à la main reste éteint.
+     */
+    @Test public void theSwitchIsOnByDefaultOnSwi68AndSwi133() {
+        assertTrue(BridgeInstall.DEFAULT_ON);
         for (int car : new int[] {CAR_SWI68, CAR_SWI133}) {
-            assertEquals(DO_NOTHING, decide(car, BridgeInstall.DEFAULT_ON, false, -1, -1, N, 0, true, 0));
-            assertEquals(DO_REMOVE, decide(car, BridgeInstall.DEFAULT_ON, false, N, N, N, N, true, 0));
+            // Jamais touché : à la prochaine lecture de Radio Dash, puis gardé à jour
+            assertEquals(DO_WAIT, decide(car, BridgeInstall.DEFAULT_ON, false, -1, -1, N, 0, false, 0, false));
+            assertEquals(DO_INSTALL, decide(car, BridgeInstall.DEFAULT_ON, false, -1, -1, N, 0, true, 0, false));
+            assertEquals(DO_NOTHING, decide(car, BridgeInstall.DEFAULT_ON, false, N, N, N, N, true, 0, false));
         }
+        // Ailleurs (radio A9, firmware inconnu) : rien
+        assertEquals(DO_NOTHING, decide(CAR_NONE, BridgeInstall.DEFAULT_ON, false, -1, -1, N, 0, true, 0, false));
+        assertEquals(DO_NOTHING, decide(CAR_UNKNOWN, BridgeInstall.DEFAULT_ON, false, -1, -1, N, 0, true, 0, false));
+        // L'interrupteur lu avec ce défaut, et écrit à chaque appui : éteint à la main, il le reste
+        String s = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/BridgeInstall.java"));
+        assertTrue(s.contains("getBoolean(ON, DEFAULT_ON)"));
+        assertTrue(s.contains("p.edit().putBoolean(ON, on);"));
     }
 
     @Test public void theCarIsKnownByItsFactoryTableAndUid() {
@@ -59,43 +71,43 @@ public class BridgeInstallTest {
     }
 
     @Test public void firstInstallOnlyWhenTheStockRadioCannotPlay() {
-        assertEquals(DO_INSTALL, decide(CAR_SWI68, true, false, -1, -1, N, 0, true, 0));
-        assertEquals(DO_INSTALL, decide(CAR_SWI133, true, false, -1, -1, N, 0, true, 0));
+        assertEquals(DO_INSTALL, decide(CAR_SWI68, true, false, -1, -1, N, 0, true, 0, false));
+        assertEquals(DO_INSTALL, decide(CAR_SWI133, true, false, -1, -1, N, 0, true, 0, false));
         // La radio d'origine peut jouer : à la prochaine lecture de Radio Dash
-        assertEquals(DO_WAIT, decide(CAR_SWI68, true, false, -1, -1, N, 0, false, 0));
+        assertEquals(DO_WAIT, decide(CAR_SWI68, true, false, -1, -1, N, 0, false, 0, false));
         // Pont déjà là, plus ancien : la radio d'origine ne joue plus, mise à jour tout de suite
-        assertEquals(DO_INSTALL, decide(CAR_SWI68, true, false, N - 1, N - 1, N, N - 1, false, 0));
+        assertEquals(DO_INSTALL, decide(CAR_SWI68, true, false, N - 1, N - 1, N, N - 1, false, 0, false));
         // Raccourci pas installé après un échec, pont en place : on finit
-        assertEquals(DO_INSTALL, decide(CAR_SWI68, true, false, N, -1, N, 0, false, 1));
+        assertEquals(DO_INSTALL, decide(CAR_SWI68, true, false, N, -1, N, 0, false, 1, false));
         // À jour, ou Radio Dash construite sans pont : rien
-        assertEquals(DO_NOTHING, decide(CAR_SWI68, true, false, N, N, N, N, true, 0));
-        assertEquals(DO_NOTHING, decide(CAR_SWI68, true, false, -1, -1, 0, 0, true, 0));
+        assertEquals(DO_NOTHING, decide(CAR_SWI68, true, false, N, N, N, N, true, 0, false));
+        assertEquals(DO_NOTHING, decide(CAR_SWI68, true, false, -1, -1, 0, 0, true, 0, false));
     }
 
     @Test public void removedWhenOffNeutralOrNotRecognised() {
-        assertEquals(DO_REMOVE, decide(CAR_SWI68, false, false, N, N, N, N, true, 0));
-        assertEquals(DO_REMOVE, decide(CAR_SWI133, true, true, N, N, N, N, true, 0));
-        assertEquals(DO_REMOVE, decide(CAR_UNKNOWN, true, false, N, -1, N, N, true, 0));
-        assertEquals(DO_REMOVE, decide(CAR_NONE, true, false, -1, N, N, N, true, 0));
+        assertEquals(DO_REMOVE, decide(CAR_SWI68, false, false, N, N, N, N, true, 0, false));
+        assertEquals(DO_REMOVE, decide(CAR_SWI133, true, true, N, N, N, N, true, 0, false));
+        assertEquals(DO_REMOVE, decide(CAR_UNKNOWN, true, false, N, -1, N, N, true, 0, false));
+        assertEquals(DO_REMOVE, decide(CAR_NONE, true, false, -1, N, N, N, true, 0, false));
         // Rien de Radio Dash en place : rien à retirer
-        assertEquals(DO_NOTHING, decide(CAR_SWI68, false, false, -1, -1, N, 0, true, 0));
-        assertEquals(DO_NOTHING, decide(CAR_UNKNOWN, true, false, -1, -1, N, 0, true, 0));
+        assertEquals(DO_NOTHING, decide(CAR_SWI68, false, false, -1, -1, N, 0, true, 0, false));
+        assertEquals(DO_NOTHING, decide(CAR_UNKNOWN, true, false, -1, -1, N, 0, true, 0, false));
     }
 
     @Test public void neverPutBackWhatWasRemovedWithoutRadioDash() {
-        assertEquals(DO_FORGET, decide(CAR_SWI68, true, false, -1, N, N, N, true, 0));
-        assertEquals(DO_FORGET, decide(CAR_SWI68, true, false, N, -1, N, N, true, 0));
-        assertEquals(DO_FORGET, decide(CAR_SWI133, true, false, -1, -1, N, N - 1, true, 0));
+        assertEquals(DO_FORGET, decide(CAR_SWI68, true, false, -1, N, N, N, true, 0, false));
+        assertEquals(DO_FORGET, decide(CAR_SWI68, true, false, N, -1, N, N, true, 0, false));
+        assertEquals(DO_FORGET, decide(CAR_SWI133, true, false, -1, -1, N, N - 1, true, 0, false));
     }
 
     @Test public void anUnreadableTableChangesNothing() {
-        assertEquals(DO_NOTHING, decide(CAR_UNREADABLE, true, false, N - 1, N - 1, N, N - 1, true, 0));
-        assertEquals(DO_NOTHING, decide(CAR_UNREADABLE, false, true, N, N, N, N, true, 0));
+        assertEquals(DO_NOTHING, decide(CAR_UNREADABLE, true, false, N - 1, N - 1, N, N - 1, true, 0, false));
+        assertEquals(DO_NOTHING, decide(CAR_UNREADABLE, false, true, N, N, N, N, true, 0, false));
     }
 
     @Test public void stopsAfterThreeFailuresOfTheSameBridge() {
-        assertEquals(DO_INSTALL, decide(CAR_SWI68, true, false, -1, -1, N, 0, true, MAX_FAILURES - 1));
-        assertEquals(DO_NOTHING, decide(CAR_SWI68, true, false, -1, -1, N, 0, true, MAX_FAILURES));
+        assertEquals(DO_INSTALL, decide(CAR_SWI68, true, false, -1, -1, N, 0, true, MAX_FAILURES - 1, false));
+        assertEquals(DO_NOTHING, decide(CAR_SWI68, true, false, -1, -1, N, 0, true, MAX_FAILURES, false));
         assertEquals(3, MAX_FAILURES);
     }
 
@@ -168,11 +180,36 @@ public class BridgeInstallTest {
         }
     }
 
-    /** Pont en place : plus de reprise de la main sur la radio d'origine, qui n'est plus là. */
-    @Test public void noTakeoverOnceBridged() {
-        String s = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/StockRadio.java"));
-        int legacy = s.indexOf("if (!Focus.legacy(service)) return;");
-        int bridged = s.indexOf("if (BridgeInstall.bridged(service))");
-        assertTrue(legacy > 0 && bridged > legacy && bridged < s.indexOf("token = session.getSessionToken();"));
+    /**
+     * Radio d'origine désactivée (l'ancien « Couper la radio d'origine » de MG4Dash) : rien n'est installé, ce serait
+     * désactivé aussi. Rallumée, un pont déjà là redemande le soft reset.
+     */
+    @Test public void nothingInstalledWhileTheStockRadioIsSwitchedOff() {
+        assertEquals(BridgeInstall.DO_BLOCKED, decide(CAR_SWI68, true, false, -1, -1, N, 0, true, 0, true));
+        assertEquals(BridgeInstall.DO_BLOCKED, decide(CAR_SWI133, true, false, N - 1, N - 1, N, N - 1, true, 0, true));
+        assertEquals(BridgeInstall.DO_BLOCKED, decide(CAR_SWI68, true, false, N, N, N, N, true, 0, true));
+        // Éteint : retiré quand même ; firmware inconnu : rien
+        assertEquals(DO_REMOVE, decide(CAR_SWI68, false, false, N, N, N, N, true, 0, true));
+        assertEquals(DO_NOTHING, decide(CAR_UNKNOWN, true, false, -1, -1, N, 0, true, 0, true));
+        String s = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/BridgeInstall.java"));
+        assertTrue(s.contains("boolean off = disabled(pm, SERVICE) || disabled(pm, SCREEN);"));
+        assertTrue(s.contains("boolean safe = bridge >= 0 || playing(c);"));
+        assertTrue(s.contains("if (!off && p.getBoolean(BLOCKED, false)) {"));
+        assertTrue(s.contains("if (bridge >= 0) e.putBoolean(REBOOT, true).putBoolean(REBOOT_SHOWN, false);"));
+        assertTrue(s.contains("if (bridge >= 0 && !p.getBoolean(BLOCKED, false)) p.edit().putBoolean(BLOCKED, true).apply();"));
+        assertEquals("rd_bridge_blocked", BridgeInstall.BLOCKED);
+        assertTrue(Texts.tr(java.util.Locale.FRENCH, BridgeInstall.T_BLOCKED).startsWith("En attente : MG4Dash a coupé"));
+    }
+
+    /** Le pont est le seul réglage de la radio d'origine : plus de reprise de la main (retirée en 1.6.5 bêta 20). */
+    @Test public void noTakeoverAnyMore() {
+        assertFalse(Repo.file("helper/src/app/mg4dash/radiodash/StockRadio.java").exists());
+        java.io.File[] files = Repo.file("helper/src/app/mg4dash/radiodash").listFiles();
+        assertNotNull(files);
+        for (java.io.File f : files) {
+            String s = Repo.read(f);
+            assertFalse(f.getName(), s.contains("radiodash_stock_takeover"));
+            assertFalse(f.getName(), s.contains("StockRadio."));
+        }
     }
 }

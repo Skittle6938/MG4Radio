@@ -158,13 +158,19 @@ public class RdsPageTest {
         assertTrue(src.contains("if (stock != null) stock.setVisibility(View.VISIBLE);"));
     }
 
-    /** Radio d'origine : sur les anciens firmwares seulement, même clé que l'interrupteur de MG4Dash. */
-    @Test public void stockRadioTabOnlyOnOldFirmwaresWithTheSameKeyAsMg4Dash() {
+    /**
+     * Radio d'origine : sur les anciens firmwares seulement, avec le pont pour seul réglage (la reprise de la main est
+     * retirée en 1.6.5 bêta 20), et pas d'onglet vide.
+     */
+    @Test public void stockRadioTabOnlyOnOldFirmwaresWithTheBridgeOnly() {
         String src = Repo.read(Repo.file(PAGE));
         assertTrue(src.contains("if (Focus.legacy(a)) {"));
-        assertTrue(src.contains("Settings.Global.putString(cr, StockRadio.KEY, on() ? \"0\" : \"1\")"));
-        assertTrue(src.contains("StockRadio.enabled(global(cr, StockRadio.KEY))"));
-        assertEquals("radiodash_stock_takeover", StockRadio.KEY);
+        assertTrue(src.contains("if (bridge != BridgeInstall.ST_NONE) addBridge(a, take, bridge);"));
+        assertTrue(src.contains("if (!take.rows.isEmpty()) tabs.add(orig);"));
+        assertTrue(src.contains("state == BridgeInstall.ST_BLOCKED ? tr(BridgeInstall.T_BLOCKED)"));
+        assertFalse(src.contains("radiodash_stock_takeover"));
+        assertFalse(src.contains("tr(24)"));
+        assertFalse(src.contains("tr(25)"));
     }
 
     /** Textes de la maquette validée le 15/12, dans toutes les langues. */

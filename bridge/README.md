@@ -37,9 +37,12 @@ itself, with no confirmation screen (it runs in the system uid): `helper/src/app
 - After an install or a removal, Radio Dash offers once to restart the screen (the home screen, the system bar and the
   cluster only find the new radio after it); the settings page offers it too while it is pending. Nothing restarts by
   itself.
-- The settings page switch "Replace the stock radio" is off by default while the bridge is tried on SWI68 and SWI133
-  (`BridgeInstall.DEFAULT_ON`): nothing is installed until it is turned on. Off again, Radio Dash removes both and
-  installs nothing again. If the bridge is removed without Radio Dash (by hand, SAIC update) or goes neutral, it is not
+- The settings page switch "Replace the stock radio" is on by default on SWI68 and SWI133 since 1.6.5 beta 20
+  (`BridgeInstall.DEFAULT_ON`; it was off during the trial, betas 16 to 19). Turned off, Radio Dash removes both and
+  installs nothing again, and the switch stays off.
+- While the stock radio service or screen is disabled (MG4Dash's former "Switch off the stock radio" setting), nothing
+  is installed: an update installed over a disabled package stays disabled. A bridge seen disabled then enabled again
+  asks for the screen restart, like an install. If the bridge is removed without Radio Dash (by hand, SAIC update) or goes neutral, it is not
   put back and the switch turns off.
 
 Safety: every call is caught and answers a neutral value. The bridge goes neutral (stock-like empty answers) and tells

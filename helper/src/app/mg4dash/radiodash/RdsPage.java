@@ -2,7 +2,6 @@ package app.mg4dash.radiodash;
 
 import android.app.Activity;
 import android.app.Dialog;
-import android.content.ContentResolver;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -13,7 +12,6 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.provider.Settings;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -48,10 +46,10 @@ import java.util.Locale;
  * firmwares (Focus.legacy). DAB+ : la bascule automatique en FM de Radio Dash (DabFallback, avant un bouton
  * « Bascule FM » dans l'en-tête des stations) avec le suivi de service, et les annonces DAB+. Radio d'origine :
  * sur les SWI68 et SWI133, l'interrupteur « Remplacer la radio d'origine » du pont radio (BridgeInstall), avec ce
- * qui se passe et le redémarrage de l'écran tant qu'il attend ; l'interrupteur de StockRadio (même clé que dans
- * MG4Dash), pour qui n'a pas MG4Dash, tant que le pont n'est pas en place (ensuite, plus rien à reprendre) ; et le
- * rappel que Radio Dash est faite pour MG4Dash (choix du propriétaire, 15/12/2026 : « on ne va pas imposer Dash, mais
- * prévenir »).
+ * qui se passe et le redémarrage de l'écran tant qu'il attend, seul réglage de la radio d'origine depuis la 1.6.5
+ * bêta 20 (la reprise de la main, StockRadio, est retirée : choix du propriétaire du 20/12/2026) ; et le rappel que
+ * Radio Dash est faite pour MG4Dash (choix du propriétaire, 15/12/2026 : « on ne va pas imposer Dash, mais
+ * prévenir »). Sans pont possible (radio d'origine absente ou pas encore lue), pas d'onglet.
  *
  * En cas d'échec, la page d'origine reste affichée telle quelle.
  */
@@ -284,35 +282,24 @@ public final class RdsPage {
             Panel take = new Panel(tr(23), false);
             int bridge = BridgeInstall.state(a);
             if (bridge != BridgeInstall.ST_NONE) addBridge(a, take, bridge);
-            // Pont radio en place : la radio d'origine n'est plus là, rien à reprendre
-            if (!BridgeInstall.bridged(a)) {
-                final ContentResolver cr = a.getContentResolver();
-                take.rows.add(new Row(tr(24), tr(25), new Toggle() {
-                    @Override public boolean on() { return StockRadio.enabled(global(cr, StockRadio.KEY)); }
-                    @Override public boolean enabled() { return true; }
-                    @Override public void flip() {
-                        try { Settings.Global.putString(cr, StockRadio.KEY, on() ? "0" : "1"); }
-                        catch (Throwable t) { Log.w(TAG, "reprise de la radio d'origine : " + t); }
-                    }
-                }));
-            }
             take.note = tr(26);
             orig.left.add(take);
-            tabs.add(orig);
+            if (!take.rows.isEmpty()) tabs.add(orig);
         }
         return tabs;
     }
 
     /**
      * Pont radio (SWI68, SWI133, BridgeInstall) : « Remplacer la radio d'origine », avec ce qui se passe (inconnue, en
-     * attente de la lecture, échec), et le redémarrage de l'écran tant qu'il attend. Après un appui, le redémarrage est
-     * proposé dès que le pont est installé ou retiré.
+     * attente de la lecture, échec, radio d'origine coupée par MG4Dash), et le redémarrage de l'écran tant qu'il
+     * attend. Après un appui, le redémarrage est proposé dès que le pont est installé ou retiré.
      */
     private static void addBridge(final Activity a, Panel p, int state) {
         String note = BridgeInstall.note(a);
         final boolean known = state != BridgeInstall.ST_UNKNOWN;
         String detail = !known ? String.format(tr(BridgeInstall.T_UNKNOWN), note)
                 : state == BridgeInstall.ST_WAITING ? tr(BridgeInstall.T_WAITING)
+                : state == BridgeInstall.ST_BLOCKED ? tr(BridgeInstall.T_BLOCKED)
                 : state == BridgeInstall.ST_FAILED ? String.format(tr(BridgeInstall.T_FAILED), note)
                 : tr(BridgeInstall.T_DETAIL);
         p.rows.add(new Row(tr(BridgeInstall.T_SWITCH), detail, new Toggle() {
@@ -442,10 +429,6 @@ public final class RdsPage {
     private static boolean visible(Activity a, View root, String name) {
         View v = find(a, root, name);
         return v != null && v.getVisibility() == View.VISIBLE;
-    }
-
-    private static String global(ContentResolver cr, String key) {
-        try { return Settings.Global.getString(cr, key); } catch (Throwable t) { return null; }
     }
 
     /** Version de Radio Dash, posée dans le manifeste par la construction (méta-donnée « radiodash.version »). */

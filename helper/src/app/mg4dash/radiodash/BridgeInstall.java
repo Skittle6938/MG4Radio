@@ -37,16 +37,20 @@ import java.util.concurrent.TimeUnit;
  *
  * Quand : à l'allumage et après une mise à jour de Radio Dash (BridgeReceiver), au démarrage de sa session média
  * (MG4Dash la relie dès l'allumage) et de son écran. Installation et retrait sans écran de confirmation (Radio Dash
- * tourne en uid system). La première installation se fait seulement quand la radio d'origine ne peut pas jouer : son
- * service coupé par MG4Dash, ou Radio Dash en lecture (elle a alors le focus audio) ; sinon elle attend la prochaine
- * lecture de Radio Dash. Le pont n'est remplacé que quand son numéro change (bridge/VERSION, méta-donnée
- * « radiodash.bridge »). Après une installation ou un retrait, l'écran de Radio Dash dit une fois de faire un soft
- * reset de l'écran (l'accueil, la barre système et le combiné ne retrouvent la radio qu'après) ; la page de réglages
- * le rappelle tant qu'il n'est pas fait. Radio Dash ne redémarre jamais l'écran elle-même : après pm.reboot, l'écran
- * d'une voiture est resté noir jusqu'au soft reset (MG4Radio #30).
+ * tourne en uid system). La première installation se fait seulement quand la radio d'origine ne peut pas jouer :
+ * Radio Dash en lecture (elle a alors le focus audio) ; sinon elle attend la prochaine lecture de Radio Dash. Tant que
+ * le service radio ou l'écran radio est désactivé (l'ancien réglage « Couper la radio d'origine » de MG4Dash), rien
+ * n'est installé : ce qui est installé par-dessus un paquet désactivé l'est aussi. Un pont déjà en place qu'on rallume
+ * demande ensuite un soft reset, comme une installation. Le pont n'est remplacé que quand son numéro change
+ * (bridge/VERSION, méta-donnée « radiodash.bridge »). Après une installation ou un retrait, l'écran de Radio Dash dit
+ * une fois de faire un soft reset de l'écran (l'accueil, la barre système et le combiné ne retrouvent la radio
+ * qu'après) ; la page de réglages le rappelle tant qu'il n'est pas fait. Radio Dash ne redémarre jamais l'écran
+ * elle-même : après pm.reboot, l'écran d'une voiture est resté noir jusqu'au soft reset (MG4Radio #30).
  *
- * L'interrupteur « Remplacer la radio d'origine » (page de réglages) est éteint par défaut le temps des premiers essais
- * sur SWI68 et SWI133 ({@link #DEFAULT_ON}). Allumé, Radio Dash installe le pont dès que possible ; éteint, elle retire
+ * L'interrupteur « Remplacer la radio d'origine » (page de réglages) est allumé par défaut sur SWI68 et SWI133 depuis la
+ * 1.6.5 bêta 20 ({@link #DEFAULT_ON}) : choix du propriétaire du 20/12/2026, après les essais, le pont devient le seul
+ * réglage de la radio d'origine (la reprise de la main et la coupure de MG4Dash sont retirées). Seul un interrupteur
+ * éteint à la main reste éteint. Allumé, Radio Dash installe le pont dès que possible ; éteint, elle retire
  * le pont et le raccourci, et ne réinstalle plus rien. Si le pont disparaît sans elle (retiré à la main, mise à jour
  * SAIC) ou passe en mode neutre (BridgeService.NEUTRAL_KEY), elle ne le remet pas et l'interrupteur passe sur éteint.
  * Trois échecs d'installation d'un même pont : elle n'essaie plus avant le suivant.
@@ -71,8 +75,8 @@ final class BridgeInstall {
 
     // Réglages de Radio Dash (Stations.prefs), écrits seulement quand ils changent
     static final String ON = "rd_bridge_on";
-    /** Éteint par défaut le temps des premiers essais sur SWI68 et SWI133 : le testeur l'allume dans les réglages. */
-    static final boolean DEFAULT_ON = false;
+    /** Allumé par défaut sur SWI68 et SWI133 depuis la 1.6.5 bêta 20 (éteint pendant les essais, bêtas 16 à 19). */
+    static final boolean DEFAULT_ON = true;
     static final String INSTALLED = "rd_bridge_installed";
     static final String CAR = "rd_bridge_car";
     static final String STATE = "rd_bridge_state";
@@ -80,16 +84,18 @@ final class BridgeInstall {
     static final String FAILURES = "rd_bridge_failures";
     static final String REBOOT = "rd_bridge_reboot";
     static final String REBOOT_SHOWN = "rd_bridge_reboot_shown";
+    /** Pont vu installé mais désactivé : un soft reset sera à faire quand il est rallumé. */
+    static final String BLOCKED = "rd_bridge_blocked";
 
     /** Voiture : pas de radio en deux applis, SWI68, SWI133, inconnue, ou table illisible pour l'instant (rien ne bouge). */
     static final int CAR_NONE = 0, CAR_SWI68 = 1, CAR_SWI133 = 2, CAR_UNKNOWN = 3, CAR_UNREADABLE = 4;
-    static final int DO_NOTHING = 0, DO_INSTALL = 1, DO_REMOVE = 2, DO_WAIT = 3, DO_FORGET = 4;
+    static final int DO_NOTHING = 0, DO_INSTALL = 1, DO_REMOVE = 2, DO_WAIT = 3, DO_FORGET = 4, DO_BLOCKED = 5;
     /** Situation montrée par la page de réglages. */
-    static final int ST_NONE = 0, ST_ACTIVE = 1, ST_WAITING = 2, ST_OFF = 3, ST_UNKNOWN = 4, ST_FAILED = 5;
+    static final int ST_NONE = 0, ST_ACTIVE = 1, ST_WAITING = 2, ST_OFF = 3, ST_UNKNOWN = 4, ST_FAILED = 5, ST_BLOCKED = 6;
 
-    /** Textes (Texts) : interrupteur, explication, redémarrage, plus tard, inconnue, en attente, échec. */
+    /** Textes (Texts) : interrupteur, explication, redémarrage, plus tard, inconnue, en attente, échec, coupée. */
     static final int T_SWITCH = 30, T_DETAIL = 31, T_RESTART_TITLE = 32, T_RESTART = 33, T_LATER = 34, T_UNKNOWN = 35,
-            T_WAITING = 36, T_FAILED = 37;
+            T_WAITING = 36, T_FAILED = 37, T_BLOCKED = 58;
 
     private static Handler worker;
     private static volatile Context app;
@@ -116,19 +122,23 @@ final class BridgeInstall {
      * @param shortcut numéro du raccourci installé, -1 si c'est l'origine
      * @param embedded numéro du pont embarqué dans cette Radio Dash
      * @param installed numéro noté à la dernière installation par Radio Dash, 0 s'il n'y en a pas
-     * @param safe la radio d'origine ne peut pas jouer (déjà remplacée, coupée, ou Radio Dash joue)
+     * @param safe la radio d'origine ne peut pas jouer (déjà remplacée, ou Radio Dash joue)
+     * @param off le service radio ou l'écran radio est désactivé (ancienne coupure de MG4Dash) : ce qui serait installé
+     *            par-dessus le serait aussi
      */
     static int decide(int car, boolean on, boolean neutral, int bridge, int shortcut, int embedded, int installed,
-            boolean safe, int failures) {
+            boolean safe, int failures, boolean off) {
         boolean ours = bridge >= 0 || shortcut >= 0;
         boolean supported = car == CAR_SWI68 || car == CAR_SWI133;
         // Table pas lue cette fois (erreur passagère) : ni installation ni retrait d'un pont qui marche
         if (car == CAR_UNREADABLE) return DO_NOTHING;
         if (!supported || !on || neutral) return ours ? DO_REMOVE : DO_NOTHING;
         if (embedded <= 0) return DO_NOTHING;
-        if (bridge == embedded && shortcut == embedded) return DO_NOTHING;
         // Retiré sans Radio Dash (à la main, mise à jour SAIC) : ne pas le remettre
         if (installed > 0 && (bridge < 0 || shortcut < 0)) return DO_FORGET;
+        // Coupé : rien à installer ni à remplacer tant qu'il n'est pas rallumé
+        if (off) return DO_BLOCKED;
+        if (bridge == embedded && shortcut == embedded) return DO_NOTHING;
         if (failures >= MAX_FAILURES) return DO_NOTHING;
         return safe || bridge >= 0 ? DO_INSTALL : DO_WAIT;
     }
@@ -251,13 +261,22 @@ final class BridgeInstall {
         int installed = p.getInt(INSTALLED, 0);
         int failures = failures(p, embedded);
         boolean on = p.getBoolean(ON, DEFAULT_ON);
-        boolean safe = bridge >= 0 || stockDisabled(pm) || playing(c);
-        int d = decide(car, on, neutral, bridge, shortcut, embedded, installed, safe, failures);
+        boolean off = disabled(pm, SERVICE) || disabled(pm, SCREEN);
+        boolean safe = bridge >= 0 || playing(c);
+        int d = decide(car, on, neutral, bridge, shortcut, embedded, installed, safe, failures, off);
         Log.i(TAG, "pont radio (" + why + ") : voiture " + car + ", pont " + bridge + ", raccourci " + shortcut + ", embarqué "
                 + embedded + ", installé par Radio Dash " + installed + (on ? "" : ", éteint") + (neutral ? ", mode neutre " + neutralRaw : "")
-                + (safe ? "" : ", la radio d'origine peut jouer") + " → " + d);
+                + (off ? ", radio d'origine désactivée" : "") + (safe ? "" : ", la radio d'origine peut jouer") + " → " + d);
         waiting = d == DO_WAIT;
         watchPlayback(c);
+        // Pont désactivé puis rallumé (ancienne coupure de MG4Dash) : l'accueil, la barre système et le combiné ne le
+        // retrouvent qu'après un soft reset
+        if (!off && p.getBoolean(BLOCKED, false)) {
+            SharedPreferences.Editor e = p.edit().remove(BLOCKED);
+            if (bridge >= 0) e.putBoolean(REBOOT, true).putBoolean(REBOOT_SHOWN, false);
+            e.apply();
+            if (bridge >= 0) Log.i(TAG, "pont radio rallumé : redémarrage de l'écran à proposer");
+        }
         switch (d) {
             case DO_INSTALL: {
                 String bridgeApk = car == CAR_SWI133 ? SWI133_APK : SWI68_APK;
@@ -293,6 +312,10 @@ final class BridgeInstall {
             }
             case DO_WAIT:
                 setState(p, ST_WAITING, "");
+                return;
+            case DO_BLOCKED:
+                if (bridge >= 0 && !p.getBoolean(BLOCKED, false)) p.edit().putBoolean(BLOCKED, true).apply();
+                setState(p, ST_BLOCKED, "");
                 return;
             default:
                 setState(p, failures >= MAX_FAILURES ? ST_FAILED : stateWhenIdle(car, on, bridge < 0),
@@ -377,10 +400,10 @@ final class BridgeInstall {
         }
     }
 
-    /** Service d'origine coupé (option de MG4Dash) : il ne peut pas jouer. */
-    private static boolean stockDisabled(PackageManager pm) {
+    /** Paquet désactivé (ancien réglage « Couper la radio d'origine » de MG4Dash) : ce qui est installé par-dessus l'est aussi. */
+    private static boolean disabled(PackageManager pm, String pkg) {
         try {
-            int s = pm.getApplicationEnabledSetting(SERVICE);
+            int s = pm.getApplicationEnabledSetting(pkg);
             return s == PackageManager.COMPONENT_ENABLED_STATE_DISABLED || s == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
                     || s == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED;
         } catch (Throwable t) {
