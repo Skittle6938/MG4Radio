@@ -107,7 +107,62 @@ public final class Palette {
     };
     private static final int TEXT_DARK = 0x141922;
 
+    // Style doux (Soft) de MG4Dash (themes_soft.xml) : {mgPanel, mgButtonPressed}, 24 fonds, sombre puis clair.
+    private static final int[][] SOFT = {
+            {0x131725, 0x2B3758},   // 0 Night
+            {0x15181C, 0x323943},   // 1 Black
+            {0x12181F, 0x2C394A},   // 2 Charcoal
+            {0x0D1A16, 0x1E3E32},   // 3 Forest
+            {0x251216, 0x572A36},   // 4 Burgundy
+            {0x0E191E, 0x233B49},   // 5 Slate
+            {0x0E191E, 0x233B46},   // 6 Petrol
+            {0x0C1A18, 0x1F3D3B},   // 7 Teal
+            {0x0E1A12, 0x203E2A},   // 8 Emerald
+            {0x111A0C, 0x273E1D},   // 9 Moss
+            {0x15190D, 0x373A1E},   // 10 Olive
+            {0x1B170F, 0x433622},   // 11 Sand
+            {0x1B170F, 0x433622},   // 12 Bronze
+            {0x1E160F, 0x4A3324},   // 13 Brown
+            {0x201511, 0x4E3126},   // 14 Rust
+            {0x261211, 0x562C2A},   // 15 DeepRed
+            {0x25111D, 0x552945},   // 16 Wine
+            {0x231124, 0x532851},   // 17 Plum
+            {0x1E1326, 0x472D5A},   // 18 Purple
+            {0x16152B, 0x373165},   // 19 Indigo
+            {0x121726, 0x2D365B},   // 20 Midnight
+            {0x0E191E, 0x233B48},   // 21 Steel
+            {0x15181C, 0x323943},   // 22 Graphite
+            {0x1B1710, 0x423628},   // 23 WarmGrey
+    };
+    private static final int[][] SOFT_LIGHT = {
+            {0xF8F8FB, 0xD0D6E7},   // 0 Night
+            {0xF9FAFB, 0xD3D8DF},   // 1 Black
+            {0xF8F8FB, 0xCED7E3},   // 2 Charcoal
+            {0xF6F9F7, 0xBEDDD2},   // 3 Forest
+            {0xFCF7F9, 0xE6D1D6},   // 4 Burgundy
+            {0xF5F9FA, 0xCAD8E4},   // 5 Slate
+            {0xF5F9FA, 0xC7D9E1},   // 6 Petrol
+            {0xF5F9FA, 0xBFDCD9},   // 7 Teal
+            {0xF6F9F7, 0xC1DDC9},   // 8 Emerald
+            {0xF7F9F4, 0xC8DCC0},   // 9 Moss
+            {0xF7F9F4, 0xD5D9B9},   // 10 Olive
+            {0xFAF8F5, 0xDFD5C4},   // 11 Sand
+            {0xFAF8F5, 0xDFD5C4},   // 12 Bronze
+            {0xFAF8F5, 0xE1D4C8},   // 13 Brown
+            {0xF9F8F8, 0xE3D3CC},   // 14 Rust
+            {0xFCF7F9, 0xE7D1D2},   // 15 DeepRed
+            {0xFCF7F9, 0xE6D0DF},   // 16 Wine
+            {0xFBF7FC, 0xE4D0E5},   // 17 Plum
+            {0xFBF7FC, 0xDED2E5},   // 18 Purple
+            {0xF8F8FB, 0xD6D4E9},   // 19 Indigo
+            {0xF8F8FB, 0xD3D5E8},   // 20 Midnight
+            {0xF5F9FA, 0xC7D9E2},   // 21 Steel
+            {0xF9FAFB, 0xD3D8DF},   // 22 Graphite
+            {0xFAF8F5, 0xE1D4C8},   // 23 WarmGrey
+    };
+
     private static final Map<Integer, Integer> MAP = new HashMap<>();
+    private static int bgIndex = 0;
     private static boolean lightMode = false;
     /** Thème clair publié par MG4Dash. */
     public static boolean isLight() { return lightMode; }
@@ -119,6 +174,48 @@ public final class Palette {
     public static boolean wideBar = false;
     /** Grand affichage de MG4Dash (12e champ) : la barre y est agrandie, réglage « barre large » ou non. */
     public static boolean bigDisplay = false;
+    /** Style doux (« Soft ») de MG4Dash (13e champ) : barre opaque sans bordure et coins très arrondis. */
+    public static boolean softStyle = false;
+    /** Accueil simple de MG4Dash (14e champ) : coins de la barre et de ses boutons alignés sur les cartes. */
+    public static boolean simpleHome = false;
+
+    /** Fond de la barre verticale (opaque en style doux, translucide en classique). */
+    public static int dockPanelColor() {
+        if (softStyle) return 0xFF000000 | (lightMode ? SOFT_LIGHT : SOFT)[bgIndex][0];
+        int rgb = identity ? ORIG[3] : (lightMode ? BG_LIGHT : BG)[bgIndex][3];
+        return (lightMode ? 0xE6000000 : 0xD9000000) | rgb;
+    }
+
+    /** Bordure de la barre verticale (transparente en style doux, 1 px en classique). */
+    public static int dockBorderColor() {
+        if (softStyle) return 0;
+        return 0xFF000000 | (identity ? ORIG[4] : (lightMode ? BG_LIGHT : BG)[bgIndex][4]);
+    }
+
+    /** Fond d'un bouton de la barre verticale au toucher (mgButtonPressed). */
+    public static int dockPressedColor() {
+        if (softStyle) return 0xFF000000 | (lightMode ? SOFT_LIGHT : SOFT)[bgIndex][1];
+        return 0xFF000000 | (identity ? ORIG[6] : (lightMode ? BG_LIGHT : BG)[bgIndex][6]);
+    }
+
+    /** Teinte des icônes au repos de la barre verticale. */
+    public static int dockIconTint() {
+        if (softStyle) return lightMode ? 0xFF3A424D : 0xFFCFD4DB;
+        if (lightMode) return bigDisplay ? 0xFF262E3B : 0xFF4A5466;
+        return bigDisplay ? 0xFFD3DAE4 : 0xFFA0AEC0;
+    }
+
+    /** Rayon des coins de la barre verticale, en dp. */
+    public static int dockBarRadiusDp() {
+        if (softStyle) return simpleHome ? 36 : 48;
+        return simpleHome ? 14 : 20;
+    }
+
+    /** Rayon des coins des boutons de la barre verticale, en dp. */
+    public static int dockCellRadiusDp() {
+        if (softStyle) return simpleHome ? 36 : 32;
+        return simpleHome ? 14 : 16;
+    }
 
     /**
      * Agrandissement de la barre verticale, comme Dock.wideFactor de MG4Dash : 213 / 160 en Grand affichage ou avec la
@@ -208,6 +305,8 @@ public final class Palette {
         loaded = v;
         int b = 0, a = 0;
         boolean lm = false;
+        softStyle = false;
+        simpleHome = false;
         try {
             String[] p = (none ? "0,0" : v).split(",");
             b = id(p, 0, BG.length, DEFAULT_BG);
@@ -218,11 +317,14 @@ public final class Palette {
             wideBar = p.length > 5 && "1".equals(p[5].trim());
             rightBar = p.length > 6 && "1".equals(p[6].trim());
             bigDisplay = p.length > 11 && "1".equals(p[11].trim());
+            softStyle = p.length > 12 && "1".equals(p[12].trim());
+            simpleHome = p.length > 13 && "1".equals(p[13].trim());
             fogHidden = p.length > 8 && "1".equals(p[8].trim());
             aaChoice = -1; aaApp = null;
             if (p.length > 9) aaChoice = Math.max(0, Math.min(2, Integer.parseInt(p[9].trim())));
             if (aaChoice == 2 && p.length > 10 && !p[10].trim().isEmpty()) aaApp = p[10].trim();
         } catch (Throwable ignored) {}
+        bgIndex = b;
         lightMode = lm;
         identity = none;
         MAP.clear();
@@ -312,6 +414,8 @@ public final class Palette {
      */
     private static final int STAR_TAG = 0x7f7a0010;
     private static final int STAR_BADGE_TAG = 0x7f7a0011;
+    /** Vue (et ses enfants) déjà colorée aux couleurs exactes du thème (ex. barre verticale) : ignorée par recolor(). */
+    public static final int SKIP_RECOLOR_TAG = 0x7f7a0012;
 
     public static void tintStars(View v) {
         if (v == null) return;
@@ -361,6 +465,7 @@ public final class Palette {
         // dans le thème. Recolorés, le blanc du fond d'un logo passait en foncé dans le thème clair (fond Noir) : bande
         // sombre sur la gauche des logos qui ne sont pas des plaques (15/12/2026).
         if (Immersive.TAG_HOLDER.equals(v.getTag())) return;
+        if (Boolean.TRUE.equals(v.getTag(SKIP_RECOLOR_TAG))) return;
         try {
             Drawable bg = v.getBackground();
             if (bg != null && !done.contains(bg)) {

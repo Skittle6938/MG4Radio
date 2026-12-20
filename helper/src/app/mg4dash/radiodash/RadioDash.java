@@ -405,11 +405,20 @@ public final class RadioDash {
     /** La place du bouton antibrouillards est gardée en haut de la barre (à gauche, bouton non masqué). */
     private static boolean fogRoom() { return !Palette.rightBar && !Palette.fogHidden; }
 
+    private static android.graphics.drawable.StateListDrawable dockCellBg(Context c) {
+        int r = Palette.dockCellRadiusDp();
+        android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_pressed}, panel(c, Palette.dockPressedColor(), r, Color.TRANSPARENT));
+        s.addState(new int[0], panel(c, Color.TRANSPARENT, r, Color.TRANSPARENT));
+        return s;
+    }
+
     private static void installVerticalDock(final Activity a, ViewGroup content) {
         LinearLayout bar = new LinearLayout(a);
         bar.setTag("rd_dock");
+        bar.setTag(Palette.SKIP_RECOLOR_TAG, Boolean.TRUE);
         bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setBackground(panel(a, PANEL, 20));
+        bar.setBackground(panel(a, Palette.dockPanelColor(), Palette.dockBarRadiusDp(), Palette.dockBorderColor()));
         bar.setPadding(dp(a, 4), dp(a, 4), dp(a, 4), dp(a, 6));
         bar.setElevation(dp(a, 6));
         // Place du bouton antibrouillards en haut à gauche ; à droite, ou quand MG4Dash masque le bouton (menu de
@@ -420,6 +429,7 @@ public final class RadioDash {
                 {"rd_ic_settings", "com.saicmotor.settings/.ui.MainActivity"},
                 {"rd_ic_projection", Palette.projectionTarget()},
                 {"rd_ic_phone", DASH + "/.pages.PhoneActivity"},
+                {"rd_ic_fan", DASH + "/.pages.ClimateActivity"},
                 {"rd_ic_bolt", DASH + "/.pages.EnergyActivity"},
                 {"rd_ic_car", DASH + "/.pages.VehicleActivity"},
                 {"rd_ic_home", "home"},
@@ -428,14 +438,14 @@ public final class RadioDash {
             FrameLayout cell = new FrameLayout(a);
             cell.setClickable(true);
             cell.setFocusable(true);
-            cell.setBackground(panel(a, Color.TRANSPARENT, 16));
+            cell.setBackground(dockCellBg(a));
             ImageView icon = new ImageView(a);
             int res = a.getResources().getIdentifier(it[0], "drawable", a.getPackageName());
             android.graphics.drawable.Drawable own = it[0].equals("rd_ic_projection") ? projectionIcon(a) : null;
             if (own != null) icon.setImageDrawable(own);
             else {
                 if (res != 0) icon.setImageResource(res);
-                icon.setColorFilter(Palette.map(SUB));
+                icon.setColorFilter(Palette.dockIconTint());
             }
             // Comme MG4Dash (Dock.buildVertical) : voiture et maison, dessins plus plats, agrandies et recentrées
             // (voiture dessinée de y=5 à 21, maison de 3 à 20 dans leur cadre de 24), projection plus petite
@@ -451,7 +461,12 @@ public final class RadioDash {
                     @Override public boolean onDown(android.view.MotionEvent e) { return true; }
                 });
                 cell.setOnTouchListener(new View.OnTouchListener() {
-                    @Override public boolean onTouch(View v, android.view.MotionEvent ev) { return gd.onTouchEvent(ev); }
+                    @Override public boolean onTouch(View v, android.view.MotionEvent ev) {
+                        int act = ev.getActionMasked();
+                        if (act == android.view.MotionEvent.ACTION_DOWN) v.setPressed(true);
+                        else if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) v.setPressed(false);
+                        return gd.onTouchEvent(ev);
+                    }
                 });
             } else {
                 cell.setOnClickListener(new View.OnClickListener() {

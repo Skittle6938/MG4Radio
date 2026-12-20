@@ -218,4 +218,80 @@ public class PaletteTest {
         assertEquals(0, Palette.aaChoice);
         assertNull(Palette.aaApp);
     }
+
+    @Test public void softStyleAndSimpleHomeFollowFields12And13WithBackwardCompat() {
+        // 12-field string (older MG4Dash): defaults to false
+        Palette.apply("1,23,0,1,0,0,0,0,0,0,,0");
+        assertFalse(Palette.softStyle);
+        assertFalse(Palette.simpleHome);
+        assertEquals(20, Palette.dockBarRadiusDp());
+        assertEquals(16, Palette.dockCellRadiusDp());
+        assertEquals(0xD9121214, Palette.dockPanelColor());
+        assertEquals(0xFF2A2A2F, Palette.dockBorderColor());
+        assertEquals(0xFF2A2A31, Palette.dockPressedColor());
+        assertEquals(0xFFA0AEC0, Palette.dockIconTint());
+
+        // Classic Dark + bigDisplay + simpleHome
+        Palette.apply("1,23,0,1,0,0,0,0,0,0,,1,0,1");
+        assertFalse(Palette.softStyle);
+        assertTrue(Palette.simpleHome);
+        assertEquals(14, Palette.dockBarRadiusDp());
+        assertEquals(14, Palette.dockCellRadiusDp());
+        assertEquals(0xFFD3DAE4, Palette.dockIconTint());
+
+        // Classic Light + normal / bigDisplay
+        Palette.apply("0,23,1,1,0,0,0,0,0,0,,0,0,0");
+        assertEquals(0xE6F5F7FC, Palette.dockPanelColor());
+        assertEquals(0xFF9DAFE7, Palette.dockBorderColor());
+        assertEquals(0xFFB1C0EC, Palette.dockPressedColor());
+        assertEquals(0xFF4A5466, Palette.dockIconTint());
+        Palette.apply("0,23,1,1,0,0,0,0,0,0,,1,0,0");
+        assertEquals(0xFF262E3B, Palette.dockIconTint());
+
+        // Soft Dark (Night = 0) + normal, then simpleHome
+        Palette.apply("0,23,0,1,0,0,0,0,0,0,,0,1,0");
+        assertTrue(Palette.softStyle);
+        assertFalse(Palette.simpleHome);
+        assertEquals(0xFF131725, Palette.dockPanelColor());
+        assertEquals(0, Palette.dockBorderColor());
+        assertEquals(0xFF2B3758, Palette.dockPressedColor());
+        assertEquals(0xFFCFD4DB, Palette.dockIconTint());
+        assertEquals(48, Palette.dockBarRadiusDp());
+        assertEquals(32, Palette.dockCellRadiusDp());
+
+        Palette.apply("1,23,0,1,0,0,0,0,0,0,,1,1,1");
+        assertTrue(Palette.softStyle);
+        assertTrue(Palette.simpleHome);
+        assertEquals(0xFF15181C, Palette.dockPanelColor());
+        assertEquals(0, Palette.dockBorderColor());
+        assertEquals(0xFF323943, Palette.dockPressedColor());
+        assertEquals(0xFFCFD4DB, Palette.dockIconTint());
+        assertEquals(36, Palette.dockBarRadiusDp());
+        assertEquals(36, Palette.dockCellRadiusDp());
+
+        // Soft Light (Black = 1, Forest = 3)
+        Palette.apply("1,23,1,1,0,0,0,0,0,0,,0,1,0");
+        assertEquals(0xFFF9FAFB, Palette.dockPanelColor());
+        assertEquals(0, Palette.dockBorderColor());
+        assertEquals(0xFFD3D8DF, Palette.dockPressedColor());
+        assertEquals(0xFF3A424D, Palette.dockIconTint());
+        assertEquals(48, Palette.dockBarRadiusDp());
+        assertEquals(32, Palette.dockCellRadiusDp());
+
+        Palette.apply("3,23,1,1,0,0,0,0,0,0,,0,1,1");
+        assertEquals(0xFFF6F9F7, Palette.dockPanelColor());
+        assertEquals(0xFFBEDDD2, Palette.dockPressedColor());
+        assertEquals(36, Palette.dockBarRadiusDp());
+        assertEquals(36, Palette.dockCellRadiusDp());
+
+        // Climate icon size in vertical bar (34 dp normal, 45 dp wide/big)
+        assertEquals(34, Palette.barIconDp("rd_ic_fan"));
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,1,0");
+        assertEquals(45, Palette.barIconDp("rd_ic_fan"));
+
+        // Reset when missing / null
+        Palette.apply(null);
+        assertFalse(Palette.softStyle);
+        assertFalse(Palette.simpleHome);
+    }
 }
