@@ -41,9 +41,9 @@ itself, with no confirmation screen (it runs in the system uid): `helper/src/app
   (`BridgeInstall.DEFAULT_ON`; it was off during the trial, betas 16 to 19). Turned off, Radio Dash removes both and
   installs nothing again, and the switch stays off.
 - While the stock radio service or screen is disabled (MG4Dash's former "Switch off the stock radio" setting), nothing
-  is installed: an update installed over a disabled package stays disabled. A bridge seen disabled then enabled again
-  asks for the screen restart, like an install. If the bridge is removed without Radio Dash (by hand, SAIC update) or goes neutral, it is not
-  put back and the switch turns off.
+  is installed: the install would switch it back on, then that setting would switch it off again, bridge included. A
+  bridge seen disabled then enabled again asks for the screen restart, like an install. If the bridge is removed
+  without Radio Dash (by hand, SAIC update) or goes neutral, it is not put back and the switch turns off.
 
 Safety: every call is caught and answers a neutral value. The bridge goes neutral (stock-like empty answers) and tells
 Radio Dash when the factory service's function table differs from the known ones, or when a caller app dies three

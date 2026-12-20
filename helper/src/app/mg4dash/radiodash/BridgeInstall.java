@@ -37,15 +37,16 @@ import java.util.concurrent.TimeUnit;
  *
  * Quand : à l'allumage et après une mise à jour de Radio Dash (BridgeReceiver), au démarrage de sa session média
  * (MG4Dash la relie dès l'allumage) et de son écran. Installation et retrait sans écran de confirmation (Radio Dash
- * tourne en uid system). La première installation se fait seulement quand la radio d'origine ne peut pas jouer :
- * Radio Dash en lecture (elle a alors le focus audio) ; sinon elle attend la prochaine lecture de Radio Dash. Tant que
- * le service radio ou l'écran radio est désactivé (l'ancien réglage « Couper la radio d'origine » de MG4Dash), rien
- * n'est installé : ce qui est installé par-dessus un paquet désactivé l'est aussi. Un pont déjà en place qu'on rallume
- * demande ensuite un soft reset, comme une installation. Le pont n'est remplacé que quand son numéro change
- * (bridge/VERSION, méta-donnée « radiodash.bridge »). Après une installation ou un retrait, l'écran de Radio Dash dit
- * une fois de faire un soft reset de l'écran (l'accueil, la barre système et le combiné ne retrouvent la radio
- * qu'après) ; la page de réglages le rappelle tant qu'il n'est pas fait. Radio Dash ne redémarre jamais l'écran
- * elle-même : après pm.reboot, l'écran d'une voiture est resté noir jusqu'au soft reset (MG4Radio #30).
+ * tourne en uid system). La première installation se fait seulement quand la radio d'origine ne peut pas jouer : Radio
+ * Dash en lecture (elle a alors le focus audio) ; sinon elle attend la prochaine lecture de Radio Dash. Tant que le
+ * service radio ou l'écran radio est désactivé (l'ancien réglage « Couper la radio d'origine » de MG4Dash), rien n'est
+ * installé : l'installation le rallumerait (Android 9 rallume un paquet système mis à jour), puis ce réglage le
+ * recouperait, pont compris. Un pont déjà en place qu'on rallume demande ensuite un soft reset, comme une installation.
+ * Le pont n'est remplacé que quand son numéro change (bridge/VERSION, méta-donnée « radiodash.bridge »). Après une
+ * installation ou un retrait, l'écran de Radio Dash dit une fois de faire un soft reset de l'écran (l'accueil, la barre
+ * système et le combiné ne retrouvent la radio qu'après) ; la page de réglages le rappelle tant qu'il n'est pas fait.
+ * Radio Dash ne redémarre jamais l'écran elle-même : après pm.reboot, l'écran d'une voiture est resté noir jusqu'au
+ * soft reset (MG4Radio #30).
  *
  * L'interrupteur « Remplacer la radio d'origine » (page de réglages) est allumé par défaut sur SWI68 et SWI133 depuis la
  * 1.6.5 bêta 20 ({@link #DEFAULT_ON}) : choix du propriétaire du 20/12/2026, après les essais, le pont devient le seul
@@ -123,8 +124,8 @@ final class BridgeInstall {
      * @param embedded numéro du pont embarqué dans cette Radio Dash
      * @param installed numéro noté à la dernière installation par Radio Dash, 0 s'il n'y en a pas
      * @param safe la radio d'origine ne peut pas jouer (déjà remplacée, ou Radio Dash joue)
-     * @param off le service radio ou l'écran radio est désactivé (ancienne coupure de MG4Dash) : ce qui serait installé
-     *            par-dessus le serait aussi
+     * @param off le service radio ou l'écran radio est désactivé (ancien réglage « Couper » de MG4Dash, qui recouperait
+     *            le pont après son installation)
      */
     static int decide(int car, boolean on, boolean neutral, int bridge, int shortcut, int embedded, int installed,
             boolean safe, int failures, boolean off) {
@@ -400,7 +401,7 @@ final class BridgeInstall {
         }
     }
 
-    /** Paquet désactivé (ancien réglage « Couper la radio d'origine » de MG4Dash) : ce qui est installé par-dessus l'est aussi. */
+    /** Paquet désactivé (ancien réglage « Couper la radio d'origine » de MG4Dash). */
     private static boolean disabled(PackageManager pm, String pkg) {
         try {
             int s = pm.getApplicationEnabledSetting(pkg);
