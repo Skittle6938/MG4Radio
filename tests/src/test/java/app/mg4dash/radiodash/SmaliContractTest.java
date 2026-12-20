@@ -112,4 +112,84 @@ public class SmaliContractTest {
                             Pattern.DOTALL).matcher(body).find());
         }
     }
+
+    /**
+     * SWI68 R59 / SWI165 (issues #30, #33) :
+     * 1. RadioStationManager.seek(Z) doit armer onTunerSearchStarted() avant de lancer RadioStationManager$3,
+     *    et RadioStationManager$3.onPostExecute() ne doit plus le rappeler tardivement ;
+     * 2. RadioService.notifyTunerSearchStarted() doit retirer msg 4 avant de le poster à 8000 ms (0x1f40),
+     *    et notifyTunerSearchFinished() doit aussi retirer msg 4 ;
+     * 3. InternalRadioCallback.onProgramInfoChanged() ne doit PAS retirer msg 4 dans :cond_1 (sinon un
+     *    callback hors bande comme 0 kHz laisse mSearching=true sans timeout), mais doit filtrer la
+     *    fréquence via checkAvailableChannel (access$3500) dans :cond_6 puis retirer msg 4 juste après ;
+     * 4. FmAmScan.poll (RadioDash.java) doit attendre au moins 9500 ms tant que la recherche en cours n'a
+     *    pas déplacé la fréquence (lastMove <= lastSeek).
+     */
+    @Test public void seekArmsBeforeTunerCallClearsMsg4AndFiltersInvalidChannel() throws Exception {
+        String mgr = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/manager/RadioStationManager.smali"));
+        int seekStart = mgr.indexOf(".method public seek(Z)V");
+        assertTrue("RadioStationManager.seek(Z) introuvable", seekStart >= 0);
+        String seekBody = mgr.substring(seekStart, mgr.indexOf(".end method", seekStart));
+        assertTrue("seek(Z) doit appeler mRadioStationManagerListener.onTunerSearchStarted() avant RadioStationManager$3",
+                Pattern.compile("checkStatusNormal\\(\\)Z\\s+move-result v0\\s+if-eqz v0, :cond_1.*?"
+                                + "mRadioStationManagerListener:Lcom/saicmotor/radio/manager/RadioStationManager\\$RadioStationManagerListener;\\s+"
+                                + "if-eqz v0, :cond_2\\s+"
+                                + "invoke-interface \\{v0\\}, Lcom/saicmotor/radio/manager/RadioStationManager\\$RadioStationManagerListener;->onTunerSearchStarted\\(\\)V\\s+"
+                                + ":cond_2.*?new-instance v0, Lcom/saicmotor/radio/manager/RadioStationManager\\$3;",
+                        Pattern.DOTALL).matcher(seekBody).find());
+
+        String task = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/manager/RadioStationManager$3.smali"));
+        int postStart = task.indexOf(".method protected onPostExecute(Ljava/lang/Void;)V");
+        assertTrue("RadioStationManager$3.onPostExecute introuvable", postStart >= 0);
+        String postBody = task.substring(postStart, task.indexOf(".end method", postStart));
+        assertTrue("RadioStationManager$3.onPostExecute ne doit plus appeler onTunerSearchStarted()",
+                !Pattern.compile("^\\s*invoke-.*onTunerSearchStarted", Pattern.MULTILINE).matcher(postBody).find());
+
+        String svc = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/service/RadioService.smali"));
+        int startedIdx = svc.indexOf(".method private notifyTunerSearchStarted()V");
+        assertTrue("notifyTunerSearchStarted introuvable", startedIdx >= 0);
+        String startedBody = svc.substring(startedIdx, svc.indexOf(".end method", startedIdx));
+        assertTrue("notifyTunerSearchStarted doit retirer msg 4 et poster avec délai 8000 ms (0x1f40)",
+                Pattern.compile("const/4 v0, 0x4.*?mHandler:Landroid/os/Handler;\\s+"
+                                + "invoke-virtual \\{v1, v0\\}, Landroid/os/Handler;->removeMessages\\(I\\)V\\s+"
+                                + "const/4 v1, 0x0\\s+const/16 v2, 0x1f40\\s+.*?"
+                                + "sendMessage\\(ILjava/lang/Object;I\\)V",
+                        Pattern.DOTALL).matcher(startedBody).find());
+
+        int finishedIdx = svc.indexOf(".method private notifyTunerSearchFinished()V");
+        assertTrue("notifyTunerSearchFinished introuvable", finishedIdx >= 0);
+        String finishedBody = svc.substring(finishedIdx, svc.indexOf(".end method", finishedIdx));
+        assertTrue("notifyTunerSearchFinished doit retirer msg 2 et msg 4",
+                Pattern.compile("const/4 v1, 0x2.*?removeMessages\\(I\\)V.*?const/4 v1, 0x4\\s+invoke-virtual \\{v0, v1\\}, Landroid/os/Handler;->removeMessages\\(I\\)V",
+                        Pattern.DOTALL).matcher(finishedBody).find());
+
+        String cb = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/service/RadioService$InternalRadioCallback.smali"));
+        int onProgStart = cb.indexOf(".method public onProgramInfoChanged(");
+        assertTrue("onProgramInfoChanged introuvable", onProgStart >= 0);
+        String onProg = cb.substring(onProgStart, cb.indexOf(".end method", onProgStart));
+        int cond1Idx = onProg.indexOf(":cond_1");
+        int cond2Idx = onProg.indexOf(":cond_2", cond1Idx);
+        assertTrue(":cond_1/:cond_2 introuvables dans onProgramInfoChanged", cond1Idx >= 0 && cond2Idx > cond1Idx);
+        String cond1Body = onProg.substring(cond1Idx, cond2Idx);
+        assertTrue("onProgramInfoChanged (:cond_1) ne doit plus retirer msg 4 avant checkAvailableChannel",
+                !Pattern.compile("^\\s*invoke-.*removeMessages", Pattern.MULTILINE).matcher(cond1Body).find());
+        assertTrue("onProgramInfoChanged (:cond_6) doit filtrer via checkAvailableChannel (access$3500) puis retirer msg 4",
+                Pattern.compile(":cond_6.*?getSearchStatus\\(\\)Z\\s+move-result p1\\s+if-eqz p1, :cond_11.*?"
+                                + "access\\$300\\(Lcom/saicmotor/radio/service/RadioService;\\)I\\s+move-result v7\\s+"
+                                + "invoke-static \\{p1, v7, v0\\}, Lcom/saicmotor/radio/service/RadioService;->access\\$3500\\(Lcom/saicmotor/radio/service/RadioService;II\\)Z\\s+"
+                                + "move-result p1\\s+if-eqz p1, :cond_11.*?"
+                                + "access\\$2000\\(Lcom/saicmotor/radio/service/RadioService;\\)Landroid/os/Handler;\\s+move-result-object p1\\s+"
+                                + "const/4 v7, 0x4\\s+invoke-virtual \\{p1, v7\\}, Landroid/os/Handler;->removeMessages\\(I\\)V.*?"
+                                + "access\\$2302",
+                        Pattern.DOTALL).matcher(onProg).find());
+
+        String dash = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java"));
+        assertTrue("FmAmScan.poll doit utiliser des délais fixes (2s AM / 5s FM), attendre 9_500 ms pendant un seek en cours et garder named sur lastMove > lastSeek",
+                dash.contains("int waitMs = band == 0 ? 2_000 : 5_000;")
+                        && dash.contains("boolean named = lastMove > lastSeek && ps != null && now - lastMove > MIN_LISTEN_MS && now - lastSeek > MIN_LISTEN_MS;")
+                        && dash.contains("long need = lastMove > lastSeek ? waitMs : Math.max(waitMs, 9_500);")
+                        && dash.contains("if (named || now - lastMove > need && now - lastSeek > need)")
+                        && !dash.contains("seekWaitControl")
+                        && !dash.contains("rd_scan_wait"));
+    }
 }

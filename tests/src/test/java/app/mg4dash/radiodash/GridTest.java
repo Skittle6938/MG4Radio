@@ -20,7 +20,7 @@ public class GridTest {
         for (int n : new int[]{9, 10, 15, 16, 40}) assertArrayEquals("stations " + n, new int[]{5, 3}, Grid.shape(WIDE, TILE, n));
     }
 
-    /** Aucune station : le message d'aide, la grille garde sa forme ordinaire (le réglage « Écoute » aussi). */
+    /** Aucune station : le message d'aide, la grille garde sa forme ordinaire. */
     @Test public void noStationKeepsTheUsualShape() {
         assertArrayEquals(new int[]{5, 3}, Grid.shape(WIDE, TILE, 0));
     }
@@ -46,11 +46,10 @@ public class GridTest {
         assertTrue(Grid.shape(WIDE, 0, 4)[0] > 0);
     }
 
-    /** RadioDash place les cases et le réglage « Écoute » d'après la même forme, et remplit 2 ou 3 rangées. */
+    /** RadioDash place les cases d'après la même forme, et remplit 2 ou 3 rangées. */
     @Test public void renderUsesTheShape() throws Exception {
         String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
         assertTrue(src.contains("int[] shape = Grid.shape(grid.getWidth(), dp(a, Grid.TILE_DP), list.size());"));
-        assertTrue(src.contains("int w = (grid.getWidth() - 2 * dp(a, 5) * shape[0]) / shape[0];"));
         assertTrue(src.contains("COLUMNS = shape[0];"));
         assertTrue(src.contains("int fit = (visible - 2) / rows - 2 * gap - dp(a, 14) - labelH;"));
         assertTrue(!src.contains("dp(a, 215)"));

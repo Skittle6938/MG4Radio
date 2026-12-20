@@ -2547,6 +2547,13 @@
     invoke-virtual {v0, v1}, Landroid/os/Handler;->removeMessages(I)V
 
     :cond_0
+    # MG4Radio : nettoyer aussi MSG_DELAY_CANCEL_SEEK (4) à la fin d'un seek (issues #30, #33).
+    iget-object v0, p0, Lcom/saicmotor/radio/service/RadioService;->mHandler:Landroid/os/Handler;
+
+    const/4 v1, 0x4
+
+    invoke-virtual {v0, v1}, Landroid/os/Handler;->removeMessages(I)V
+
     return-void
 .end method
 
@@ -2573,9 +2580,14 @@
     :cond_0
     const/4 v0, 0x4
 
+    # MG4Radio : annuler un éventuel timeout seek précédent (msg 4) et porter le délai à 8000 ms (0x1f40) au lieu de 1000 ms (issues #30, #33).
+    iget-object v1, p0, Lcom/saicmotor/radio/service/RadioService;->mHandler:Landroid/os/Handler;
+
+    invoke-virtual {v1, v0}, Landroid/os/Handler;->removeMessages(I)V
+
     const/4 v1, 0x0
 
-    const/16 v2, 0x3e8
+    const/16 v2, 0x1f40
 
     .line 951
     invoke-direct {p0, v0, v1, v2}, Lcom/saicmotor/radio/service/RadioService;->sendMessage(ILjava/lang/Object;I)V

@@ -591,7 +591,6 @@ public final class RadioDash {
                 moved |= gearButton(a);
                 moved |= controlsRow(a);
                 moved |= alignFavsTop(a);
-                moved |= alignWait(a);
                 if (band == 4) dabInfo(a);   // canal posé dès que la radio écrit le multiplex, pas au rafraîchissement suivant
                 // Dimensions changées : on saute cette image, la suivante est juste. Jamais plus de 8 de suite : une
                 // mise en page qui ne se stabilise pas laissait l'écran noir
@@ -1496,9 +1495,7 @@ public final class RadioDash {
             status.setSingleLine(true);
             status.setEllipsize(android.text.TextUtils.TruncateAt.END);
             status.setPadding(dp(a, 12), 0, 0, 0);
-            row.addView(status, new LinearLayout.LayoutParams(-2, -2));
-            row.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
-            row.addView(seekWaitControl(a));
+            row.addView(status, new LinearLayout.LayoutParams(0, -2, 1f));
             box.addView(row, new FrameLayout.LayoutParams(-1, -1));
             // Même hauteur que les onglets DAB / FM / AM (64 dp), plus faciles à toucher ; alignFavsTop cale ensuite
             // le haut des stations sur celui du lecteur
@@ -1511,9 +1508,6 @@ public final class RadioDash {
         if (title.getVisibility() != View.GONE) title.setVisibility(View.GONE);
         paintModeButtons(a);
         scanUi(a);
-        View wait = decor.findViewWithTag("rd_scan_wait");
-        int vis = !favOnly && band != 4 ? View.VISIBLE : View.GONE;
-        if (wait != null && wait.getVisibility() != vis) wait.setVisibility(vis);
     }
     private static CharSequence favsTitle;
     private static final int HEAD_DP = 64;
@@ -1579,33 +1573,6 @@ public final class RadioDash {
         return moved;
     }
 
-    /**
-     * Réglage « Écoute » calé sur la dernière colonne de cases en dessous, d'après leur position réelle (la largeur
-     * des cases est arrondie et la rangée garde quelques pixels à droite).
-     * @return true si la mise en page a changé
-     */
-    private static boolean alignWait(Activity a) {
-        View decor = a.getWindow().getDecorView();
-        View wait = decor.findViewWithTag("rd_scan_wait");
-        View grid = decor.findViewWithTag("rd_favs_grid");
-        if (wait == null || wait.getVisibility() != View.VISIBLE || !(wait.getParent() instanceof View)
-                || !(grid instanceof ViewGroup) || ((ViewGroup) grid).getChildCount() == 0) return false;
-        View first = ((ViewGroup) grid).getChildAt(0);
-        if (!(first instanceof ViewGroup) || ((ViewGroup) first).getChildCount() < COLUMNS) return false;
-        View last = ((ViewGroup) first).getChildAt(COLUMNS - 1);
-        View row = (View) wait.getParent();
-        if (last.getWidth() <= 0 || row.getWidth() <= 0) return false;
-        int[] l = new int[2], r = new int[2];
-        last.getLocationInWindow(l);
-        row.getLocationInWindow(r);
-        int end = r[0] + row.getWidth() - (l[0] + last.getWidth());
-        boolean moved = false;
-        if (end >= 0 && row.getPaddingEnd() != end) { row.setPaddingRelative(row.getPaddingStart(), 0, end, 0); moved = true; }
-        ViewGroup.LayoutParams lp = wait.getLayoutParams();
-        if (lp.width != last.getWidth()) { lp.width = last.getWidth(); wait.setLayoutParams(lp); moved = true; }
-        return moved;
-    }
-
     /** Libellé du bouton Scan, fréquence et nombre de stations trouvées (le cadran du bas suit la fréquence). */
     private static void scanUi(Activity a) {
         View decor = a.getWindow().getDecorView();
@@ -1624,44 +1591,6 @@ public final class RadioDash {
         }
     }
 
-    private static final String SEEK_WAIT_KEY = "rd_seek_wait_s";
-    private static final int SEEK_WAIT_MIN = 1, SEEK_WAIT_MAX = 15, SEEK_WAIT_DEFAULT = 5;
-
-    private static int seekWaitSeconds(Context c) {
-        return c.getSharedPreferences("radio_dash", Context.MODE_PRIVATE).getInt(SEEK_WAIT_KEY, SEEK_WAIT_DEFAULT);
-    }
-
-    /** Temps d'écoute maximal de chaque station pendant le scan : « Écoute ◀ 5 s ▶ », de 1 à 15 s. */
-    private static View seekWaitControl(final Activity a) {
-        LinearLayout box = new LinearLayout(a);
-        box.setTag("rd_scan_wait");
-        box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setBackground(panel(a, BUTTON, 12, BORDER));
-        box.setPadding(dp(a, 12), 0, 0, 0);
-        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(-2, dp(a, 52));
-        boxLp.setMarginStart(dp(a, 12));
-        box.setLayoutParams(boxLp);
-        TextView label = text(a, tr(13), 15, SUB);
-        label.setSingleLine(true);
-        box.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
-        final TextView value = text(a, seekWaitSeconds(a) + " s", 17, TEXT);
-        value.setGravity(Gravity.CENTER);
-        for (final int step : new int[]{-1, 1}) {
-            TextView arrow = text(a, step < 0 ? "◀" : "▶", 17, TEXT);
-            arrow.setGravity(Gravity.CENTER);
-            arrow.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    int w = Math.max(SEEK_WAIT_MIN, Math.min(SEEK_WAIT_MAX, seekWaitSeconds(a) + step));
-                    a.getSharedPreferences("radio_dash", Context.MODE_PRIVATE).edit().putInt(SEEK_WAIT_KEY, w).apply();
-                    value.setText(w + " s");
-                }
-            });
-            if (step > 0) box.addView(value, new LinearLayout.LayoutParams(dp(a, 44), -1));
-            box.addView(arrow, new LinearLayout.LayoutParams(dp(a, 42), -1));
-        }
-        return box;
-    }
-
     /** Scan en cours (FM / AM), ou null. */
     private static FmAmScan scan;
 
@@ -1669,7 +1598,7 @@ public final class RadioDash {
      * Scan de la bande FM / AM. Le scan de la radio passe par startBackgroundScan, refusé par le tuner (« scan ret ->
      * false » sur SWI69), et ne remplissait pas la liste AM sur SWI68 : on enchaîne donc les recherches de la station
      * suivante depuis le bas de la bande. Chaque station où la recherche s'arrête est ajoutée à la liste ; en FM on
-     * passe à la suivante dès que son nom RDS est connu, sinon après le temps d'écoute réglé. Scan complet (revenu en
+     * passe à la suivante dès que son nom RDS est connu, sinon après 5 s (2 s en AM). Scan complet (revenu en
      * bas de bande) : les stations connues qui n'ont pas été retrouvées sont retirées, sauf les favoris. À la fin, ou
      * sur « Arrêter », retour à la station d'avant ; une station choisie pendant le scan l'arrête sans y revenir.
      */
@@ -1702,15 +1631,16 @@ public final class RadioDash {
                 boolean wrapped = band == 0 ? highest > AM_MIN + 100 && ch >= 0 && ch < highest - 100
                         : highest > FM_MIN + 1000 && ch >= 0 && ch < highest - 1000;
                 if (ch > highest) highest = ch;
-                int waitMs = seekWaitSeconds(a) * 1000;
+                int waitMs = band == 0 ? 2_000 : 5_000;
                 // Départ : bas de bande accordé, la recherche part tout de suite (pas d'écoute sur la butée)
                 if (lastSeek == started) { seek(); lastSeek = now; scanUi(a); main.postDelayed(this, POLL_MS); return; }
                 if (wrapped) { finish(true, true); return; }
                 if (now - lastMove > STILL_MS + waitMs || now - started > MAX_MS) { finish(false, true); return; }
-                // FM : le temps réglé est un maximum pour capter le nom RDS : une fois le nom connu, station suivante
+                // FM : 5 s max pour capter le nom RDS : une fois le nom connu, station suivante ; AM : 2 s
                 String ps = band == 0 ? null : rdsName(storage, ch);
-                boolean named = ps != null && now - lastMove > MIN_LISTEN_MS && now - lastSeek > MIN_LISTEN_MS;
-                if (named || now - lastMove > waitMs && now - lastSeek > waitMs) {
+                boolean named = lastMove > lastSeek && ps != null && now - lastMove > MIN_LISTEN_MS && now - lastSeek > MIN_LISTEN_MS;
+                long need = lastMove > lastSeek ? waitMs : Math.max(waitMs, 9_500);
+                if (named || now - lastMove > need && now - lastSeek > need) {
                     // La recherche s'est arrêtée ici (pas le point de départ) : une station
                     if (lastMove > lastSeek && lastSeek > started && ch >= min && ch <= max && seen.add(ch)) {
                         Stations.found(a, band, ch);
@@ -1993,12 +1923,6 @@ public final class RadioDash {
         // Colonnes et rangées visibles : jusqu'à 8 stations, 2 rangées de 4 grandes cases (MG4Radio #21)
         int[] shape = Grid.shape(grid.getWidth(), dp(a, Grid.TILE_DP), list.size());
         final boolean bigTiles = shape[1] == 2;
-        // Réglage « Écoute » de l'en-tête : largeur d'une case, au-dessus de la dernière colonne
-        View wait = a.getWindow().getDecorView().findViewWithTag("rd_scan_wait");
-        if (wait != null && wait.getLayoutParams() != null) {
-            int w = (grid.getWidth() - 2 * dp(a, 5) * shape[0]) / shape[0];
-            if (wait.getLayoutParams().width != w) { wait.getLayoutParams().width = w; wait.requestLayout(); }
-        }
         long curDab = dab ? currentDabServiceId(a) : -1;
         int curFm = dab ? -1 : currentFmChannel(storage, band == 0 ? 0 : 1);
         boolean noStations = list.isEmpty() && (!favOnly || Stations.all(a, storage, band).isEmpty());
@@ -2190,7 +2114,6 @@ public final class RadioDash {
             row.addView(new View(a), lp);
         }
         finishFavorites(a, grid);
-        alignWait(a);
         // Station changée (◀ ▶, volant, glissé) : la case de la station écoutée vient à l'écran
         String now = band + ":" + curDab + ":" + curFm + ":" + favOnly;
         // (fait par scrollToSelected à l'image suivante, une fois la hauteur de la case posée)

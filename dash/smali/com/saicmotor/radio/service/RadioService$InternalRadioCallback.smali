@@ -675,43 +675,8 @@
     goto :goto_0
 
     .line 2062
+    # MG4Radio : ne pas annuler MSG_DELAY_CANCEL_SEEK (4) ici avant checkAvailableChannel (:cond_6), sinon un callback hors bande (ex. 0 kHz) laisserait mSearching=true sans timeout (issues #30, #33).
     :cond_1
-    iget-object v0, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
-
-    invoke-static {v0}, Lcom/saicmotor/radio/service/RadioService;->access$1700(Lcom/saicmotor/radio/service/RadioService;)Lcom/saicmotor/radio/manager/RadioStationManager;
-
-    move-result-object v0
-
-    invoke-virtual {v0}, Lcom/saicmotor/radio/manager/RadioStationManager;->getSearchStatus()Z
-
-    move-result v0
-
-    if-eqz v0, :cond_2
-
-    .line 2063
-    iget-object v0, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
-
-    invoke-static {v0}, Lcom/saicmotor/radio/service/RadioService;->access$2000(Lcom/saicmotor/radio/service/RadioService;)Landroid/os/Handler;
-
-    move-result-object v0
-
-    invoke-virtual {v0, v1}, Landroid/os/Handler;->hasMessages(I)Z
-
-    move-result v0
-
-    if-eqz v0, :cond_2
-
-    .line 2064
-    iget-object v0, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
-
-    invoke-static {v0}, Lcom/saicmotor/radio/service/RadioService;->access$2000(Lcom/saicmotor/radio/service/RadioService;)Landroid/os/Handler;
-
-    move-result-object v0
-
-    const/4 v3, 0x4
-
-    invoke-virtual {v0, v3}, Landroid/os/Handler;->removeMessages(I)V
-
     .line 2067
     :cond_2
     :goto_0
@@ -910,6 +875,30 @@
     move-result p1
 
     if-eqz p1, :cond_11
+
+    # MG4Radio : ignorer les fréquences hors bande pendant un seek (ex. 0 kHz sur SWI68/SWI165) au lieu de rabattre sur 87.5/522 (issues #30, #33).
+    iget-object p1, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
+
+    invoke-static {p1}, Lcom/saicmotor/radio/service/RadioService;->access$300(Lcom/saicmotor/radio/service/RadioService;)I
+
+    move-result v7
+
+    invoke-static {p1, v7, v0}, Lcom/saicmotor/radio/service/RadioService;->access$3500(Lcom/saicmotor/radio/service/RadioService;II)Z
+
+    move-result p1
+
+    if-eqz p1, :cond_11
+
+    # MG4Radio : annuler MSG_DELAY_CANCEL_SEEK (4) uniquement après validation de la fréquence (msg 2 garanti juste après, issues #30, #33).
+    iget-object p1, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
+
+    invoke-static {p1}, Lcom/saicmotor/radio/service/RadioService;->access$2000(Lcom/saicmotor/radio/service/RadioService;)Landroid/os/Handler;
+
+    move-result-object p1
+
+    const/4 v7, 0x4
+
+    invoke-virtual {p1, v7}, Landroid/os/Handler;->removeMessages(I)V
 
     .line 2141
     iget-object p1, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;

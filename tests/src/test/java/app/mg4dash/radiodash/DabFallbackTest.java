@@ -330,7 +330,7 @@ public class DabFallbackTest {
         String dash = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
         assertFalse(dash.contains("fallbackSwitch"));
         assertFalse(dash.contains("DabFallback.setOn"));
-        assertTrue(dash.contains("row.addView(seekWaitControl(a));\n            box.addView(row"));
+        assertTrue(dash.contains("box.addView(row, new FrameLayout.LayoutParams(-1, -1));"));
         String page = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RdsPage.java").toPath()), "UTF-8");
         assertTrue(page.contains("@Override public boolean on() { return DabFallback.isOn(a); }"));
         assertTrue(page.contains("@Override public void flip() { DabFallback.setOn(a, !DabFallback.isOn(a)); }"));
