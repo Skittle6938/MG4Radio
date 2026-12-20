@@ -3252,6 +3252,11 @@
 
     if-eqz v0, :cond_5
 
+    # MG4Radio : autoriser aussi le seek matériel en FM (bande 1) quand la liste pré-scannée est vide (SWI68)
+    const/4 v1, 0x1
+
+    if-eq v0, v1, :cond_5
+
     .line 1209
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
 
@@ -3460,6 +3465,11 @@
     move-result v0
 
     if-eqz v0, :cond_5
+
+    # MG4Radio : autoriser aussi le seek matériel en FM (bande 1) quand la liste pré-scannée est vide (SWI68)
+    const/4 v1, 0x1
+
+    if-eq v0, v1, :cond_5
 
     .line 1171
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;

@@ -81,4 +81,35 @@ public class SmaliContractTest {
                 "(Landroid/content/Context;Landroid/media/session/MediaSession;Landroid/media/session/MediaSession$Callback;)V"));
         assertTrue(descriptor(Focus.class.getMethod("skip", android.content.Context.class, int.class)).equals("(Landroid/content/Context;I)Z"));
     }
+
+    /**
+     * SWI68 / SWI133 (issue #30) : sans CarAdapterService, RadioApp.mDabConfig reste à 0 alors que le tuner
+     * renvoie déjà les fréquences FM en kHz (ex. 98500). La multiplication par 10 ne doit s'appliquer que sous
+     * 20000 (0x4e20), et un seek matériel FM doit passer par la branche recherche (:cond_6).
+     */
+    @Test public void fmCallbackGuardsTenXScalingAndRoutesSeekBeforeScan() throws Exception {
+        String smali = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/service/RadioService$InternalRadioCallback.smali"));
+        assertTrue("la multiplication x10 FM doit être gardée par un seuil < 20000 (0x4e20)",
+                Pattern.compile("const/16 v3, 0x4e20\\s+if-ge v0, v3, :cond_4\\s+mul-int/lit8 v0, v0, 0xa").matcher(smali).find());
+        assertTrue("getSearchStatus doit être testé avant la branche scan FM (:goto_3)",
+                Pattern.compile("getScanStatus\\(\\)Z\\s+move-result v7\\s+const/16 v8, 0x3e8\\s+if-nez v7, :cond_8.*?getSearchStatus\\(\\)Z\\s+move-result v7\\s+if-nez v7, :cond_6",
+                        Pattern.DOTALL).matcher(smali).find());
+    }
+
+    /**
+     * SWI68 (issue #30) : quand la liste FM pré-scannée est vide, seekForward et seekBackward doivent retomber
+     * sur le seek matériel pour la bande FM (1) comme pour AM (0), sans ouvrir le seek matériel sur DAB (4).
+     */
+    @Test public void fmSeekFallsBackToHardwareSeekWhenPreScannedListIsEmpty() throws Exception {
+        String smali = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/service/RadioService$6.smali"));
+        for (String method : new String[]{"seekBackward", "seekForward"}) {
+            int start = smali.indexOf(".method public " + method + "()V");
+            assertTrue(method + " introuvable", start >= 0);
+            int end = smali.indexOf(".end method", start);
+            String body = smali.substring(start, end);
+            assertTrue(method + " doit autoriser la bande FM (1) en plus de AM (0)",
+                    Pattern.compile("if-eqz v0, :cond_5.*?const/4 v1, 0x1\\s+if-eq v0, v1, :cond_5",
+                            Pattern.DOTALL).matcher(body).find());
+        }
+    }
 }

@@ -804,6 +804,11 @@
 
     if-eq v3, v2, :cond_4
 
+    # MG4Radio : sur SWI68/SWI133 (sans CarAdapterService), mDabConfig reste à 0 alors que le tuner renvoie déjà la fréquence FM en kHz (ex. 98500) ; ne multiplier par 10 que si elle est en dizaines de kHz (< 20000).
+    const/16 v3, 0x4e20
+
+    if-ge v0, v3, :cond_4
+
     mul-int/lit8 v0, v0, 0xa
 
     :cond_4
@@ -868,6 +873,19 @@
     const/16 v8, 0x3e8
 
     if-nez v7, :cond_8
+
+    # MG4Radio : une recherche matérielle FM (seek) doit passer par la branche recherche (:cond_6), pas par la liste de scan (:goto_3).
+    iget-object v7, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
+
+    invoke-static {v7}, Lcom/saicmotor/radio/service/RadioService;->access$1700(Lcom/saicmotor/radio/service/RadioService;)Lcom/saicmotor/radio/manager/RadioStationManager;
+
+    move-result-object v7
+
+    invoke-virtual {v7}, Lcom/saicmotor/radio/manager/RadioStationManager;->getSearchStatus()Z
+
+    move-result v7
+
+    if-nez v7, :cond_6
 
     iget-object v7, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
 
