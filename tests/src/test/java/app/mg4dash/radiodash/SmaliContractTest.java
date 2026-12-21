@@ -79,7 +79,7 @@ public class SmaliContractTest {
                 android.media.session.MediaSession.Callback.class);
         assertTrue(descriptor(m).equals(
                 "(Landroid/content/Context;Landroid/media/session/MediaSession;Landroid/media/session/MediaSession$Callback;)V"));
-        assertTrue(descriptor(Focus.class.getMethod("skip", android.content.Context.class, int.class)).equals("(Landroid/content/Context;I)Z"));
+        assertTrue(descriptor(Focus.class.getMethod("skip", android.content.Context.class, int.class, boolean.class, boolean.class)).equals("(Landroid/content/Context;IZZ)Z"));
     }
 
     /**

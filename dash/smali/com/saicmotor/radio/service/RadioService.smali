@@ -5268,8 +5268,12 @@
 .method public onAudioFocusChange(I)V
     .locals 5
 
-    # Radio Dash : son rendu après une perte définitive, sur un ancien firmware → pas de reprise (MG4Dash #99)
-    invoke-static {p0, p1}, Lapp/mg4dash/radiodash/Focus;->skip(Landroid/content/Context;I)Z
+    # Radio Dash : sur un ancien firmware, ignorer -2/-3/+1 sans focus actif ou si en pause (MG4Dash #99, MG4Radio #30)
+    iget-boolean v0, p0, Lcom/saicmotor/radio/service/RadioService;->mHasAudioFocus:Z
+
+    iget-boolean v1, p0, Lcom/saicmotor/radio/service/RadioService;->mStoppedByUser:Z
+
+    invoke-static {p0, p1, v0, v1}, Lapp/mg4dash/radiodash/Focus;->skip(Landroid/content/Context;IZZ)Z
 
     move-result v0
 
