@@ -1445,8 +1445,18 @@
     goto :goto_1
 
     .line 917
+    # MG4Radio : autoriser jusqu'à 1701 kHz (0x6a5) en AM (Australie / SWI165) même si RadioConstant.AM_FREQ_MAX vaut 1620.
     :cond_1
     sget p1, Lcom/saicmotor/radio/constant/RadioConstant;->AM_FREQ_MAX:I
+
+    const/16 v0, 0x6a5
+
+    if-ge p1, v0, :cond_am_max_ok
+
+    move p1, v0
+
+    :cond_am_max_ok
+    const/4 v0, 0x1
 
     if-gt p2, p1, :cond_2
 
@@ -2100,14 +2110,9 @@
 
     const/4 v1, 0x1
 
-    invoke-virtual {v0, v1}, Landroid/os/Handler;->hasMessages(I)Z
+    invoke-virtual {v0, v1}, Landroid/os/Handler;->removeMessages(I)V
 
-    move-result v0
-
-    if-eqz v0, :cond_1
-
-    .line 362
-    iget-object v0, p0, Lcom/saicmotor/radio/service/RadioService;->mHandler:Landroid/os/Handler;
+    const/4 v1, 0x3
 
     invoke-virtual {v0, v1}, Landroid/os/Handler;->removeMessages(I)V
 
@@ -2230,6 +2235,16 @@
 
     invoke-virtual {p1, v1}, Lcom/saicmotor/radio/manager/RadioStationManager;->setScanStatus(Z)V
 
+    iget-object p1, p0, Lcom/saicmotor/radio/service/RadioService;->mHandler:Landroid/os/Handler;
+
+    const/4 v0, 0x1
+
+    invoke-virtual {p1, v0}, Landroid/os/Handler;->removeMessages(I)V
+
+    const/4 v0, 0x3
+
+    invoke-virtual {p1, v0}, Landroid/os/Handler;->removeMessages(I)V
+
     .line 1026
     new-instance p1, Lcom/android/car/radio/service/RadioStation;
 
@@ -2275,11 +2290,22 @@
 
     invoke-virtual {v0, v1}, Lcom/saicmotor/radio/utils/log/Logger;->i(Ljava/lang/String;)V
 
+    # MG4Radio : fenêtre de scan AM 20 s (0x4e20, alignée sur SWI68 SCAN_FINIS_AM_TIME) ; retirer d'abord les anciens msg 1 / msg 3.
+    iget-object v0, p0, Lcom/saicmotor/radio/service/RadioService;->mHandler:Landroid/os/Handler;
+
+    const/4 v1, 0x1
+
+    invoke-virtual {v0, v1}, Landroid/os/Handler;->removeMessages(I)V
+
     const/4 v0, 0x3
+
+    iget-object v1, p0, Lcom/saicmotor/radio/service/RadioService;->mHandler:Landroid/os/Handler;
+
+    invoke-virtual {v1, v0}, Landroid/os/Handler;->removeMessages(I)V
 
     const/4 v1, 0x0
 
-    const/16 v2, 0x3e8
+    const/16 v2, 0x4e20
 
     .line 984
     invoke-direct {p0, v0, v1, v2}, Lcom/saicmotor/radio/service/RadioService;->sendMessage(ILjava/lang/Object;I)V

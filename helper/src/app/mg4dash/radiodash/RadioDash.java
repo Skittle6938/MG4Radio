@@ -150,6 +150,8 @@ public final class RadioDash {
         resumed = false;
         main.removeCallbacks(tick);
         if (scan != null) scan.stop(true, "radio en arrière-plan");
+        dabScanGen++;
+        dabRefreshUntil = 0;
         Reception.viewing(false);   // plus de lecteur DAB+ à l'écran : son indicateur ne lit plus le tuner
     }
 
@@ -821,6 +823,7 @@ public final class RadioDash {
                             && e.getX() >= 0 && e.getY() >= 0 && e.getX() <= v.getWidth() && e.getY() <= v.getHeight()) {
                         pendingBand = b;
                         pendingAt = android.os.SystemClock.uptimeMillis();
+                        if (b != 4) { dabScanGen++; dabRefreshUntil = 0; }
                         a.getWindow().getDecorView().invalidate();   // l'écouteur d'image pose la mise en page
                     }
                     return false;
@@ -1409,23 +1412,74 @@ public final class RadioDash {
         int band = shownBand(a);
         if (band == 4) { dabRefresh(a); return; }
         if (band != 0 && band != 1) return;
+        dabScanGen++;
+        dabRefreshUntil = 0;
         scan = new FmAmScan(a, band);
         scan.start();
     }
 
-    /** DAB+ : la liste vient du tuner. Scan lui redemande sa liste à jour, puis relit la base après quelques secondes. */
+    /**
+     * DAB+ : lance un vrai scan matériel (dabScan(1), comme SWI68 RadioTunerDabExt.scan()), puis relit la liste
+     * du tuner à +4 s et +10 s. Repli sûr sur queryDabStationList() si dabScan est absent ou échoue.
+     */
     private static void dabRefresh(final Activity a) {
+        if (android.os.SystemClock.uptimeMillis() < dabRefreshUntil) return;
+        final int gen = ++dabScanGen;
+        boolean scanned = false;
+        Object rm = radioManager;
+        if (rm != null) {
+            try {
+                try { rm.getClass().getMethod("dabSwitchSource", int.class).invoke(rm, 4); } catch (Throwable ignored) {}
+                rm.getClass().getMethod("dabScan", int.class).invoke(rm, 1);
+                scanned = true;
+                Log.i(TAG, "scan DAB lancé (dabScan)");
+            } catch (Throwable t) {
+                Log.w(TAG, "dabScan : " + t);
+            }
+            if (!scanned) queryDabStations();
+        }
+        if (!scanned) {
+            dabRefreshUntil = android.os.SystemClock.uptimeMillis() + 4_000;
+            scanUi(a);
+            main.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (gen != dabScanGen || !resumed || shownBand(a) != 4) return;
+                    showScanResult(a, 4, 0);
+                    refreshGrid(a);
+                }
+            }, 4_100);
+            return;
+        }
+        dabRefreshUntil = android.os.SystemClock.uptimeMillis() + 10_000;
+        scanUi(a);
+        main.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (gen != dabScanGen || !resumed || shownBand(a) != 4) return;
+                queryDabStations();
+                refreshGrid(a);
+            }
+        }, 4_000);
+        main.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (gen != dabScanGen || !resumed || shownBand(a) != 4) return;
+                queryDabStations();
+                int n = 0;
+                try { n = Stations.all(a, storage(a), 4).size(); } catch (Throwable ignored) {}
+                Log.i(TAG, "scan DAB terminé : " + n + " stations");
+                showScanResult(a, 4, n);
+                refreshGrid(a);
+            }
+        }, 10_100);
+    }
+
+    private static void queryDabStations() {
         try {
             Object rm = radioManager;
             if (rm != null) rm.getClass().getMethod("queryDabStationList").invoke(rm);
         } catch (Throwable t) { Log.w(TAG, "liste DAB : " + t); }
-        dabRefreshUntil = android.os.SystemClock.uptimeMillis() + 4000;
-        scanUi(a);
-        main.postDelayed(new Runnable() {
-            @Override public void run() { showScanResult(a, 4, 0); refreshGrid(a); }
-        }, 4100);
     }
     private static long dabRefreshUntil;
+    private static int dabScanGen;
 
     /** Résultat affiché quelques secondes dans l'en-tête après un scan (DAB+ : compté en direct, la liste se remplit encore). */
     private static String scanResult = "";
@@ -1576,7 +1630,7 @@ public final class RadioDash {
     /** Libellé du bouton Scan, fréquence et nombre de stations trouvées (le cadran du bas suit la fréquence). */
     private static void scanUi(Activity a) {
         View decor = a.getWindow().getDecorView();
-        boolean dabBusy = android.os.SystemClock.uptimeMillis() < dabRefreshUntil;
+        boolean dabBusy = shownBand(a) == 4 && android.os.SystemClock.uptimeMillis() < dabRefreshUntil;
         View b = decor.findViewWithTag("rd_scan");
         if (b instanceof TextView) {
             String want = scan != null ? tr(10) : tr(9);
@@ -1594,23 +1648,105 @@ public final class RadioDash {
     /** Scan en cours (FM / AM), ou null. */
     private static FmAmScan scan;
 
+    /** Fréquences AM reçues du tuner pendant le scan matériel en cours (processus partagé avec RadioService). */
+    private static final java.util.concurrent.ConcurrentSkipListSet<Integer> amLiveScanned = new java.util.concurrent.ConcurrentSkipListSet<>();
+    private static volatile int amLastCh = -1;
+
+    /** Appelé depuis RadioStationManager$4 (smali) au lancement du scan matériel AM. */
+    public static void logAmScanStart(int ret) {
+        Log.i(TAG, "scan AM tuner scan(0, false) ret=" + ret);
+    }
+
+    /** Appelé depuis RadioService$InternalRadioCallback (smali) sur chaque callback AM (visible dans les logs MG4Dash). */
+    public static void logAmProgram(int programType, int channel, boolean tuned, boolean scanStatus, boolean searchStatus) {
+        Log.i(TAG, "AM onProgramInfoChanged type=" + programType + " ch=" + channel
+                + " tuned=" + tuned + " scan=" + scanStatus + " search=" + searchStatus);
+    }
+
+    /** Appelé depuis RadioService$InternalRadioCallback (smali) lorsqu'une station AM valide arrive en cours de scan. */
+    public static void onAmStationScanned(int channel) {
+        if (channel >= Stations.AM_MIN && channel <= Stations.AM_MAX) {
+            amLiveScanned.add(channel);
+            amLastCh = channel;
+        }
+    }
+
     /**
-     * Scan de la bande FM / AM. Le scan de la radio passe par startBackgroundScan, refusé par le tuner (« scan ret ->
-     * false » sur SWI69), et ne remplissait pas la liste AM sur SWI68 : on enchaîne donc les recherches de la station
-     * suivante depuis le bas de la bande. Chaque station où la recherche s'arrête est ajoutée à la liste ; en FM on
-     * passe à la suivante dès que son nom RDS est connu, sinon après 5 s (2 s en AM). Scan complet (revenu en
-     * bas de bande) : les stations connues qui n'ont pas été retrouvées sont retirées, sauf les favoris. À la fin, ou
-     * sur « Arrêter », retour à la station d'avant ; une station choisie pendant le scan l'arrête sans y revenir.
+     * Scan de la bande FM / AM.
+     * - En FM (band == 1) : enchaînement de seekForward() depuis le bas de la bande, avec écoute jusqu'à 5 s (ou dès
+     *   réception du nom RDS) ; inchangé par rapport à beta.22.
+     * - En AM (band == 0) : scan matériel RadioTuner.scan(0, false) sur une fenêtre de 20 s (comme SWI68), suivi en
+     *   direct via les callbacks AM + RadioStorage.getPreScannedStationsForBand(0) + currentFmChannel.
      */
     private static final class FmAmScan {
-        private static final int FM_MIN = 87500, FM_MAX = 108000, AM_MIN = 522, AM_MAX = 1620;
+        private static final int FM_MIN = 87500, FM_MAX = 108000, AM_MIN = 522, AM_MAX = 1701;
         private static final int STILL_MS = 10_000, MAX_MS = 900_000, POLL_MS = 500, MIN_LISTEN_MS = 1_000;
+        private static final int AM_SCAN_MS = 20_000;
         private final Activity a; final int band;
         private boolean running; private int origin, last, highest, otherBand; private long lastMove, lastSeek, started;
         private final java.util.TreeSet<Integer> seen = new java.util.TreeSet<>();
+        private final java.util.HashSet<Integer> amPreBefore = new java.util.HashSet<>();
         String status = "";
 
         FmAmScan(Activity a, int band) { this.a = a; this.band = band; }
+
+        private final Runnable amPoll = new Runnable() {
+            @Override public void run() {
+                if (!running) return;
+                if (pendingBand >= 0 && pendingBand != band) { stop(false, "onglet " + pendingBand); return; }
+                otherBand = shownBand(a) != band ? otherBand + 1 : 0;
+                if (otherBand >= 3) { stop(false, "bande " + shownBand(a)); return; }
+                long now = android.os.SystemClock.uptimeMillis();
+                Object storage = storage(a);
+                boolean added = false;
+                for (Integer ch : amLiveScanned) {
+                    if (ch >= AM_MIN && ch <= AM_MAX && seen.add(ch)) {
+                        Stations.found(a, 0, ch);
+                        added = true;
+                    }
+                }
+                List<?> pre = preScannedAm(storage);
+                if (pre != null) {
+                    for (Object o : pre) {
+                        Object c = callQuiet(o, "getChannelNumber");
+                        if (!(c instanceof Number)) continue;
+                        int ch = ((Number) c).intValue();
+                        if (ch >= AM_MIN && ch <= AM_MAX && !amPreBefore.contains(ch) && seen.add(ch)) {
+                            Stations.found(a, 0, ch);
+                            added = true;
+                        }
+                    }
+                }
+                int ch = currentFmChannel(storage, 0);
+                if (ch != last && ch >= AM_MIN && ch <= AM_MAX) {
+                    last = ch;
+                    if (ch != origin && seen.add(ch)) {
+                        Stations.found(a, 0, ch);
+                        added = true;
+                    }
+                }
+                if (added) refreshGrid(a);
+                int shownCh = amLastCh >= AM_MIN ? amLastCh : ch;
+                String f = shownCh >= AM_MIN ? shownCh + " kHz" : tr(11);
+                status = f + "  ·  " + String.format(Locale.getDefault(), tr(12), seen.size());
+                if (now - started >= AM_SCAN_MS) {
+                    command("cancelSeekingOrScanning");
+                    finish(true, true);
+                    return;
+                }
+                scanUi(a);
+                main.postDelayed(this, POLL_MS);
+            }
+        };
+
+        private List<?> preScannedAm(Object storage) {
+            if (storage == null) return null;
+            try {
+                return (List<?>) storage.getClass().getMethod("getPreScannedStationsForBand", int.class).invoke(storage, 0);
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
 
         private final Runnable poll = new Runnable() {
             @Override public void run() {
@@ -1678,14 +1814,41 @@ public final class RadioDash {
         private void seek() { command("seekForward"); }
 
         void start() {
+            if (band == 0) {
+                Object storage = storage(a);
+                origin = currentFmChannel(storage, 0);
+                amLiveScanned.clear();
+                amLastCh = -1;
+                amPreBefore.clear();
+                List<?> pre = preScannedAm(storage);
+                if (pre != null) for (Object o : pre) {
+                    Object c = callQuiet(o, "getChannelNumber");
+                    if (c instanceof Number) amPreBefore.add(((Number) c).intValue());
+                }
+                command("cancelSeekingOrScanning");
+                try {
+                    Object rm = radioManager;
+                    if (rm != null) rm.getClass().getMethod("openRadioBand", int.class).invoke(rm, 0);
+                } catch (Throwable t) { Log.w(TAG, "openRadioBand(0) : " + t); }
+                running = true;
+                started = lastMove = lastSeek = android.os.SystemClock.uptimeMillis();
+                last = origin;
+                highest = -1;
+                status = tr(11);
+                Log.i(TAG, "scan AM lancé (hardware scan 20s)");
+                command("scan");
+                scanUi(a);
+                main.postDelayed(amPoll, POLL_MS);
+                return;
+            }
             origin = currentFmChannel(storage(a));
-            tuneAmFm(band == 0 ? AM_MIN : FM_MIN, band == 0);
+            tuneAmFm(FM_MIN, false);
             running = true;
             started = lastMove = lastSeek = android.os.SystemClock.uptimeMillis();
             last = origin;
             highest = -1;
             status = tr(11);
-            Log.i(TAG, "scan " + (band == 0 ? "AM" : "FM") + " lancé");
+            Log.i(TAG, "scan FM lancé");
             scanUi(a);
             main.postDelayed(poll, POLL_MS);
         }
@@ -1701,6 +1864,7 @@ public final class RadioDash {
         private void finish(boolean complete, boolean restore) {
             running = false;
             main.removeCallbacks(poll);
+            main.removeCallbacks(amPoll);
             if (scan == this) scan = null;
             if (complete && !seen.isEmpty()) Stations.scanComplete(a, storage(a), band, seen);
             if (restore && origin > 0) tuneAmFm(origin, band == 0);

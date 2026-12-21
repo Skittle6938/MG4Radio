@@ -1308,6 +1308,16 @@
 
     if-eqz v0, :cond_2
 
+    # MG4Radio : armer mScanning et le timeout (20 s) avant mRadioTuner.scan(0, false) pour éviter la course avec un callback HAL rapide sur AM.
+    if-nez p1, :cond_scan_task
+
+    iget-object v0, p0, Lcom/saicmotor/radio/manager/RadioStationManager;->mRadioStationManagerListener:Lcom/saicmotor/radio/manager/RadioStationManager$RadioStationManagerListener;
+
+    if-eqz v0, :cond_scan_task
+
+    invoke-interface {v0}, Lcom/saicmotor/radio/manager/RadioStationManager$RadioStationManagerListener;->onTunerScanStarted()V
+
+    :cond_scan_task
     .line 444
     new-instance v0, Lcom/saicmotor/radio/manager/RadioStationManager$4;
 

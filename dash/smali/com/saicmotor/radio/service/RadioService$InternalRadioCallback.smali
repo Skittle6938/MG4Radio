@@ -734,6 +734,23 @@
 
     if-ne v3, v2, :cond_3
 
+    # MG4Radio : trace légère tag "RadioDash" pour les callbacks AM (visible dans l'export logs MG4Dash)
+    iget-object v6, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
+
+    invoke-static {v6}, Lcom/saicmotor/radio/service/RadioService;->access$1700(Lcom/saicmotor/radio/service/RadioService;)Lcom/saicmotor/radio/manager/RadioStationManager;
+
+    move-result-object v6
+
+    invoke-virtual {v6}, Lcom/saicmotor/radio/manager/RadioStationManager;->getScanStatus()Z
+
+    move-result v7
+
+    invoke-virtual {v6}, Lcom/saicmotor/radio/manager/RadioStationManager;->getSearchStatus()Z
+
+    move-result v8
+
+    invoke-static {v3, v0, p1, v7, v8}, Lapp/mg4dash/radiodash/RadioDash;->logAmProgram(IIZZZ)V
+
     move v3, v5
 
     goto :goto_1
@@ -969,6 +986,7 @@
 
     if-nez v0, :cond_a
 
+    # MG4Radio : en scan AM, un callback hors bande (ex. 0 kHz au début du scan sur SWI68/SWI165) ne doit PAS interrompre le scan.
     .line 2108
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
 
@@ -978,25 +996,6 @@
 
     invoke-virtual {p1, v0}, Lcom/saicmotor/radio/utils/log/Logger;->i(Ljava/lang/String;)V
 
-    .line 2109
-    iget-object p1, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
-
-    invoke-static {p1}, Lcom/saicmotor/radio/service/RadioService;->access$2400(Lcom/saicmotor/radio/service/RadioService;)Lcom/saicmotor/radio/model/RadioStorage;
-
-    move-result-object p1
-
-    if-eqz p1, :cond_9
-
-    .line 2110
-    iget-object p1, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
-
-    invoke-static {p1}, Lcom/saicmotor/radio/service/RadioService;->access$500(Lcom/saicmotor/radio/service/RadioService;)I
-
-    move-result v0
-
-    invoke-static {p1, v0}, Lcom/saicmotor/radio/service/RadioService;->access$600(Lcom/saicmotor/radio/service/RadioService;I)V
-
-    :cond_9
     return-void
 
     :cond_a
@@ -1005,9 +1004,10 @@
     return-void
 
     :cond_b
-    if-eqz p1, :cond_f
-
+    # MG4Radio : en AM (v3 == 0), enregistrer toute station valide reçue en scan même si isTuned() est false (comme SWI68) ; en FM (v3 == 1), comportement inchangé.
     if-ne v3, v2, :cond_e
+
+    if-eqz p1, :cond_f
 
     .line 2120
     iget-object p1, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
@@ -1091,6 +1091,8 @@
 
     move-result-object p1
 
+    if-eqz p1, :cond_am_nostore
+
     iget-object v0, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
 
     invoke-static {v0}, Lcom/saicmotor/radio/service/RadioService;->access$400(Lcom/saicmotor/radio/service/RadioService;)Ljava/util/List;
@@ -1099,9 +1101,22 @@
 
     invoke-virtual {p1, v3, v0}, Lcom/saicmotor/radio/model/RadioStorage;->storePreScannedStations(ILjava/util/List;)V
 
+    :cond_am_nostore
+    invoke-virtual {v4}, Lcom/android/car/radio/service/RadioStation;->getChannelNumber()I
+
+    move-result v0
+
+    invoke-static {v0}, Lapp/mg4dash/radiodash/RadioDash;->onAmStationScanned(I)V
+
     .line 2134
     :cond_f
     :goto_4
+    # MG4Radio : en AM (v3 == 0), ne pas abréger le scan au bout de 1 s via msg 1 (la fenêtre de 20 s de msg 3 / RadioDash gère la fin).
+    if-nez v3, :cond_post_msg1
+
+    return-void
+
+    :cond_post_msg1
     iget-object p1, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;
 
     invoke-static {p1}, Lcom/saicmotor/radio/service/RadioService;->access$2000(Lcom/saicmotor/radio/service/RadioService;)Landroid/os/Handler;
