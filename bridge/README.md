@@ -1,11 +1,11 @@
-# Bridge (experimental, off by default)
+# Bridge (on by default since 1.6.5 beta 20)
 
-Two small apps that take the place of the stock radio apps on SWI68 and SWI133. The home screen, the system bar and
+Two small apps that take the place of the stock radio apps on SWI68, SWI133 and SWI165 R11. The home screen, the system bar and
 the cluster keep talking to "the radio" as before, but they get Radio Dash's station and lists, and their commands
 go to Radio Dash. Only one radio app drives the tuner.
 
 - `service/`: package `com.saicmotor.service.radio`, the stock radio service's name, same service class and action.
-  It answers the stock interface (`com.saicmotor.sdk.radio.IRadioAppService`: 52 functions on SWI68, 58 on SWI133)
+  It answers the stock interface (`com.saicmotor.sdk.radio.IRadioAppService`: 52 functions on SWI68 and SWI165 R11, 58 on SWI133)
   from Radio Dash's state, sends the three messages the callers really use (station, lists, DAB logo), and passes
   commands and the steering wheel keys to Radio Dash through its `BridgeService`
   (protocol: `helper/src/app/mg4dash/radiodash/BridgeProtocol.java`).
@@ -27,7 +27,7 @@ itself, with no confirmation screen (it runs in the system uid): `helper/src/app
 
 - The car is recognised by its factory radio service (the system image's APK, even under an installed bridge): the
   function table read from it must be exactly the bridge's (`BridgeTable`, shared with the bridge), 52 functions
-  without a shared uid (SWI68) or 58 in the system uid (SWI133), and the stock radio screen must be there. Anything
+  without a shared uid (SWI68, SWI165 R11) or 58 in the system uid (SWI133), and the stock radio screen must be there. Anything
   else (A9 radio firmwares, unknown tables) gets nothing.
 - When: at start-up and after an update of Radio Dash (`BridgeReceiver`), when its media session starts and when its
   screen opens. The first install waits until the stock radio cannot play (its service turned off by MG4Dash, or Radio
@@ -37,7 +37,7 @@ itself, with no confirmation screen (it runs in the system uid): `helper/src/app
 - After an install or a removal, Radio Dash offers once to restart the screen (the home screen, the system bar and the
   cluster only find the new radio after it); the settings page offers it too while it is pending. Nothing restarts by
   itself.
-- The settings page switch "Replace the stock radio" is on by default on SWI68 and SWI133 since 1.6.5 beta 20
+- The settings page switch "Replace the stock radio" is on by default on every recognised car since 1.6.5 beta 20
   (`BridgeInstall.DEFAULT_ON`; it was off during the trial, betas 16 to 19). Turned off, Radio Dash removes both and
   installs nothing again, and the switch stays off.
 - While the stock radio service or screen is disabled (MG4Dash's former "Switch off the stock radio" setting), nothing

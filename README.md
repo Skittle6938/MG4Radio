@@ -4,10 +4,20 @@
 
 MG4Radio restyles the stock SAIC radio app to match **[MG4Dash](https://github.com/Skittle6938/MG4Dash)**: favourites-only station switching, station logos in FM and DAB+, an automatic switch from DAB+ to FM, and MG4Dash's colours and light mode. It keeps every fix of the original patch it comes from ([MG4-Radio-DABplus-Fix](https://github.com/Skittle6938/MG4-Radio-DABplus-Fix), summed up at the end).
 
-**Firmware:** tested on **SWI69** (every revision) and **SWI165 R11**, where MG4Dash offers it normally. On other firmwares (SWI68, SWI131, SWI132, SWI133, SWI165 other than R11, SWI173, SWI181…) MG4Dash still offers it, after a warning (*Not validated on this firmware*, *Install anyway*): it may work, but it has not been checked.
-- On SWI69 and the other firmwares whose stock radio is `com.saicmotor.radio`, MG4Radio **replaces** the stock radio.
-- On SWI68 and SWI133, whose stock radio is another app, MG4Radio **replaces** it by itself (since 1.6.5 beta 20): the home screen, the top bar, the cluster and the steering wheel then show and control MG4Radio. The screen asks once for a soft reset, as when it freezes. *Replace the stock radio* in MG4Radio's settings turns it off.
-- On SWI165 and the other firmwares whose stock radio is another app, MG4Radio installs **next to it**, and MG4Dash turns it off in maintenance mode.
+**Firmware compatibility** (from our own tests and users' reports, December 2026):
+
+| Firmware | Status | How it installs |
+|---|---|---|
+| **SWI69** (every revision) | ✅ Works | Replaces the stock radio |
+| **SWI68** | ✅ Works, confirmed on R46, R59 and R67 | Replaces the stock radio through the bridge |
+| **SWI133** | ✅ Works, confirmed on R36 | Replaces the stock radio through the bridge |
+| **SWI165 R11** | 🟡 FM, steering wheel and top bar confirmed; DAB+ and AM scan reworked in 1.6.5 beta 23, not confirmed yet | Replaces the stock radio through the bridge |
+| SWI131, SWI132, SWI173, SWI181, other SWI165 | ❔ No report yet | Depends on the stock radio |
+
+- **The bridge** (since 1.6.5 beta 20, on by default): on SWI68, SWI133 and SWI165 R11 the stock radio is another app. MG4Radio recognises it and takes its place by itself: the home screen, the top bar, the cluster and the steering wheel then show and control MG4Radio. The screen asks once for a soft reset, as when it freezes. *Replace the stock radio* in MG4Radio's settings turns it off.
+- On firmwares whose stock radio is `com.saicmotor.radio` (SWI69, SWI131…), MG4Radio installs over it, without the bridge.
+- If the stock radio is another app that MG4Radio does not recognise, MG4Radio installs **next to it**, and MG4Dash turns it off in maintenance mode.
+- MG4Dash keeps its own list of validated firmwares, updated with its releases. On a firmware missing from that list it still offers MG4Radio, after a warning (*Not validated on this firmware*, *Install anyway*).
 
 ![MG4Radio, DAB+, favourites with station logos and Auto FM on](screenshots/radio-dash-logos-sim.png)
 
@@ -91,7 +101,7 @@ In DAB+, 4 bars in front of the ensemble name show the reception quality: amber 
 
 ### Settings in MG4Dash
 
-The ⚙ of the player opens MG4Radio's settings page, in MG4Dash's style (since 1.6.5 beta 15): DAB+ (automatic switch to FM, service following, DAB+ announcements), FM (the RDS options of the stock radio) and, on SWI68 and SWI133, Stock radio (*Replace the stock radio*, on by default since 1.6.5 beta 20). MG4Radio is designed to run with MG4Dash. The rest is set in MG4Dash:
+The ⚙ of the player opens MG4Radio's settings page, in MG4Dash's style (since 1.6.5 beta 15): DAB+ (automatic switch to FM, service following, DAB+ announcements), FM (the RDS options of the stock radio) and, on SWI68, SWI133 and SWI165 R11, Stock radio (*Replace the stock radio*, on by default since 1.6.5 beta 20). MG4Radio is designed to run with MG4Dash. The rest is set in MG4Dash:
 - **Colours and light mode**: MG4Radio follows MG4Dash's background and button colours and its light / dark / Auto mode, the next time it opens.
 - **Long press on MG4Dash's media card**: source and playback at startup (as when the car was switched off, always paused or always playing), *MG4Radio: DAB and FM as two sources* (the source button and the media card then treat them apart), *MG4Radio: AM band*, and the *FM station logos* settings described above.
 
@@ -272,7 +282,7 @@ The redesign is applied on top of `apk/Radio_patched_signed.apk`:
 Install as described in *Installing and updating* above, then **reboot the head unit**. To go back to the stock radio, see *Uninstalling* above.
 
 **Good to know**
-- On SWI69 (and every firmware whose stock radio is `com.saicmotor.radio`), MG4Radio **replaces** the stock radio app: while it is installed, the stock radio cannot be opened separately. Uninstalling MG4Radio brings the factory radio back. On SWI68, SWI133 and SWI165 it sits next to the stock radio.
+- On SWI69 (and every firmware whose stock radio is `com.saicmotor.radio`), MG4Radio **replaces** the stock radio app: while it is installed, the stock radio cannot be opened separately. Uninstalling MG4Radio brings the factory radio back. On SWI68, SWI133 and SWI165 R11, the bridge takes the place of the stock radio; turning off *Replace the stock radio* brings the factory radio back.
 - Favourites and the station list are stored by the radio app itself, so **uninstalling MG4Radio also removes them**. Updating MG4Radio keeps them.
 - **At first start the station lists are empty** until the tuner has found stations. The box on the right then says so: choose **All stations** in the header of the box and press **Scan** to search for them (band scan on FM and AM, refreshed list on DAB+).
 - **MG4Dash's maintenance mode** (stock SAIC home screen put back for a workshop visit) also turns MG4Radio's additions off until it ends.
