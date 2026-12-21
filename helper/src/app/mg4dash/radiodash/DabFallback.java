@@ -501,7 +501,8 @@ public final class DabFallback {
     }
 
     private static int band(Object storage) {
-        return QuietStorage.band(storage, -1);
+        Object b = call(storage, "getStoredRadioBand");
+        return b instanceof Number ? ((Number) b).intValue() : -1;
     }
 
     private static int channel(Object storage, int band) {

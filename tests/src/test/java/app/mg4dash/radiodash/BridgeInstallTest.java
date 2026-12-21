@@ -51,42 +51,10 @@ public class BridgeInstallTest {
         // Ailleurs (radio A9, firmware inconnu) : rien
         assertEquals(DO_NOTHING, decide(CAR_NONE, BridgeInstall.DEFAULT_ON, false, -1, -1, N, 0, true, 0, false));
         assertEquals(DO_NOTHING, decide(CAR_UNKNOWN, BridgeInstall.DEFAULT_ON, false, -1, -1, N, 0, true, 0, false));
-        // L'interrupteur lu avec le défaut du firmware, et écrit à chaque appui : éteint à la main, il le reste
+        // L'interrupteur lu avec ce défaut, et écrit à chaque appui : éteint à la main, il le reste
         String s = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/BridgeInstall.java"));
-        assertTrue(s.contains("getBoolean(ON, defaultOn())"));
-        assertFalse("tout défaut doit passer par le firmware", s.contains("getBoolean(ON, DEFAULT_ON)"));
+        assertTrue(s.contains("getBoolean(ON, DEFAULT_ON)"));
         assertTrue(s.contains("p.edit().putBoolean(ON, on);"));
-    }
-
-    /**
-     * SWI165 (1.6.5 bêta 23) : son service radio a la même table que celui de SWI68, le pont s'y installait donc tout seul
-     * alors que le propriétaire voulait attendre un essai ; chez le seul testeur, le DAB+ ne trouve rien (MG4Radio #33).
-     * Jamais touché, l'interrupteur y est éteint : un pont posé par Radio Dash est retiré. Allumé à la main, il marche
-     * comme sur SWI68.
-     */
-    @Test public void theSwitchIsOffByDefaultOnSwi165() {
-        assertFalse(BridgeInstall.defaultOn("SWI165-29176-1100R11"));
-        assertFalse(BridgeInstall.defaultOn(" swi165-29176-1100R11 "));
-        assertTrue(BridgeInstall.defaultOn("SWI68-29958-1300R59"));
-        assertTrue(BridgeInstall.defaultOn("SWI68-29958-1300R46"));
-        assertTrue(BridgeInstall.defaultOn("SWI133-30001-1100R42"));
-        // Firmware illisible : la table du service décide seule, comme avant
-        assertTrue(BridgeInstall.defaultOn(""));
-        assertTrue(BridgeInstall.defaultOn(null));
-        boolean swi165 = BridgeInstall.defaultOn("SWI165-29176-1100R11");
-        // Reconnue comme une SWI68 par sa table : rien n'est installé, un pont déjà posé est retiré
-        assertEquals(DO_NOTHING, decide(CAR_SWI68, swi165, false, -1, -1, N, 0, true, 0, false));
-        assertEquals(DO_REMOVE, decide(CAR_SWI68, swi165, false, N, N, N, N, true, 0, false));
-        // Allumé à la main : installé et gardé à jour comme sur SWI68
-        assertEquals(DO_INSTALL, decide(CAR_SWI68, true, false, -1, -1, N, 0, true, 0, false));
-        assertEquals(DO_NOTHING, decide(CAR_SWI68, true, false, N, N, N, N, true, 0, false));
-    }
-
-    /** Hors voiture, le firmware se lit sans planter (méthode native absente) et reste le même ensuite. */
-    @Test public void theFirmwareIsReadOnceWithoutCrashing() {
-        String f = BridgeInstall.firmware();
-        assertNotNull(f);
-        assertEquals(f, BridgeInstall.firmware());
     }
 
     @Test public void theCarIsKnownByItsFactoryTableAndUid() {

@@ -1387,7 +1387,8 @@ public final class FmLogo {
         try {
             Object st = Class.forName("com.saicmotor.radio.model.RadioStorage")
                     .getMethod("getInstance", Context.class).invoke(null, c.getApplicationContext());
-            if (QuietStorage.band(st) != 1) return -1;
+            Object band = st.getClass().getMethod("getStoredRadioBand").invoke(st);
+            if (!(band instanceof Number) || ((Number) band).intValue() != 1) return -1;
             Object ch = st.getClass().getMethod("getStoredRadioChannel", int.class).invoke(st, 1);
             return ch instanceof Number ? khz(((Number) ch).intValue()) : -1;
         } catch (Throwable t) { return -1; }

@@ -798,7 +798,7 @@ public final class RadioDash {
      */
     private static int shownBand(Activity a) {
         int band = -1;
-        try { band = QuietStorage.band(storage(a)); } catch (Throwable ignored) {}
+        try { band = ((Number) call(storage(a), "getStoredRadioBand")).intValue(); } catch (Throwable ignored) {}
         if (pendingBand >= 0) {
             if (band != pendingBand && android.os.SystemClock.uptimeMillis() - pendingAt < 5000) return pendingBand;
             pendingBand = -1;
@@ -928,9 +928,9 @@ public final class RadioDash {
             if (t.length() > 0) {
                 Object storage = Class.forName("com.saicmotor.radio.model.RadioStorage")
                         .getMethod("getInstance", Context.class).invoke(null, c.getApplicationContext());
-                int band = QuietStorage.band(storage, -1);
-                int ch = currentFmChannel(storage, band == 0 ? 0 : 1);
-                if (band == 4) {
+                Object band = callQuiet(storage, "getStoredRadioBand");
+                int ch = currentFmChannel(storage, band instanceof Number && ((Number) band).intValue() == 0 ? 0 : 1);
+                if (band instanceof Number && ((Number) band).intValue() == 4) {
                     Log.i(TAG, "texte RDS reçu en DAB : ignoré");
                     return;
                 }
@@ -961,7 +961,8 @@ public final class RadioDash {
             String n = ps == null ? "" : Rds.decode(new String(ps)).replace('\0', ' ').trim();
             if (n.length() < 2) return;
             Object storage = storage(c);
-            if (QuietStorage.band(storage, -1) != 1) return;
+            Object band = storage == null ? null : callQuiet(storage, "getStoredRadioBand");
+            if (!(band instanceof Number) || ((Number) band).intValue() != 1) return;
             int ch = currentFmChannel(storage, 1);
             // Le tuner dit pour quelle fréquence vaut ce nom : s'il n'est plus celui de la station écoutée, il est ignoré
             int from = FmLogo.heardKhz();
@@ -1416,21 +1417,12 @@ public final class RadioDash {
     private static void dabRefresh(final Activity a) {
         try {
             Object rm = radioManager;
-            if (rm != null) {
-                rm.getClass().getMethod("queryDabStationList").invoke(rm);
-                Log.i(TAG, "scan DAB+ : liste demandée au tuner");
-            } else Log.w(TAG, "scan DAB+ : service radio non lié");
+            if (rm != null) rm.getClass().getMethod("queryDabStationList").invoke(rm);
         } catch (Throwable t) { Log.w(TAG, "liste DAB : " + t); }
         dabRefreshUntil = android.os.SystemClock.uptimeMillis() + 4000;
         scanUi(a);
         main.postDelayed(new Runnable() {
-            @Override public void run() {
-                showScanResult(a, 4, 0);
-                refreshGrid(a);
-                int n = -1;
-                try { n = Stations.all(a, storage(a), 4).size(); } catch (Throwable ignored) {}
-                Log.i(TAG, "scan DAB+ : " + n + " stations dans la liste après 4 s");
-            }
+            @Override public void run() { showScanResult(a, 4, 0); refreshGrid(a); }
         }, 4100);
     }
     private static long dabRefreshUntil;
@@ -1642,12 +1634,8 @@ public final class RadioDash {
                 int waitMs = band == 0 ? 2_000 : 5_000;
                 // Départ : bas de bande accordé, la recherche part tout de suite (pas d'écoute sur la butée)
                 if (lastSeek == started) { seek(); lastSeek = now; scanUi(a); main.postDelayed(this, POLL_MS); return; }
-                if (wrapped) { finish(true, true, "revenu en bas de bande"); return; }
-                if (now - lastMove > STILL_MS + waitMs || now - started > MAX_MS) {
-                    finish(false, true, now - started > MAX_MS ? "15 min écoulées"
-                            : "immobile depuis " + (now - lastMove) / 1000 + " s sur " + ch);
-                    return;
-                }
+                if (wrapped) { finish(true, true); return; }
+                if (now - lastMove > STILL_MS + waitMs || now - started > MAX_MS) { finish(false, true); return; }
                 // FM : 5 s max pour capter le nom RDS : une fois le nom connu, station suivante ; AM : 2 s
                 String ps = band == 0 ? null : rdsName(storage, ch);
                 boolean named = lastMove > lastSeek && ps != null && now - lastMove > MIN_LISTEN_MS && now - lastSeek > MIN_LISTEN_MS;
@@ -1658,10 +1646,6 @@ public final class RadioDash {
                         Stations.found(a, band, ch);
                         if (ps != null) Stations.rememberName(a, ch, ps);
                         refreshGrid(a);
-                        Log.i(TAG, "scan " + bandName() + " : station " + ch + (ps != null ? " " + ps : ""));
-                    } else if (lastMove <= lastSeek) {
-                        // Journal (MG4Radio #33, scan AM resté sur 522) : la recherche lancée n'a rien changé
-                        Log.i(TAG, "scan " + bandName() + " : rien après la recherche depuis " + ch + ", nouvelle recherche");
                     }
                     seek(); lastSeek = now;
                 }
@@ -1673,7 +1657,7 @@ public final class RadioDash {
         /** Nom RDS que la radio a enregistré pour cette fréquence, ou null. */
         private String rdsName(Object storage, int ch) {
             try {
-                List<?> l = QuietStorage.preScanned(storage, 1);
+                List<?> l = (List<?>) storage.getClass().getMethod("getPreScannedStationsForBand", int.class).invoke(storage, 1);
                 if (l != null) for (Object o : l) {
                     if (((Number) call(o, "getChannelNumber")).intValue() != ch) continue;
                     Object rds = callQuiet(o, "getRds");
@@ -1693,8 +1677,6 @@ public final class RadioDash {
 
         private void seek() { command("seekForward"); }
 
-        private String bandName() { return band == 0 ? "AM" : "FM"; }
-
         void start() {
             origin = currentFmChannel(storage(a));
             tuneAmFm(band == 0 ? AM_MIN : FM_MIN, band == 0);
@@ -1703,7 +1685,7 @@ public final class RadioDash {
             last = origin;
             highest = -1;
             status = tr(11);
-            Log.i(TAG, "scan " + bandName() + " lancé depuis " + origin + ", départ " + (band == 0 ? AM_MIN : FM_MIN));
+            Log.i(TAG, "scan " + (band == 0 ? "AM" : "FM") + " lancé");
             scanUi(a);
             main.postDelayed(poll, POLL_MS);
         }
@@ -1711,17 +1693,18 @@ public final class RadioDash {
         /** @param restore revenir à la station d'avant le scan */
         void stop(boolean restore, String why) {
             if (!running) return;
+            Log.i(TAG, "scan arrêté : " + why);
             command("cancelSeekingOrScanning");
-            finish(false, restore, why);
+            finish(false, restore);
         }
 
-        private void finish(boolean complete, boolean restore, String why) {
+        private void finish(boolean complete, boolean restore) {
             running = false;
             main.removeCallbacks(poll);
             if (scan == this) scan = null;
             if (complete && !seen.isEmpty()) Stations.scanComplete(a, storage(a), band, seen);
             if (restore && origin > 0) tuneAmFm(origin, band == 0);
-            Log.i(TAG, "scan " + bandName() + (complete ? " terminé : " : " arrêté : ") + seen.size() + " stations (" + why + ")");
+            Log.i(TAG, "scan " + (band == 0 ? "AM" : "FM") + (complete ? " terminé : " : " arrêté : ") + seen.size() + " stations");
             if (complete) {
                 int n = seen.size();
                 try { n = Stations.all(a, storage(a), band).size(); } catch (Throwable ignored) {}
@@ -2191,7 +2174,7 @@ public final class RadioDash {
             Object storage = storage(a);
             if (storage == null) return;
             keepFavoriteNames(a, storage);
-            if (QuietStorage.band(storage) != 1) { rdsChannel = -1; return; }
+            if (((Number) call(storage, "getStoredRadioBand")).intValue() != 1) { rdsChannel = -1; return; }
             long now = android.os.SystemClock.uptimeMillis();
             int ch = currentFmChannel(storage);
             Object rds = callQuiet(storage, "getRadioRds");
@@ -2209,7 +2192,8 @@ public final class RadioDash {
             // Seulement un nom que le tuner a donné pour cette fréquence : celui de la station d'avant, arrivé en
             // retard, restait sinon sur le favori (100.3, NRJ, nommé « EUROPE 2 »)
             if (!FmLogo.heardFor(ch, ps)) return;
-            List<?> favs = QuietStorage.favorites(storage, 1);
+            Method forBand = storage.getClass().getMethod("getFavoriteForBand", int.class);
+            List<?> favs = (List<?>) forBand.invoke(storage, 1);
             if (favs == null) return;
             Object mine = null;
             for (Object f : favs) {
@@ -2252,7 +2236,7 @@ public final class RadioDash {
      */
     private static void keepFavoriteNames(Activity a, Object storage) {
         try {
-            List<?> favs = QuietStorage.favorites(storage, 1);
+            List<?> favs = (List<?>) storage.getClass().getMethod("getFavoriteForBand", int.class).invoke(storage, 1);
             if (favs == null || favs.isEmpty()) return;
             for (Object f : favs) {
                 Object c = callQuiet(f, "getChannelNumber");
@@ -2291,7 +2275,8 @@ public final class RadioDash {
         dial.setAm(amBand);
         dial.setValue(currentFmChannel(storage, amBand ? 0 : 1));
         List<Integer> chans = new ArrayList<>();
-        List<?> favs = QuietStorage.favorites(storage, amBand ? 0 : 1);
+        Method forBand = storage.getClass().getMethod("getFavoriteForBand", int.class);
+        List<?> favs = (List<?>) forBand.invoke(storage, amBand ? 0 : 1);
         if (favs != null) for (Object f : favs) {
             Object ch = callQuiet(f, "getChannelNumber");
             if (ch instanceof Number) chans.add(((Number) ch).intValue());
@@ -2396,7 +2381,7 @@ public final class RadioDash {
         if (ch instanceof Number) return ((Number) ch).intValue();
         try {
             int band = 1;
-            try { band = QuietStorage.band(storage) == 0 ? 0 : 1; } catch (Throwable ignored) {}
+            try { band = ((Number) call(storage, "getStoredRadioBand")).intValue() == 0 ? 0 : 1; } catch (Throwable ignored) {}
             Method m = storage.getClass().getMethod("getStoredRadioChannel", int.class);
             return ((Number) m.invoke(storage, band)).intValue();
         } catch (Throwable t) {

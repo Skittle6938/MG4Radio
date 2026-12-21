@@ -7,7 +7,7 @@ MG4Radio restyles the stock SAIC radio app to match **[MG4Dash](https://github.c
 **Firmware:** tested on **SWI69** (every revision) and **SWI165 R11**, where MG4Dash offers it normally. On other firmwares (SWI68, SWI131, SWI132, SWI133, SWI165 other than R11, SWI173, SWI181…) MG4Dash still offers it, after a warning (*Not validated on this firmware*, *Install anyway*): it may work, but it has not been checked.
 - On SWI69 and the other firmwares whose stock radio is `com.saicmotor.radio`, MG4Radio **replaces** the stock radio.
 - On SWI68 and SWI133, whose stock radio is another app, MG4Radio **replaces** it by itself (since 1.6.5 beta 20): the home screen, the top bar, the cluster and the steering wheel then show and control MG4Radio. The screen asks once for a soft reset, as when it freezes. *Replace the stock radio* in MG4Radio's settings turns it off.
-- On SWI165 and the other firmwares whose stock radio is another app, MG4Radio installs **next to it**, and MG4Dash turns it off in maintenance mode. On SWI165, *Replace the stock radio* is there too but **off by default** (since 1.6.5 beta 23): it has not been checked on this firmware yet.
+- On SWI165 and the other firmwares whose stock radio is another app, MG4Radio installs **next to it**, and MG4Dash turns it off in maintenance mode.
 
 ![MG4Radio, DAB+, favourites with station logos and Auto FM on](screenshots/radio-dash-logos-sim.png)
 
@@ -91,7 +91,7 @@ In DAB+, 4 bars in front of the ensemble name show the reception quality: amber 
 
 ### Settings in MG4Dash
 
-The ⚙ of the player opens MG4Radio's settings page, in MG4Dash's style (since 1.6.5 beta 15): DAB+ (automatic switch to FM, service following, DAB+ announcements), FM (the RDS options of the stock radio) and, on SWI68, SWI133 and SWI165, Stock radio (*Replace the stock radio*, on by default since 1.6.5 beta 20, off by default on SWI165 since 1.6.5 beta 23). MG4Radio is designed to run with MG4Dash. The rest is set in MG4Dash:
+The ⚙ of the player opens MG4Radio's settings page, in MG4Dash's style (since 1.6.5 beta 15): DAB+ (automatic switch to FM, service following, DAB+ announcements), FM (the RDS options of the stock radio) and, on SWI68 and SWI133, Stock radio (*Replace the stock radio*, on by default since 1.6.5 beta 20). MG4Radio is designed to run with MG4Dash. The rest is set in MG4Dash:
 - **Colours and light mode**: MG4Radio follows MG4Dash's background and button colours and its light / dark / Auto mode, the next time it opens.
 - **Long press on MG4Dash's media card**: source and playback at startup (as when the car was switched off, always paused or always playing), *MG4Radio: DAB and FM as two sources* (the source button and the media card then treat them apart), *MG4Radio: AM band*, and the *FM station logos* settings described above.
 

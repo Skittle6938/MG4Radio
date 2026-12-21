@@ -62,7 +62,7 @@ final class Stations {
         if (storage == null) return null;
         try {
             if (band == 4) return (List<?>) call(storage, "getDabFavorite");
-            return QuietStorage.favorites(storage, band == 0 ? 0 : 1);
+            return (List<?>) storage.getClass().getMethod("getFavoriteForBand", int.class).invoke(storage, band == 0 ? 0 : 1);
         } catch (Throwable t) {
             return null;
         }
@@ -94,7 +94,7 @@ final class Stations {
             int key = band == 0 ? 0 : 1;
             Set<Integer> hidden = c == null ? Collections.<Integer>emptySet() : channels(c, hiddenKey(key));
             TreeMap<Integer, Object> map = new TreeMap<>();
-            List<?> pre = QuietStorage.preScanned(storage, key);
+            List<?> pre = (List<?>) storage.getClass().getMethod("getPreScannedStationsForBand", int.class).invoke(storage, key);
             if (pre != null) for (Object o : pre) {
                 int ch = channel(o);
                 if (inBand(ch, key) && !hidden.contains(ch)) map.put(ch, o);
@@ -210,7 +210,7 @@ final class Stations {
         TreeSet<Integer> h = channels(c, hiddenKey(key));
         h.addAll(channels(c, foundKey(key)));
         try {
-            List<?> pre = QuietStorage.preScanned(storage, key);
+            List<?> pre = (List<?>) storage.getClass().getMethod("getPreScannedStationsForBand", int.class).invoke(storage, key);
             if (pre != null) for (Object o : pre) h.add(channel(o));
         } catch (Throwable ignored) {}
         h.removeAll(seen);

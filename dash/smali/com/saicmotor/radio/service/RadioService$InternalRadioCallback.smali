@@ -44,9 +44,6 @@
 .method public onAntennaState(Z)V
     .locals 3
 
-    # Radio Dash : ligne courte dans son journal (TunerLog)
-    invoke-static {p1}, Lapp/mg4dash/radiodash/TunerLog;->antenna(Z)V
-
     .line 2375
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
 
@@ -116,9 +113,6 @@
 .method public onConfigurationChanged(Landroid/hardware/radio/RadioManager$BandConfig;)V
     .locals 3
 
-    # Radio Dash : ligne courte dans son journal (TunerLog)
-    invoke-static {p1}, Lapp/mg4dash/radiodash/TunerLog;->config(Ljava/lang/Object;)V
-
     .line 2177
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
 
@@ -145,9 +139,6 @@
 
 .method public onControlChanged(Z)V
     .locals 2
-
-    # Radio Dash : ligne courte dans son journal (TunerLog)
-    invoke-static {p1}, Lapp/mg4dash/radiodash/TunerLog;->control(Z)V
 
     .line 2244
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
@@ -239,9 +230,6 @@
 
 .method public onError(I)V
     .locals 5
-
-    # Radio Dash : ligne courte dans son journal (TunerLog)
-    invoke-static {p1}, Lapp/mg4dash/radiodash/TunerLog;->error(I)V
 
     .line 2203
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
@@ -1707,9 +1695,6 @@
 
 .method public onTuneFailed(ILandroid/hardware/radio/ProgramSelector;)V
     .locals 2
-
-    # Radio Dash : ligne courte dans son journal (TunerLog)
-    invoke-static {p1, p2}, Lapp/mg4dash/radiodash/TunerLog;->tuneFailed(ILjava/lang/Object;)V
 
     .line 2046
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;

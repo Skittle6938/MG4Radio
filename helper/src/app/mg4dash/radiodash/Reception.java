@@ -458,7 +458,7 @@ public final class Reception {
             if (storageInstance == null)
                 storageInstance = Class.forName("com.saicmotor.radio.model.RadioStorage").getMethod("getInstance", Context.class);
             Object storage = storageInstance.invoke(null, c);
-            int band = QuietStorage.band(storage);
+            int band = ((Number) storage.getClass().getMethod("getStoredRadioBand").invoke(storage)).intValue();
             if (band != 0 && band != 1) return "dab";
             int ch = ((Number) storage.getClass().getMethod("getStoredRadioChannel", int.class).invoke(storage, band)).intValue();
             int khz = band == 1 ? FmLogo.khz(ch) : ch;

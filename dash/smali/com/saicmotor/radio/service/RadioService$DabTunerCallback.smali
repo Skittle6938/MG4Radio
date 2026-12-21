@@ -954,9 +954,6 @@
 .method public onDabMainInfoChanged(Landroid/hardware/radio/RadioDabInfo$MainInfo;)V
     .locals 12
 
-    # Radio Dash : ligne courte dans son journal (TunerLog)
-    invoke-static {p1}, Lapp/mg4dash/radiodash/TunerLog;->dabMain(Ljava/lang/Object;)V
-
     .line 2478
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
 
@@ -1942,9 +1939,6 @@
 .method public onDabStationListInfoChanged(Landroid/hardware/radio/RadioDabInfo$StationListInfo;)V
     .locals 3
 
-    # Radio Dash : ligne courte dans son journal (TunerLog)
-    invoke-static {p1}, Lapp/mg4dash/radiodash/TunerLog;->dabList(Ljava/lang/Object;)V
-
     .line 2503
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
 
@@ -2025,9 +2019,6 @@
 
 .method public onError(I)V
     .locals 1
-
-    # Radio Dash : ligne courte dans son journal (TunerLog)
-    invoke-static {p1}, Lapp/mg4dash/radiodash/TunerLog;->dabError(I)V
 
     .line 2473
     invoke-static {}, Lcom/saicmotor/radio/service/RadioService;->access$200()Lcom/saicmotor/radio/utils/log/Logger;
