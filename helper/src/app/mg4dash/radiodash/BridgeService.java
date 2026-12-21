@@ -34,6 +34,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Service réservé au pont radio (bridge/service : appli au nom du service radio d'origine des SWI68 et SWI133). Il lui
@@ -65,6 +66,17 @@ public final class BridgeService extends Service {
     private static final String RADIO_SERVICE = "com.saicmotor.radio.service.RadioService";
     /** Le pont est passé en mode neutre (raison | heure) : l'installation automatique le retire. */
     static final String NEUTRAL_KEY = "rd_bridge_neutral";
+    /** Annonce DAB+ en cours (RadioService$DabTunerCallback) : sans annonce, stopDabAnnouncement ré-accorde la station (#30). */
+    private static final AtomicBoolean dabAnnouncement = new AtomicBoolean();
+
+    /** Appelé par RadioService$DabTunerCallback.onDabAnnouncementsStatusChanged. */
+    public static void onDabAnnouncement(boolean active) {
+        dabAnnouncement.set(active);
+    }
+
+    static boolean consumeDabAnnouncement() {
+        return dabAnnouncement.compareAndSet(true, false);
+    }
 
     private final Handler main = new Handler(Looper.getMainLooper());
     /** Binders des événements des ponts reliés (en général un seul). */
@@ -388,6 +400,10 @@ public final class BridgeService extends Service {
             case BridgeProtocol.CMD_TUNE_DAB:
                 return tuneDab(a.getLong(BridgeProtocol.SID), a.getInt(BridgeProtocol.EID));
             case BridgeProtocol.CMD_STOP_ANNOUNCEMENT:
+                if (!consumeDabAnnouncement()) {
+                    Log.i(TAG, "pont radio : stopDabAnnouncement ignoré (aucune annonce DAB en cours)");
+                    return true;
+                }
                 return radioCall("stopDabAnnouncement");
             case BridgeProtocol.CMD_NEUTRAL:
                 neutral(a.getString(BridgeProtocol.TEXT));

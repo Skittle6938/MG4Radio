@@ -1,6 +1,7 @@
 package app.mg4dash.radiodash;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -35,5 +36,34 @@ public class BridgeServiceTest {
         assertTrue("contrôle de l'appelant absent", check > 0);
         assertTrue(check < s.indexOf("switch (code)"));
         assertTrue(s.contains("checkSignatures(uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH"));
+    }
+
+    /**
+     * SWI68 / SWI133 (issue #30) : au passage en marche arrière, le SystemUI SAIC appelle radioDabStopAnnouncement().
+     * Sans annonce DAB active, DabRadioStationManager.stopDabAnnouncement() ré-accorde la station stockée (et rallume
+     * une radio en pause). BridgeService doit donc ignorer CMD_STOP_ANNOUNCEMENT tant qu'aucune annonce DAB n'est active.
+     */
+    @Test public void stopAnnouncementIsIgnoredUnlessADabAnnouncementIsActive() {
+        BridgeService.onDabAnnouncement(false);
+        assertFalse("sans annonce DAB active, rien à couper", BridgeService.consumeDabAnnouncement());
+
+        BridgeService.onDabAnnouncement(true);
+        assertTrue("annonce DAB active : un seul arrêt est transmis", BridgeService.consumeDabAnnouncement());
+        assertFalse("un second arrêt sans nouvelle annonce est ignoré", BridgeService.consumeDabAnnouncement());
+
+        BridgeService.onDabAnnouncement(true);
+        BridgeService.onDabAnnouncement(false);
+        assertFalse("fin d'annonce DAB : plus rien à couper", BridgeService.consumeDabAnnouncement());
+
+        String svc = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/BridgeService.java"));
+        assertTrue("CMD_STOP_ANNOUNCEMENT doit être gardé par consumeDabAnnouncement()",
+                svc.contains("case BridgeProtocol.CMD_STOP_ANNOUNCEMENT:")
+                        && svc.contains("if (!consumeDabAnnouncement())"));
+
+        String cb = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/service/RadioService$DabTunerCallback.smali"));
+        assertTrue("DabTunerCallback doit notifier BridgeService.onDabAnnouncement(Z)V juste après :cond_9",
+                java.util.regex.Pattern.compile(
+                        ":cond_9\\s+(?:#[^\\n]*\\n\\s*)?invoke-static \\{v1\\}, Lapp/mg4dash/radiodash/BridgeService;->onDabAnnouncement\\(Z\\)V\\s+const/4 v2, 0x0\\s+if-eqz v1, :cond_a")
+                        .matcher(cb).find());
     }
 }

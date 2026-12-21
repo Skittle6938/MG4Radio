@@ -80,6 +80,7 @@ public class SmaliContractTest {
         assertTrue(descriptor(m).equals(
                 "(Landroid/content/Context;Landroid/media/session/MediaSession;Landroid/media/session/MediaSession$Callback;)V"));
         assertTrue(descriptor(Focus.class.getMethod("skip", android.content.Context.class, int.class, boolean.class, boolean.class)).equals("(Landroid/content/Context;IZZ)Z"));
+        assertTrue(descriptor(BridgeService.class.getMethod("onDabAnnouncement", boolean.class)).equals("(Z)V"));
     }
 
     /**

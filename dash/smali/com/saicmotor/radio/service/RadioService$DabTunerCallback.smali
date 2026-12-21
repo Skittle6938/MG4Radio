@@ -230,6 +230,9 @@
     move v1, v3
 
     :cond_9
+    # Radio Dash : mémoriser si une annonce DAB+ est active (BridgeService ignore stopDabAnnouncement sinon, #30)
+    invoke-static {v1}, Lapp/mg4dash/radiodash/BridgeService;->onDabAnnouncement(Z)V
+
     const/4 v2, 0x0
 
     if-eqz v1, :cond_a
