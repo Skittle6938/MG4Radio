@@ -28,8 +28,7 @@ final class BridgeModel {
 
     /** Bande enregistrée par la radio (FM si elle ne répond pas). */
     static int band(Object storage) {
-        Object b = callQuiet(storage, "getStoredRadioBand");
-        return b instanceof Number ? ((Number) b).intValue() : 1;
+        return QuietStorage.band(storage, 1);
     }
 
     /** Type SAIC d'une bande de la radio. */

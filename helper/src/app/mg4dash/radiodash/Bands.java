@@ -141,7 +141,7 @@ public final class Bands {
         try {
             Object storage = Class.forName("com.saicmotor.radio.model.RadioStorage")
                     .getMethod("getInstance", Context.class).invoke(null, c.getApplicationContext());
-            int band = ((Number) storage.getClass().getMethod("getStoredRadioBand").invoke(storage)).intValue();
+            int band = QuietStorage.band(storage);
             if (band != 4 && !dabSkipLogged) { dabSkipLogged = true; Log.i(TAG, "infos DAB+ reçues en fond sur la bande " + band + " : session média laissée telle quelle"); }
             if (band == 4) dabSkipLogged = false;
             return band != 4;
@@ -162,7 +162,7 @@ public final class Bands {
             if (!bands.contains(target)) { Log.i(TAG, "bande " + name + " absente de cette radio " + bands); return; }
             Object storage = Class.forName("com.saicmotor.radio.model.RadioStorage")
                     .getMethod("getInstance", Context.class).invoke(null, service.getApplicationContext());
-            int current = ((Number) storage.getClass().getMethod("getStoredRadioBand").invoke(storage)).intValue();
+            int current = QuietStorage.band(storage);
             if (current == target) { Log.i(TAG, "bande " + name + " demandée : déjà dessus"); return; }
             // changeSource(bande, suivante) passe à la bande qui suit celle donnée : on lui donne celle d'avant
             int i = bands.indexOf(target), n = bands.size();

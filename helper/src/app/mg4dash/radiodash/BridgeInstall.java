@@ -51,8 +51,11 @@ import java.util.concurrent.TimeUnit;
  * L'interrupteur « Remplacer la radio d'origine » (page de réglages) est allumé par défaut sur SWI68 et SWI133 depuis la
  * 1.6.5 bêta 20 ({@link #DEFAULT_ON}) : choix du propriétaire du 20/12/2026, après les essais, le pont devient le seul
  * réglage de la radio d'origine (la reprise de la main et la coupure de MG4Dash sont retirées). Seul un interrupteur
- * éteint à la main reste éteint. Allumé, Radio Dash installe le pont dès que possible ; éteint, elle retire
- * le pont et le raccourci, et ne réinstalle plus rien. Si le pont disparaît sans elle (retiré à la main, mise à jour
+ * éteint à la main reste éteint. Sur SWI165, il est éteint par défaut depuis la 1.6.5 bêta 23 ({@link #defaultOn(String)}) :
+ * son service radio a la même table que celui de SWI68, le pont s'y installait donc tout seul alors que le propriétaire
+ * voulait attendre un essai sur SWI165 ; chez le seul testeur, le DAB+ ne trouve rien (MG4Radio #33). Allumé à la main, il
+ * reste allumé. Allumé, Radio Dash installe le pont dès que possible ; éteint, elle retire le pont et le raccourci, et ne
+ * réinstalle plus rien. Si le pont disparaît sans elle (retiré à la main, mise à jour
  * SAIC) ou passe en mode neutre (BridgeService.NEUTRAL_KEY), elle ne le remet pas et l'interrupteur passe sur éteint.
  * Trois échecs d'installation d'un même pont : elle n'essaie plus avant le suivant.
  */
@@ -76,7 +79,10 @@ final class BridgeInstall {
 
     // Réglages de Radio Dash (Stations.prefs), écrits seulement quand ils changent
     static final String ON = "rd_bridge_on";
-    /** Allumé par défaut sur SWI68 et SWI133 depuis la 1.6.5 bêta 20 (éteint pendant les essais, bêtas 16 à 19). */
+    /**
+     * Allumé par défaut sur SWI68 et SWI133 depuis la 1.6.5 bêta 20 (éteint pendant les essais, bêtas 16 à 19) ; sur
+     * SWI165, éteint par défaut ({@link #defaultOn(String)}).
+     */
     static final boolean DEFAULT_ON = true;
     static final String INSTALLED = "rd_bridge_installed";
     static final String CAR = "rd_bridge_car";
@@ -198,7 +204,46 @@ final class BridgeInstall {
         return number(versionName(c.getPackageManager(), SERVICE), BRIDGE_PREFIX) > 0;
     }
 
-    static boolean isOn(Context c) { return Stations.prefs(c).getBoolean(ON, DEFAULT_ON); }
+    static boolean isOn(Context c) { return Stations.prefs(c).getBoolean(ON, defaultOn()); }
+
+    /**
+     * Interrupteur par défaut (jamais touché) selon le firmware : éteint sur SWI165, dont le service radio a la même
+     * table que celui de SWI68 mais où le pont n'a pas encore été essayé avec succès (MG4Radio #33) ; {@link #DEFAULT_ON}
+     * partout ailleurs, firmware illisible compris (la table du service décide alors seule, comme avant).
+     */
+    static boolean defaultOn(String firmware) {
+        if (firmware != null && firmware.trim().toUpperCase(Locale.ROOT).startsWith("SWI165")) return false;
+        return DEFAULT_ON;
+    }
+
+    static boolean defaultOn() { return defaultOn(firmware()); }
+
+    private static volatile String firmware;
+
+    /**
+     * Firmware de la voiture (« SWI165-29176-1100R11 »), lu comme MG4Dash : ro.build.mt2712.version, sinon
+     * ro.build.version.incremental ; "" si illisible.
+     */
+    static String firmware() {
+        String f = firmware;
+        if (f == null) {
+            f = property("ro.build.mt2712.version");
+            if (f.isEmpty()) f = property("ro.build.version.incremental");
+            firmware = f;
+        }
+        return f;
+    }
+
+    private static String property(String key) {
+        try {
+            Object v = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class)
+                    .invoke(null, key, "");
+            String s = v == null ? "" : v.toString().trim();
+            return "0".equals(s) ? "" : s;
+        } catch (Throwable t) {   // hors voiture (tests sans Android), la méthode native manque
+            return "";
+        }
+    }
 
     /**
      * Interrupteur de la page de réglages : allumé, installe dès que possible ; éteint, retire tout. {@code done} est
@@ -261,7 +306,7 @@ final class BridgeInstall {
         int embedded = embedded(c, pm);
         int installed = p.getInt(INSTALLED, 0);
         int failures = failures(p, embedded);
-        boolean on = p.getBoolean(ON, DEFAULT_ON);
+        boolean on = p.getBoolean(ON, defaultOn());
         boolean off = disabled(pm, SERVICE) || disabled(pm, SCREEN);
         boolean safe = bridge >= 0 || playing(c);
         int d = decide(car, on, neutral, bridge, shortcut, embedded, installed, safe, failures, off);
@@ -308,7 +353,7 @@ final class BridgeInstall {
                 if (neutral) e.remove(BridgeService.NEUTRAL_KEY);
                 if (removed) e.putBoolean(REBOOT, true).putBoolean(REBOOT_SHOWN, false);
                 e.apply();
-                setState(p, stateWhenIdle(car, p.getBoolean(ON, DEFAULT_ON), true), car == CAR_UNKNOWN ? factoryVersion(pm) : "");
+                setState(p, stateWhenIdle(car, p.getBoolean(ON, defaultOn()), true), car == CAR_UNKNOWN ? factoryVersion(pm) : "");
                 return;
             }
             case DO_WAIT:
