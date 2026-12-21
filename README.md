@@ -11,10 +11,10 @@ MG4Radio restyles the stock SAIC radio app to match **[MG4Dash](https://github.c
 | **SWI69** (every revision) | ✅ Works | Replaces the stock radio |
 | **SWI68** | ✅ Works, confirmed on R46, R59 and R67 | Replaces the stock radio through the bridge |
 | **SWI133** | ✅ Works, confirmed on R36 | Replaces the stock radio through the bridge |
-| **SWI165 R11** | 🟡 FM, steering wheel and top bar confirmed; DAB+ and AM scan reworked in 1.6.5 beta 23, not confirmed yet | Replaces the stock radio through the bridge |
+| **SWI165 R11** | 🟡 FM, steering wheel and top bar confirmed; DAB+ and AM scan reworked in 1.6.5, not confirmed yet | Replaces the stock radio through the bridge |
 | SWI131, SWI132, SWI173, SWI181, other SWI165 | ❔ No report yet | Depends on the stock radio |
 
-- **The bridge** (since 1.6.5 beta 20, on by default): on SWI68, SWI133 and SWI165 R11 the stock radio is another app. MG4Radio recognises it and takes its place by itself: the home screen, the top bar, the cluster and the steering wheel then show and control MG4Radio. The screen asks once for a soft reset, as when it freezes. *Replace the stock radio* in MG4Radio's settings turns it off.
+- **The bridge** (since 1.6.5, on by default): on SWI68, SWI133 and SWI165 R11 the stock radio is another app. MG4Radio recognises it and takes its place by itself: the home screen, the top bar, the cluster and the steering wheel then show and control MG4Radio. The screen asks once for a soft reset, as when it freezes. *Replace the stock radio* in MG4Radio's settings turns it off.
 - On firmwares whose stock radio is `com.saicmotor.radio` (SWI69, SWI131…), MG4Radio installs over it, without the bridge.
 - If the stock radio is another app that MG4Radio does not recognise, MG4Radio installs **next to it**, and MG4Dash turns it off in maintenance mode.
 - MG4Dash keeps its own list of validated firmwares, updated with its releases. On a firmware missing from that list it still offers MG4Radio, after a warning (*Not validated on this firmware*, *Install anyway*).
@@ -84,7 +84,7 @@ Nothing is looked up while you go through stations quickly: only once you stay o
 
 DAB+ cuts out at once when the signal gets too weak (tunnels, covered car parks, some valleys), where FM only gets noisy. **Auto FM** switches to the FM frequency of the same station for you, then goes back to DAB+ when it can.
 
-- **Turning it on**: *Switch to FM when DAB+ drops out*, in the DAB+ tab of the radio settings (the ⚙ of the player; in French: *Passer en FM quand le DAB+ ne passe plus*). Until 1.6.5 beta 14 it was the **Auto FM** button at the right of the stations header. It is **off by default** and stays as you leave it.
+- **Turning it on**: *Switch to FM when DAB+ drops out*, in the DAB+ tab of the radio settings (the ⚙ of the player; in French: *Passer en FM quand le DAB+ ne passe plus*). It is **off by default** and stays as you leave it.
 - **When it switches**: the station is lost for 4 seconds while the radio plays. Losses in the first 8 seconds after a station change do not count (the tuner always needs a moment). With the radio paused, nothing happens.
 - **Which FM frequency**: only a frequency MG4Radio has **already heard in FM** for that station, with the same RDS code or the same name. For a national station, the frequency heard most recently comes first, so the one of the region you drive in. When no FM frequency is known, it stays on DAB+.
 - **Back to DAB+**: short tries after 1, 2 and 4 minutes, then every 8 minutes. Each try lasts at most 6 seconds: the radio stays on DAB+ if the reception is good, otherwise it goes back to FM. Expect a short silence during a try, and MG4Dash's media card shows DAB+ for those few seconds.
@@ -101,13 +101,21 @@ In DAB+, 4 bars in front of the ensemble name show the reception quality: amber 
 
 ### Settings in MG4Dash
 
-The ⚙ of the player opens MG4Radio's settings page, in MG4Dash's style (since 1.6.5 beta 15): DAB+ (automatic switch to FM, service following, DAB+ announcements), FM (the RDS options of the stock radio) and, on SWI68, SWI133 and SWI165 R11, Stock radio (*Replace the stock radio*, on by default since 1.6.5 beta 20). MG4Radio is designed to run with MG4Dash. The rest is set in MG4Dash:
+The ⚙ of the player opens MG4Radio's settings page, in MG4Dash's style (since 1.6.5): DAB+ (automatic switch to FM, service following, DAB+ announcements), FM (the RDS options of the stock radio) and, on SWI68, SWI133 and SWI165 R11, Stock radio (*Replace the stock radio*, on by default). MG4Radio is designed to run with MG4Dash. The rest is set in MG4Dash:
 - **Colours and light mode**: MG4Radio follows MG4Dash's background and button colours and its light / dark / Auto mode, the next time it opens.
 - **Long press on MG4Dash's media card**: source and playback at startup (as when the car was switched off, always paused or always playing), *MG4Radio: DAB and FM as two sources* (the source button and the media card then treat them apart), *MG4Radio: AM band*, and the *FM station logos* settings described above.
 
 MG4Radio's own texts follow the car's language, in every language of the original radio: Arabic, Bulgarian, Chinese (simplified and traditional), Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hebrew, Hungarian, Italian, Latvian, Lithuanian, Norwegian, Polish, Portuguese (Portugal and Brazil), Romanian, Russian, Serbian, Slovak, Slovenian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese. The bottom bar is translated like the one of MG4Dash (Czech, Dutch, English, French, German, Italian, Spanish and Turkish) and stays in English in the other languages, like MG4Dash.
 
 ### What's new
+
+**[1.6.5](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5) (latest)**: MG4Radio in place of the stock radio on SWI68, SWI133 and SWI165 R11, station logos in FM and DAB+, an automatic switch from DAB+ to FM, a DAB+ reception indicator, a settings page in MG4Dash's style, every language of the original radio, a player and tiles easier to read while driving, a side bar the same as MG4Dash's, reworked scans in every band, and a paused radio that stays silent in reverse. The full list is in the release notes.
+
+**[1.6.4](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.4)**: everything in 1.6.4 beta 1 below (MG4Dash's 24 colours, the vertical bar the same size as MG4Dash's), and lighter on the head unit: the layout work done before each frame no longer looks up the radio's views and functions by name every time. Needs MG4Dash 1.7.4 beta 19 or later for the 24 colours.
+
+**[1.6.3](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.3)**: everything in 1.6.3 beta 1 to 4 below: MG4Dash no longer switching back to DAB+ on FM, DAB+ pictures and RDS accents kept, the RDS station name sent to MG4Dash, the left bar at full height when MG4Dash hides the fog light button, an easier to see favourite star, and the Android Auto button following MG4Dash's choice (Android Auto, CarPlay or an app, with its icon). Needs MG4Dash 1.7.3 for the last one.
+
+<details><summary>Older history (1.6.5 betas, 1.6.4 beta 1 and before)</summary>
 
 **[1.6.5 beta 15](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5-beta.15)**: a settings page in MG4Dash's style behind the ⚙ of the player, with the automatic switch to FM (moved from the stations header) and, on older firmwares, taking the radio back from the stock radio.
 
@@ -128,12 +136,6 @@ MG4Radio's own texts follow the car's language, in every language of the origina
 **1.6.5 beta 2**: the Home button of the bar opens MG4Dash, even when the SAIC home screen is set as the default ([MG4Dash #153](https://github.com/Skittle6938/MG4Dash/issues/153)).
 
 **1.6.5 beta 1**: when the bar's button opens CarPlay, the same neutral pictogram as Android Auto, like MG4Dash (#38); another app keeps its own icon, in grey.
-
-**[1.6.4](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.4) (latest)**: everything in 1.6.4 beta 1 below (MG4Dash's 24 colours, the vertical bar the same size as MG4Dash's), and lighter on the head unit: the layout work done before each frame no longer looks up the radio's views and functions by name every time. Needs MG4Dash 1.7.4 beta 19 or later for the 24 colours.
-
-**[1.6.3](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.3)**: everything in 1.6.3 beta 1 to 4 below: MG4Dash no longer switching back to DAB+ on FM, DAB+ pictures and RDS accents kept, the RDS station name sent to MG4Dash, the left bar at full height when MG4Dash hides the fog light button, an easier to see favourite star, and the Android Auto button following MG4Dash's choice (Android Auto, CarPlay or an app, with its icon). Needs MG4Dash 1.7.3 for the last one.
-
-<details><summary>Older history (1.6.4 beta 1 and before)</summary>
 
 **1.6.4 beta 1**
 - **24 colours**: Radio Dash follows the new background and button colours of MG4Dash (24 of each instead of 5, backgrounds more clearly tinted), in dark and light mode. Needs MG4Dash 1.7.4 beta 19; with an older MG4Dash, the 5 colours work as before.
