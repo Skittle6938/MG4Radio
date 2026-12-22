@@ -54,6 +54,13 @@ public class SmaliContractTest {
         if (!problems.isEmpty()) fail("Appels smali cassés :\n" + String.join("\n", problems));
     }
 
+    /** Étoile du lecteur DAB+ : partout la règle de Radio Dash (favori d'une autre ville compris, #33), jamais celle d'origine. */
+    @Test public void thePlayersDabStarFollowsTheTiles() {
+        String s = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/presenter/CarRadioDabPresenter.smali"));
+        assertTrue(!s.contains("RadioStorage;->isDabFavorite(") && !s.contains("RadioStorage;->removeDabFavorite("));
+        assertTrue(s.split("Favorites;->isDab\\(", -1).length == 6 && s.split("Favorites;->removeDab\\(", -1).length == 3);
+    }
+
     static String descriptor(Method m) {
         StringBuilder b = new StringBuilder("(");
         for (Class<?> p : m.getParameterTypes()) b.append(type(p));

@@ -11,7 +11,7 @@ MG4Radio restyles the stock SAIC radio app to match **[MG4Dash](https://github.c
 | **SWI69** (every revision) | ✅ Works | Replaces the stock radio |
 | **SWI68** | ✅ Works, confirmed on R46, R59 and R67 | Replaces the stock radio through the bridge |
 | **SWI133** | ✅ Works, confirmed on R36 | Replaces the stock radio through the bridge |
-| **SWI165 R11** | 🟡 FM, steering wheel and top bar confirmed; DAB+ and AM scan reworked in 1.6.5, not confirmed yet | Replaces the stock radio through the bridge |
+| **SWI165 R11** | ✅ Works, confirmed (DAB+, FM and AM) | Replaces the stock radio through the bridge |
 | SWI131, SWI132, SWI173, SWI181, other SWI165 | ❔ No report yet | Depends on the stock radio |
 
 - **The bridge** (since 1.6.5, on by default): on SWI68, SWI133 and SWI165 R11 the stock radio is another app. MG4Radio recognises it and takes its place by itself: the home screen, the top bar, the cluster and the steering wheel then show and control MG4Radio. The screen asks once for a soft reset, as when it freezes. *Replace the stock radio* in MG4Radio's settings turns it off.
@@ -53,7 +53,7 @@ The **★ Favourites | All stations** switch in the header of the box on the rig
 - **★ Favourites** (default): the box shows your favourites of the current band only, and the steering wheel, the home screen, the MG4Dash media card, the ◀ ▶ buttons of the player and a swipe on the player all go from one favourite to the next.
 - **All stations**: the box shows every station the radio knows for the band (DAB+ in alphabetical order, FM by frequency), and all those controls go through every station.
 
-In both lists, a tap on a station tunes it and a tap on its star adds or removes it from the favourites (the same favourites as the star of the player). Favourites stay in the list even when they are out of range. When the station changes, the box scrolls to show it.
+In both lists, a tap on a station tunes it and a tap on its star adds or removes it from the favourites (the same favourites as the star of the player). Favourites stay in the list even when they are out of range. In DAB+, a favourite from another city plays the station of the same name received where you are, since the same station can have another code there (since 1.6.6 beta 1); back home, it plays its own station again. When the station changes, the box scrolls to show it.
 
 The AM band is hidden by default (there are hardly any AM stations left); MG4Dash can show it (see *Settings in MG4Dash*).
 
@@ -86,6 +86,7 @@ DAB+ cuts out at once when the signal gets too weak (tunnels, covered car parks,
 
 - **Turning it on**: *Switch to FM when DAB+ drops out*, in the DAB+ tab of the radio settings (the ⚙ of the player; in French: *Passer en FM quand le DAB+ ne passe plus*). It is **off by default** and stays as you leave it.
 - **When it switches**: the station is lost for 4 seconds while the radio plays. Losses in the first 8 seconds after a station change do not count (the tuner always needs a moment). With the radio paused, nothing happens.
+- **DAB+ first**: if the station is received under another code where you are (another city), the switch goes to that DAB+ station instead of FM (since 1.6.6 beta 1).
 - **Which FM frequency**: only a frequency MG4Radio has **already heard in FM** for that station, with the same RDS code or the same name. For a national station, the frequency heard most recently comes first, so the one of the region you drive in. When no FM frequency is known, it stays on DAB+.
 - **Back to DAB+**: short tries after 1, 2 and 4 minutes, then every 8 minutes. Each try lasts at most 6 seconds: the radio stays on DAB+ if the reception is good, otherwise it goes back to FM. Expect a short silence during a try, and MG4Dash's media card shows DAB+ for those few seconds.
 - **You stay in charge**: choosing a station or a band yourself stops it at once. When DAB+ comes back, the FM station you had chosen before the switch is put back in the FM band. If the radio follows the FM station to another frequency on its own (RDS), the switch keeps going.

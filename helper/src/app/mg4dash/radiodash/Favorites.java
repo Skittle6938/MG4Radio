@@ -51,6 +51,19 @@ public final class Favorites {
     }
 
     /**
+     * Étoile du lecteur DAB+ (CarRadioDabPresenter, à la place de RadioStorage.isDabFavorite) : la même règle que les
+     * cases (Stations.favoriteOf), favori d'une autre ville compris.
+     */
+    public static boolean isDab(Object storage, Object station) {
+        return station != null && Stations.favoriteOf(storage, station, 4) != null;
+    }
+
+    /** Étoile du lecteur DAB+ éteinte (CarRadioDabPresenter, à la place de RadioStorage.removeDabFavorite). */
+    public static void removeDab(Object storage, Object station) {
+        if (storage != null && station != null) Stations.setFavorite(storage, station, 4, false);
+    }
+
+    /**
      * FM/AM : accorde la station suivante/précédente de la liste (favoris ou toutes) de la bande en cours.
      * @param listener l'instance RadioService$6 (écouteur du binder)
      * @return true si une station a été accordée ; false = laisser la recherche d'origine

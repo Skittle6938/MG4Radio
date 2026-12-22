@@ -268,7 +268,7 @@ public final class BridgeService extends Service {
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             if (destroyed) return;
-            readArt();
+            boolean logo = readArt();
             if (events.isEmpty()) return;
             try {
                 Bundle s = station();
@@ -276,10 +276,14 @@ public final class BridgeService extends Service {
                 if (!sig.equals(stationSig)) {
                     stationSig = sig;
                     send(BridgeProtocol.EV_STATION, s);
+                    // L'image toujours après la station, même inchangée : envoyée avant, le combiné ne la montrait
+                    // qu'à la diffusion suivante (MG4Radio #33 ; la radio d'origine envoie aussi la station d'abord)
+                    logo = true;
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "pont radio : station : " + t);
             }
+            if (logo) send(BridgeProtocol.EV_LOGO, new Bundle());
         }
     };
 
@@ -288,16 +292,16 @@ public final class BridgeService extends Service {
         main.postDelayed(refresh, REFRESH_DELAY_MS);
     }
 
-    /** Image de la session : un événement seulement quand elle change vraiment (chaque métadonnée en apporte une copie). */
-    private void readArt() {
+    /** Image de la session ; vrai seulement quand elle change vraiment (chaque métadonnée en apporte une copie). */
+    private boolean readArt() {
         MediaController c = controller;
         MediaMetadata m = c == null ? null : c.getMetadata();
         Bitmap b = m == null ? null : m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
         String sig = artSignature(b);
         art = b;
-        if (sig.equals(artSig)) return;
+        if (sig.equals(artSig)) return false;
         artSig = sig;
-        send(BridgeProtocol.EV_LOGO, new Bundle());
+        return true;
     }
 
     /** Taille et 16 points de l'image : assez pour voir qu'une autre image arrive, sans comparer tous les pixels. */
@@ -339,7 +343,7 @@ public final class BridgeService extends Service {
     private void baseline() {
         try {
             stationSig = BridgeModel.signature(station());
-            readArt();
+            if (readArt()) send(BridgeProtocol.EV_LOGO, new Bundle());
             listSigs.clear();
             checkLists();
         } catch (Throwable t) {

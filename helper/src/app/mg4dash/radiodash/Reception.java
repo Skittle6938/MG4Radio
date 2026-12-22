@@ -41,7 +41,7 @@ import java.util.regex.Pattern;
  *   hh:mm:ss;F;valeur                            « Service Following » du tuner, quand il change
  *   hh:mm:ss;X;type;octets                       autre trame d'état DAB+, quand elle change
  *   hh:mm:ss;M;kHz;signalStrength;usn;wam        une mesure FM, toutes les 2 s
- *   hh:mm:ss;B;évènement                         bascule DAB+ → FM (DabFallback) : fm, try, fail, dab, user, nofm
+ *   hh:mm:ss;B;évènement                         bascule DAB+ → FM (DabFallback) : fm, try, fail, dab, user, nofm, here
  *
  * Le même fil de lecture donne ses mesures à la bascule DAB+ → FM (éteinte par défaut) et à l'indicateur de réception
  * du lecteur DAB+ (Signal, MG4Radio #22) : bascule allumée, ou lecteur DAB+ à l'écran, le journal du tuner est lu même

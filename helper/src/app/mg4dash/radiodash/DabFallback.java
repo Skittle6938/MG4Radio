@@ -28,6 +28,9 @@ import java.util.TreeMap;
  * passe en FM sur la fréquence de la même station (même code qu'en DAB+, sinon même nom ; fréquence déjà entendue
  * avec son code, voir FmLogo.fmKhz). Sans fréquence connue, rien ne change.
  *
+ * Station d'une autre ville (triple j, MG4Radio #33) : si le tuner ne capte pas le service écouté mais en capte un du même
+ * nom, c'est celui-ci qui est accordé, avant de penser à la FM. Les essais de retour visent aussi ce service.
+ *
  * Retour : en FM le tuner ne dit rien du DAB+. La radio réessaie donc le DAB+ après 1, 2, 4 puis 8 minutes (puis
  * toutes les 8 min) ; l'essai réussit dès une mesure à 90 % ou plus, il échoue après deux mesures « perdu » ou 6 s,
  * et la radio repasse en FM. Une action de l'utilisateur (autre station, autre bande) arrête tout.
@@ -205,6 +208,10 @@ public final class DabFallback {
     private static int userFmChannel;
     private static long ownActionAt = Long.MIN_VALUE / 2;
     private static boolean ticking;
+    /** Service DAB+ d'une autre ville déjà remplacé par celui du même nom, et quand : un seul essai avant la FM. */
+    private static long hereSid;
+    private static long hereAt;
+    static final long HERE_AGAIN_MS = 60_000;
 
     /** RadioMBService.onCreate (par Bands.session) : service qui change de bande, session qui dit si la radio joue. */
     static void attach(Context mbService, MediaSession s) {
@@ -440,6 +447,7 @@ public final class DabFallback {
                 Object dab = call(storage, "getCurrentDabStation");
                 Object id = call(dab, "getServiceId");
                 long sid = id instanceof Number ? ((Number) id).longValue() : 0;
+                if (tuneHere(c, storage, dab, sid, now)) return;
                 Object name = dab == null ? null : call(dab, "getServiceName");
                 int khz = FmLogo.fmKhz(c, sid, name == null ? null : name.toString(), FmLogo.khz(channel(storage, 1)));
                 if (khz <= 0) {
@@ -460,6 +468,7 @@ public final class DabFallback {
             }
             case TRY_DAB:
                 ownActionAt = now;
+                aimHere(c, storage);
                 Bands.setBand(c, "DAB");
                 Reception.note("B;try;" + machine.tries);
                 schedule();
@@ -476,6 +485,61 @@ public final class DabFallback {
                 return;
             default:
         }
+    }
+
+    /**
+     * Service perdu que le tuner ne capte pas ici, mais qui en capte un du même nom : celui-ci est accordé. Un essai par
+     * minute au plus : si la station n'y est pas reçue non plus, la bascule passe en FM.
+     */
+    private static boolean tuneHere(Context c, Object storage, Object dab, long sid, long now) {
+        Object here = Stations.here(storage, dab);
+        if (here == dab || !tryHere(sid, hereSid, now - hereAt)) return false;
+        hereSid = sid;
+        hereAt = now;
+        if (!dabTune(c, here)) return false;
+        machine.tuned(now);
+        Reception.note("B;here;" + sidHex(here));
+        Log.i(TAG, "DAB+ perdu : même station sous un autre code");
+        return true;
+    }
+
+    static boolean tryHere(long sid, long lastSid, long since) { return sid != lastSid || since >= HERE_AGAIN_MS; }
+
+    /** Essai de retour au DAB+ : il accorde la station DAB+ enregistrée, remplacée ici par celle du même nom captée. */
+    private static void aimHere(Context c, Object storage) {
+        Object dab = call(storage, "getCurrentDabStation");
+        Object here = Stations.here(storage, dab);
+        if (here == dab) return;
+        try {
+            storage.getClass().getMethod("storeCurrentDabStation", Class.forName("com.android.car.radio.service.RadioDabStation"))
+                    .invoke(storage, here);
+            Object id = call(here, "getServiceId");
+            fallbackSid = id instanceof Number ? ((Number) id).longValue() : fallbackSid;
+            savePending(c, pendingValue(userFmChannel, fmKhz, fallbackSid));
+            Reception.note("B;here;" + sidHex(here));
+        } catch (Throwable t) { Log.w(TAG, "bascule DAB/FM (même station) : " + t); }
+    }
+
+    private static String sidHex(Object station) {
+        Object id = call(station, "getServiceId");
+        return id instanceof Number ? Long.toHexString(((Number) id).longValue()).toUpperCase(java.util.Locale.ROOT) : "";
+    }
+
+    /** Accord DAB+ par le service radio auquel RadioMBService est relié (celui de ses propres changements de bande). */
+    private static boolean dabTune(Context mbService, Object station) {
+        try {
+            java.lang.reflect.Field f = mbService.getClass().getDeclaredField("mRadioManager");
+            f.setAccessible(true);
+            Object rm = f.get(mbService);
+            if (rm == null) return false;
+            for (java.lang.reflect.Method m : rm.getClass().getMethods()) {
+                if (!m.getName().equals("dabTune") || m.getParameterTypes().length != 1) continue;
+                m.setAccessible(true);
+                m.invoke(rm, station);
+                return true;
+            }
+        } catch (Throwable t) { Log.w(TAG, "bascule DAB+ (même station) : " + t); }
+        return false;
     }
 
     /** Fréquence FM enregistrée d'abord : le changement de bande de la radio accorde la fréquence enregistrée. */

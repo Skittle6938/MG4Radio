@@ -210,6 +210,18 @@ public class BridgeModelTest {
         assertNull(BridgeModel.findDab(null, 0xF202, 0));
     }
 
+    /** Favori d'une autre ville demandé par la voiture : la station du même nom captée ici, marquée comme favori (#33). */
+    @Test public void aFavouriteFromAnotherCityBecomesTheLocalStation() {
+        Dab home = new Dab(0x1002, "triple j", "ABC Canberra", 0x1101, 5), local = new Dab(0x3002, "triple j", "ABC Melbourne", 0x3101, 7),
+                other = new Dab(0x3003, "Double J", "ABC Melbourne", 0x3101, 7);
+        st.dabFavorites.add(home);
+        st.dabStations.addAll(Arrays.asList(other, local));
+        assertSame(local, BridgeModel.findDab(st, 0x1002, 0x1101));
+        assertSame(other, BridgeModel.findDab(st, 0x3003, 0));
+        assertTrue(BridgeModel.dab(st, local).getBoolean(BridgeProtocol.FAVORITE));
+        assertFalse(BridgeModel.dab(st, other).getBoolean(BridgeProtocol.FAVORITE));
+    }
+
     // ── Outils ──
 
     @Test public void newStationBuildsTheRadioClass() {

@@ -115,10 +115,7 @@ final class BridgeModel {
         Object e = callQuiet(st, "getEnsembleName");
         if (e != null && !e.toString().trim().isEmpty()) b.putString(BridgeProtocol.ENSEMBLE, e.toString().trim());
         b.putString(BridgeProtocol.NAME, Stations.dabLabel(st));
-        boolean fav = false;
-        List<?> f = Stations.favorites(storage, 4);
-        if (f != null) for (Object o : f) if (longOf(o, "getServiceId") == sid) { fav = true; break; }
-        b.putBoolean(BridgeProtocol.FAVORITE, fav);
+        b.putBoolean(BridgeProtocol.FAVORITE, Stations.favoriteOf(storage, st, 4) != null);
         return b;
     }
 
@@ -141,6 +138,7 @@ final class BridgeModel {
         }
         Object st = match != null ? match : any;
         if (st == null) return null;
+        st = Stations.here(storage, st);   // favori d'une autre ville : la station du même nom captée ici
         Object fresh = callArg(storage, "getDabStationForServiceId", st);
         return fresh != null ? fresh : st;
     }

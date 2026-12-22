@@ -38,6 +38,16 @@ public class BridgeServiceTest {
         assertTrue(s.contains("checkSignatures(uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH"));
     }
 
+    /** Issue #33 : le combiné ne montrait l'image d'une station qu'à sa diffusion suivante. Elle part après la station. */
+    @Test public void thePictureIsSentAgainAfterEveryStationChange() {
+        String s = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/BridgeService.java"));
+        String refresh = s.substring(s.indexOf("private final Runnable refresh ="), s.indexOf("private void refreshSoon()"));
+        int station = refresh.indexOf("send(BridgeProtocol.EV_STATION"), again = refresh.indexOf("logo = true;"),
+                logo = refresh.indexOf("if (logo) send(BridgeProtocol.EV_LOGO");
+        assertTrue(station > 0 && again > station && logo > again);
+        assertEquals("un seul envoi de l'image", logo, refresh.lastIndexOf("if (logo) send(BridgeProtocol.EV_LOGO"));
+    }
+
     /**
      * SWI68 / SWI133 (issue #30) : au passage en marche arrière, le SystemUI SAIC appelle radioDabStopAnnouncement().
      * Sans annonce DAB active, DabRadioStationManager.stopDabAnnouncement() ré-accorde la station stockée (et rallume

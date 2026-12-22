@@ -164,6 +164,81 @@ public class StationsTest {
         assertSame(b, Stations.next(c, st, 4, false));
     }
 
+    // ── Favori DAB+ d'une autre ville (MG4Radio #33) ──
+
+    private static List<Long> sids(List<?> list) throws Exception {
+        List<Long> out = new ArrayList<>();
+        for (Object o : list) out.add(Stations.serviceId(o));
+        return out;
+    }
+
+    /** triple j a un code à Canberra (favori) et un autre à Melbourne (captée ici). */
+    private void melbourne() {
+        st.dabFavorites.addAll(Arrays.asList(new FakeStorage.Dab(0x1301, "SYN"), new FakeStorage.Dab(0x1002, "triple j"), new FakeStorage.Dab(0x1303, "The Rock")));
+        st.dabStations.addAll(Arrays.asList(new FakeStorage.Dab(0x1301, "SYN"), new FakeStorage.Dab(0x1303, "The Rock"),
+                new FakeStorage.Dab(0x3002, "Triple J "), new FakeStorage.Dab(0x3003, "triplejUnearthed")));
+    }
+
+    @Test public void aFavouriteFromAnotherCityIsTheStationOfTheSameNameReceivedHere() throws Exception {
+        melbourne();
+        assertEquals(Arrays.asList(0x1301L, 0x3002L, 0x1303L), sids(Stations.cycle(c, st, 4)));
+        Stations.setFavOnly(c, false);
+        assertEquals("une seule case triple j", Arrays.asList("SYN", "The Rock", "Triple J", "triplejUnearthed"), names(Stations.cycle(c, st, 4)));
+        assertEquals("favori enregistré inchangé", Arrays.asList(0x1301L, 0x1002L, 0x1303L), sids(st.getDabFavorite()));
+    }
+
+    @Test public void theFavouriteIsItselfAgainBackHomeOrWithoutAnyList() throws Exception {
+        melbourne();
+        st.dabStations.clear();
+        assertEquals("liste du tuner vide", Arrays.asList(0x1301L, 0x1002L, 0x1303L), sids(Stations.favorites(st, 4)));
+        st.dabStations.addAll(Arrays.asList(new FakeStorage.Dab(0x3002, "triple j"), new FakeStorage.Dab(0x1002, "triple j")));
+        assertEquals("son propre service d'abord", Arrays.asList(0x1301L, 0x1002L, 0x1303L), sids(Stations.favorites(st, 4)));
+    }
+
+    @Test public void anotherNameOrNoNameNeverReplacesAFavourite() throws Exception {
+        st.dabFavorites.addAll(Arrays.asList(new FakeStorage.Dab(1, "triple j"), new FakeStorage.Dab(2, " "), new FakeStorage.Dab(3, null)));
+        st.dabStations.addAll(Arrays.asList(new FakeStorage.Dab(10, "triplejUnearthed"), new FakeStorage.Dab(11, null), new FakeStorage.Dab(12, "")));
+        assertEquals(Arrays.asList(1L, 2L, 3L), sids(Stations.favorites(st, 4)));
+    }
+
+    @Test public void nextGoesThroughTheLocalStationAndOn() throws Exception {
+        melbourne();
+        st.currentDab = new FakeStorage.Dab(0x1301, "SYN");
+        assertEquals(0x3002L, Stations.serviceId(Stations.next(c, st, 4, true)));
+        st.currentDab = new FakeStorage.Dab(0x3002, "triple j");
+        assertEquals(0x1303L, Stations.serviceId(Stations.next(c, st, 4, true)));
+        // Encore sur l'ancien service, non reçu : la suite part de la place de triple j, pas du début
+        st.currentDab = new FakeStorage.Dab(0x1002, "triple j");
+        assertEquals(0x1303L, Stations.serviceId(Stations.next(c, st, 4, true)));
+        assertEquals(0x1301L, Stations.serviceId(Stations.next(c, st, 4, false)));
+    }
+
+    @Test public void theStarFollowsTheLocalStation() throws Exception {
+        melbourne();
+        FakeStorage.Dab here = st.dabStations.get(2);
+        assertTrue(Favorites.isDab(st, here));
+        assertTrue(Favorites.isDab(st, new FakeStorage.Dab(0x1002, "triple j")));
+        assertFalse(Favorites.isDab(st, st.dabStations.get(3)));
+        assertFalse(Favorites.isDab(st, null));
+        assertFalse(Favorites.isDab(new Object(), here));
+        // Les deux codes en favoris : une seule case, et l'étoile éteinte les retire tous les deux
+        st.dabFavorites.add(new FakeStorage.Dab(0x3002, "triple j"));
+        assertEquals(Arrays.asList(0x1301L, 0x3002L, 0x1303L), sids(Stations.favorites(st, 4)));
+        Favorites.removeDab(st, here);
+        assertEquals(Arrays.asList(0x1301L, 0x1303L), sids(st.getDabFavorite()));
+        assertFalse(Favorites.isDab(st, here));
+    }
+
+    @Test public void hereIsTheStationItselfUnlessOnlyItsNameIsReceived() {
+        melbourne();
+        FakeStorage.Dab home = st.dabFavorites.get(1), heard = st.dabStations.get(0), alone = new FakeStorage.Dab(9, "FIP");
+        assertSame(st.dabStations.get(2), Stations.here(st, home));
+        assertSame(heard, Stations.here(st, heard));
+        assertSame(alone, Stations.here(st, alone));
+        assertSame(home, Stations.here(null, home));
+        assertNull(Stations.here(st, null));
+    }
+
     // ── Favoris ──
 
     @Test public void favouriteAddedAndRemovedThroughTheRadio() throws Exception {

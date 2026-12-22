@@ -47,6 +47,28 @@ public class DabFallbackTest {
         assertEquals(DabFallback.TO_FM, m.frame(0, 2, t + 4 * S, true));
     }
 
+    /** Même station sous un autre code (#33) : accordée une fois ; toujours perdue ensuite, la bascule passe en FM. */
+    @Test public void theStationOfTheSameNameIsTriedOnceBeforeFm() {
+        assertTrue(DabFallback.tryHere(0x1002, 0, 500_000));
+        assertFalse(DabFallback.tryHere(0x1002, 0x1002, 13 * S));
+        assertTrue(DabFallback.tryHere(0x1002, 0x1002, DabFallback.HERE_AGAIN_MS));
+        assertTrue(DabFallback.tryHere(0x1003, 0x1002, 13 * S));
+
+        DabFallback.Machine m = machine();
+        m.tuned(0);
+        long t = 100 * S;
+        for (int i = 0; i < 2; i++) assertEquals(DabFallback.NONE, m.frame(0, 2, t + i * 2 * S, true));
+        assertEquals(DabFallback.TO_FM, m.frame(0, 2, t + 4 * S, true));
+        m.tuned(t + 4 * S);   // l'autre code est accordé : le temps de calage recommence
+        assertEquals(DabFallback.NORMAL, m.state);
+        for (long s = 6; s < 12; s += 2) assertEquals(DabFallback.NONE, m.frame(0, 0, t + s * S, true));
+        assertEquals(DabFallback.NONE, m.frame(100, 0, t + 12 * S, true));
+        // Avant la FM, et avant de chercher sa fréquence
+        String src = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/DabFallback.java"));
+        int here = src.indexOf("if (tuneHere(c, storage, dab, sid, now)) return;");
+        assertTrue(here > 0 && here < src.indexOf("int khz = FmLogo.fmKhz("));
+    }
+
     /** Une coupure de 2 s (pont) ne fait pas basculer. */
     @Test public void shortDropDoesNotSwitch() {
         DabFallback.Machine m = machine();

@@ -23,6 +23,10 @@ import java.util.TreeSet;
  * celle des scans de Radio Dash (par fréquence), sans les stations que le dernier scan complet n'a pas retrouvées.
  * Les favoris y figurent toujours, même hors de portée.
  *
+ * Favori DAB+ d'une autre ville : la même station peut y avoir un autre code (triple j à Canberra et à Melbourne, MG4Radio
+ * #33). Quand le tuner ne capte pas le service du favori mais en capte un du même nom, le favori désigne celui-ci, partout
+ * (cases, étoile, volant, pont). Le favori enregistré n'est pas modifié : de retour chez soi, il reprend sa station.
+ *
  * Appelé depuis l'activité et depuis le service radio (même processus) : accès par réflexion aux classes de l'appli.
  * Bandes : 4 = DAB+, 1 = FM, 0 = AM.
  */
@@ -57,8 +61,22 @@ final class Stations {
 
     // ── Listes ──────────────────────────────────────────────────────────────
 
-    /** Favoris de la bande. */
+    /** Favoris de la bande ; en DAB+, chacun remplacé par la station du même nom captée ici si la sienne ne l'est pas. */
     static List<?> favorites(Object storage, int band) {
+        List<?> stored = storedFavorites(storage, band);
+        if (band != 4 || stored == null || stored.isEmpty()) return stored;
+        Received here = new Received(storage);
+        List<Object> out = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (Object f : stored) {
+            Object st = here.of(f);
+            if (seen.add(sid(st))) out.add(st);
+        }
+        return out;
+    }
+
+    /** Favoris enregistrés par la radio, tels quels. */
+    private static List<?> storedFavorites(Object storage, int band) {
         if (storage == null) return null;
         try {
             if (band == 4) return (List<?>) call(storage, "getDabFavorite");
@@ -67,6 +85,36 @@ final class Stations {
             return null;
         }
     }
+
+    /** Services DAB+ que le tuner capte (sa dernière liste), pour retrouver une station sous son autre code. */
+    private static final class Received {
+        private final List<Object> list = new ArrayList<>();
+        private final Set<Long> sids = new HashSet<>();
+
+        Received(Object storage) {
+            try {
+                List<?> l = (List<?>) call(storage, "getDabStationList");
+                if (l != null) list.addAll(l);
+            } catch (Throwable ignored) { }   // pas de liste : chaque station reste elle-même
+            for (Object o : list) sids.add(sid(o));
+        }
+
+        /** La station elle-même si elle est captée, sinon la première du même nom qui l'est, sinon elle-même. */
+        Object of(Object st) {
+            if (st == null || list.isEmpty() || sids.contains(sid(st))) return st;
+            String name = serviceName(st);
+            if (name.isEmpty()) return st;
+            String brand = FmLogo.brand(name);
+            for (Object o : list) {
+                String n = serviceName(o);
+                if (n.equalsIgnoreCase(name) || !brand.isEmpty() && brand.equals(FmLogo.brand(n))) return o;
+            }
+            return st;
+        }
+    }
+
+    /** Station DAB+ à écouter pour celle-ci : elle-même, ou celle du même nom captée ici quand la sienne ne l'est pas. */
+    static Object here(Object storage, Object st) { return storage == null ? st : new Received(storage).of(st); }
 
     /** Liste parcourue par les commandes : les favoris en mode Favoris, sinon toutes les stations. */
     static List<Object> cycle(Context c, Object storage, int band) {
@@ -126,6 +174,11 @@ final class Stations {
                 Object cur = call(storage, "getCurrentDabStation");
                 long id = cur == null ? -1 : serviceId(cur);
                 for (int i = 0; i < n; i++) if (serviceId(list.get(i)) == id) { idx = i; break; }
+                if (idx < 0 && cur != null) {
+                    // Station d'une autre ville restée en cours : sa place est celle de la station du même nom captée ici
+                    long local = sid(here(storage, cur));
+                    for (int i = 0; i < n; i++) if (serviceId(list.get(i)) == local) { idx = i; break; }
+                }
                 int next = idx < 0 ? (forward ? 0 : n - 1) : ((idx + (forward ? 1 : -1)) % n + n) % n;
                 Object st = list.get(next);
                 Object fresh = callArg(storage, "getDabStationForServiceId", st);
@@ -157,29 +210,47 @@ final class Stations {
 
     // ── Favoris ─────────────────────────────────────────────────────────────
 
-    /** Favori de la liste correspondant à cette station (même service DAB+ ou même fréquence), ou null. */
+    /**
+     * Favori enregistré correspondant à cette station, ou null : même fréquence, ou en DAB+ même service, sinon favori
+     * d'une autre ville que cette station remplace ici.
+     */
     static Object favoriteOf(Object storage, Object st, int band) {
-        List<?> f = favorites(storage, band);
-        if (f == null || st == null) return null;
+        List<Object> f = favoritesOf(storage, st, band);
+        return f.isEmpty() ? null : f.get(0);
+    }
+
+    /** Tous les favoris enregistrés pour cette station (en DAB+, celui d'ici et ceux d'autres villes). */
+    private static List<Object> favoritesOf(Object storage, Object st, int band) {
+        List<Object> out = new ArrayList<>();
+        List<?> f = storedFavorites(storage, band);
+        if (f == null || st == null) return out;
         try {
-            for (Object o : f) {
-                if (band == 4 ? serviceId(o) == serviceId(st) : channel(o) == channel(st)) return o;
+            if (band != 4) {
+                for (Object o : f) if (channel(o) == channel(st)) out.add(o);
+                return out;
             }
+            long id = serviceId(st);
+            Received here = new Received(storage);
+            for (Object o : f) if (serviceId(o) == id) out.add(o);
+            for (Object o : f) if (serviceId(o) != id && sid(here.of(o)) == id) out.add(o);
         } catch (Throwable ignored) {}
-        return null;
+        return out;
     }
 
     /** Ajoute ou retire le favori, enregistré par la radio (même base que l'étoile du lecteur). */
     static void setFavorite(Object storage, Object st, int band, boolean on) {
         try {
-            Object target = st;
-            if (!on) { Object fav = favoriteOf(storage, st, band); if (fav != null) target = fav; }
+            // Retrait : tous les favoris qui désignent cette station, sinon son étoile resterait allumée
+            List<Object> targets = on ? new ArrayList<Object>() : favoritesOf(storage, st, band);
+            if (targets.isEmpty()) targets.add(st);
             String name = band == 4 ? (on ? "storeDabFavorite" : "removeDabFavorite") : (on ? "storeFavorite" : "removeFavorite");
-            for (Method m : storage.getClass().getMethods()) {
-                if (m.getName().equals(name) && m.getParameterTypes().length == 1 && m.getParameterTypes()[0].isInstance(target)) {
-                    m.invoke(storage, target);
-                    Log.i(TAG, (on ? "favori ajouté" : "favori retiré") + (band == 4 ? " (DAB)" : " : " + channel(target)));
-                    return;
+            for (Object target : targets) {
+                for (Method m : storage.getClass().getMethods()) {
+                    if (m.getName().equals(name) && m.getParameterTypes().length == 1 && m.getParameterTypes()[0].isInstance(target)) {
+                        m.invoke(storage, target);
+                        Log.i(TAG, (on ? "favori ajouté" : "favori retiré") + (band == 4 ? " (DAB)" : " : " + channel(target)));
+                        break;
+                    }
                 }
             }
         } catch (Throwable t) {
@@ -291,6 +362,18 @@ final class Stations {
         return ((Number) call(station, "getChannelNumber")).intValue();
     }
 
+    /** Nom du service DAB+, vide s'il n'est pas connu (jamais celui du multiplex, commun à toutes ses stations). */
+    private static String serviceName(Object st) {
+        Object n = callQuiet(st, "getServiceName");
+        return n == null ? "" : n.toString().trim();
+    }
+
+    /** Code du service DAB+, -1 s'il ne se lit pas. */
+    private static long sid(Object station) {
+        Object id = callQuiet(station, "getServiceId");
+        return id instanceof Number ? ((Number) id).longValue() : -1;
+    }
+
     static long serviceId(Object station) throws Exception {
         return ((Number) call(station, "getServiceId")).longValue();
     }
@@ -300,7 +383,7 @@ final class Stations {
     }
 
     private static Object callQuiet(Object target, String name) {
-        try { return call(target, name); } catch (Throwable t) { return null; }
+        try { return target == null ? null : call(target, name); } catch (Throwable t) { return null; }
     }
 
     private static Object callArg(Object target, String name, Object arg) {
