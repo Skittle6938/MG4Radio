@@ -11,6 +11,7 @@ import org.junit.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -134,9 +135,38 @@ public class FmLogoTest {
         assertFalse(FmLogo.fresh(3, 4));
     }
 
-    @Test public void pngOnly() {
-        assertTrue(FmLogo.isPng(new byte[]{(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0}));
-        assertFalse(FmLogo.isPng("<html>404</html>".getBytes()));
+    /** PNG, JPEG ou WebP (F835.png, VIRGIN RADIO, en est un) : reconnus à leurs premiers octets, jamais une page d'erreur. */
+    @Test public void imagesRecognisedByTheirFirstBytes() {
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0};
+        byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0};
+        byte[] webp = "RIFF\0\0\0\0WEBPVP8L".getBytes(StandardCharsets.ISO_8859_1);
+        assertTrue(FmLogo.isPng(png));
+        assertTrue(FmLogo.isImage(png));
+        assertTrue(FmLogo.isImage(jpeg));
+        assertTrue(FmLogo.isImage(webp));
+        assertFalse(FmLogo.isPng(webp));
+        assertFalse("un son est aussi un fichier RIFF", FmLogo.isImage("RIFF\0\0\0\0WAVEfmt ".getBytes(StandardCharsets.ISO_8859_1)));
+        assertFalse(FmLogo.isImage("<html>404 Not Found</html>".getBytes(StandardCharsets.UTF_8)));
+        assertFalse(FmLogo.isImage(new byte[0]));
+        assertFalse(FmLogo.isImage("RIFF".getBytes(StandardCharsets.ISO_8859_1)));
+    }
+
+    /** Un WebP rangé sous un nom en .png est bien pris au téléchargement ; une page d'erreur ne l'est pas. */
+    @Test public void logoTakenWhateverItsNameSays() throws Exception {
+        final byte[] webp = "RIFF\0\0\0\0WEBPVP8L".getBytes(StandardCharsets.ISO_8859_1);
+        com.sun.net.httpserver.HttpServer s = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        s.createContext("/", x -> {
+            byte[] b = x.getRequestURI().getPath().equals("/F835.png") ? webp : "<html>oops</html>".getBytes(StandardCharsets.UTF_8);
+            x.sendResponseHeaders(200, b.length);
+            x.getResponseBody().write(b);
+            x.close();
+        });
+        s.start();
+        try {
+            String at = "http://127.0.0.1:" + s.getAddress().getPort();
+            assertArrayEquals(webp, FmLogo.fetch(at + "/F835.png"));
+            assertNull(FmLogo.fetch(at + "/F208.png"));
+        } finally { s.stop(0); }
     }
 
     /** Données 4G et mémoire : un logo de 1 Mo au plus, un SI.xml de 1 Mo au plus, cache de 10 Mo, échec gardé 14 jours. */

@@ -588,7 +588,7 @@ public final class FmLogo {
     private static final Map<String, String> MEASURED = new HashMap<>();
     static {
         String[] m = {"F211", "RTL", "F215", "RTL2", "F216", "RMC", "F217", "FUN RADIO", "F21D", "OUI FM", "F220", "NRJ",
-                "F221", "RADIO CLASSIQUE", "F225", "M RADIO", "F2E2", "EUROPE 2"};
+                "F221", "RADIO CLASSIQUE", "F224", "CHERIE FM", "F225", "M RADIO", "F2E2", "EUROPE 2"};
         for (int i = 0; i < m.length; i += 2) MEASURED.put("FR_" + m[i], m[i + 1]);
     }
 
@@ -1319,15 +1319,15 @@ public final class FmLogo {
         return png;
     }
 
-    /** Un logo de la collection (PNG, JPEG, ou SVG dessiné en PNG) ; retient son adresse et son empreinte (ETag). */
-    private static byte[] fetch(String url) {
+    /** Un logo de la collection (PNG, JPEG, WebP, ou SVG dessiné en PNG) ; retient son adresse et son empreinte (ETag). */
+    static byte[] fetch(String url) {
         unchanged = false;
         foundUrl = foundTag = null;
         byte[] b = get(url, MAX_LOGO_BYTES);
         String tag = lastTag;
         if (b == null) return null;
         if (url.toLowerCase(Locale.ROOT).endsWith(".svg")) b = svgToPng(b);
-        if (b == null || !(isPng(b) || isJpeg(b))) return null;
+        if (b == null || !isImage(b)) return null;
         foundUrl = url;
         foundTag = tag;
         return b;
@@ -1561,6 +1561,17 @@ public final class FmLogo {
     }
 
     static boolean isJpeg(byte[] b) { return b.length > 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8; }
+
+    static boolean isWebp(byte[] b) {
+        return b.length > 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P';
+    }
+
+    /**
+     * Image qu'Android sait lire, reconnue à ses premiers octets et pas à son nom : dans la collection, F835.png
+     * (VIRGIN RADIO) est un WebP (vérifié le 22/12/2026) ; refusé, il laissait la station sans logo.
+     */
+    static boolean isImage(byte[] b) { return isPng(b) || isJpeg(b) || isWebp(b); }
 
     /** Logo SVG dessiné en PNG (320 px au plus grand côté, fond transparent) ; null si le SVG n'est pas compris. */
     private static byte[] svgToPng(byte[] svg) {

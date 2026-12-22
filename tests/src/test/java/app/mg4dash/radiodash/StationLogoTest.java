@@ -22,14 +22,15 @@ import java.util.Arrays;
  * pas de logo pour NRJ, dont le nom FM arrivait abîmé (relevé du 12/12/2026).
  */
 public class StationLogoTest {
-    private static final int NRJ = 0xF220, CHERIE = 0xF224, ICI = 0xF20A, EUROPE2 = 0xF2E2;
+    private static final int NRJ = 0xF220, CHERIE = 0xF224, NOVA = 0xF2B0, ICI = 0xF20A, EUROPE2 = 0xF2E2;
     /** Codes DAB+ : le vrai pour NRJ PARIS, inventés pour les autres. */
-    private static final int NRJ_DAB = 0xF2A1, NRJ_PARIS = 0xFEEA, CHERIE_DAB = 0xF2A2, ICI_PARIS = 0xF2A3, EUROPE1_DAB = 0xF2A4;
+    private static final int NRJ_DAB = 0xF2A1, NRJ_PARIS = 0xFEEA, NOVA_DAB = 0xF2A2, CHERIE_DAB = 0xF2A6, ICI_PARIS = 0xF2A3, EUROPE1_DAB = 0xF2A4;
 
     @Rule public final TemporaryFolder folder = new TemporaryFolder();
     private FakeCar car;
-    private final FakeCar.City paris = new FakeCar.City().fm(100300, NRJ).fm(91300, CHERIE).fm(107100, ICI).fm(103500, EUROPE2)
-            .dab("NRJ", NRJ_DAB, 0xF043, 6, "Métropolitain 1").dab("CHERIE FM", CHERIE_DAB, 0xF043, 6, "Métropolitain 1")
+    private final FakeCar.City paris = new FakeCar.City().fm(100300, NRJ).fm(91300, NOVA).fm(107100, ICI).fm(103500, EUROPE2)
+            .dab("NRJ", NRJ_DAB, 0xF043, 6, "Métropolitain 1").dab("NOVA", NOVA_DAB, 0xF043, 6, "Métropolitain 1")
+            .dab("CHERIE FM", CHERIE_DAB, 0xF043, 6, "Métropolitain 1")
             .dab("EUROPE 1", EUROPE1_DAB, 0xF043, 6, "Métropolitain 1")
             .dab("NRJ PARIS", NRJ_PARIS, 0xF00E, 4, "PARIS 6A").dab("ICI PARIS", ICI_PARIS, 0xF00E, 4, "PARIS 6A");
 
@@ -83,58 +84,58 @@ public class StationLogoTest {
     /** Réception faible dès le début : le nom abîmé est gardé faute de mieux, le vrai prend sa place dès qu'il arrive. */
     @Test public void theRightNameTakesThePlaceOfAGarbledOne() {
         car.list();
-        car.names.put(CHERIE, "CHJRIE");
+        car.names.put(NOVA, "NJVA");
         car.radio.tune(RadioStation.fm(91300));
         car.run(20);
-        assertEquals("", FmLogo.nameOf(car.app, CHERIE));
+        assertEquals("", FmLogo.nameOf(car.app, NOVA));
         car.run(40);
-        assertEquals("CHJRIE", FmLogo.nameOf(car.app, CHERIE));
-        fm(91300, CHERIE, "CHERIEFM", 3);
-        assertEquals("CHERIEFM", FmLogo.nameOf(car.app, CHERIE));
+        assertEquals("NJVA", FmLogo.nameOf(car.app, NOVA));
+        fm(91300, NOVA, "NOVA", 3);
+        assertEquals("NOVA", FmLogo.nameOf(car.app, NOVA));
     }
 
     /** Nom qui défile (Radio Classique) : aucun de ses mots ne dure, aucun n'est pris pour le nom de la station. */
     @Test public void aScrollingNameIsNotKept() {
         car.radio.tune(RadioStation.fm(91300));
         car.run(5);
-        for (int i = 0; i < 40; i++) fm(91300, CHERIE, Arrays.asList("ICI", "NRJ MIX", "MOZART", "CONCERTO").get(i % 4), 8);
-        assertEquals("", FmLogo.nameOf(car.app, CHERIE));
+        for (int i = 0; i < 40; i++) fm(91300, NOVA, Arrays.asList("ICI", "NRJ MIX", "MOZART", "CONCERTO").get(i % 4), 8);
+        assertEquals("", FmLogo.nameOf(car.app, NOVA));
     }
 
     /** Nom d'une station DAB+ gardé à tort : un autre doit être reçu deux fois pour le remplacer. */
     @Test public void aWrongStationNameIsCorrected() throws Exception {
-        Files.write(file("names").toPath(), "FR_F224=NRJ\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(file("names").toPath(), "FR_F2B0=NRJ\n".getBytes(StandardCharsets.UTF_8));
         car.list();
         car.radio.tune(RadioStation.fm(91300));
         car.run(5);
-        fm(91300, CHERIE, "CHERIEFM", 40);
-        assertEquals("NRJ", FmLogo.nameOf(car.app, CHERIE));
-        fm(91300, CHERIE, "CHERIEFM", 1);
-        assertEquals("CHERIEFM", FmLogo.nameOf(car.app, CHERIE));
+        fm(91300, NOVA, "NOVA", 40);
+        assertEquals("NRJ", FmLogo.nameOf(car.app, NOVA));
+        fm(91300, NOVA, "NOVA", 1);
+        assertEquals("NOVA", FmLogo.nameOf(car.app, NOVA));
     }
 
     /** Changement de fréquence : le nom de la station d'avant revient avec le code de la nouvelle. */
     @Test public void theNameOfThePreviousStationIsALeftover() {
         car.list();
         car.names.put(NRJ, "NRJ");
-        car.names.put(CHERIE, "NRJ");
+        car.names.put(NOVA, "NRJ");
         car.radio.tune(RadioStation.fm(100300));
         car.run(20);
         car.radio.tune(RadioStation.fm(91300));
         car.run(60);
-        assertEquals("", FmLogo.nameOf(car.app, CHERIE));
-        fm(91300, CHERIE, "CHERIEFM", 1);
-        assertEquals("CHERIEFM", FmLogo.nameOf(car.app, CHERIE));
+        assertEquals("", FmLogo.nameOf(car.app, NOVA));
+        fm(91300, NOVA, "NOVA", 1);
+        assertEquals("NOVA", FmLogo.nameOf(car.app, NOVA));
     }
 
     /** En DAB+, le tuner relève les stations FM avec leur nom : les liens se font sans rien écouter en FM. */
     @Test public void namesAreLearnedWhileListeningToTheDab() throws Exception {
-        car.names.put(CHERIE, "CHERIEFM");
+        car.names.put(NOVA, "NOVA");
         car.names.put(ICI, "ICI");
         car.storage.channel = 100300;
-        car.radio.dabTune(paris.dab.get(4));
+        car.radio.dabTune(paris.dab.get(5));   // ICI PARIS
         car.run(120);
-        assertEquals("CHERIEFM", FmLogo.nameOf(car.app, CHERIE));
+        assertEquals("NOVA", FmLogo.nameOf(car.app, NOVA));
         assertEquals("ICI", FmLogo.nameOf(car.app, ICI));
         assertEquals("la dernière fréquence FM porte alors le code et le nom de la station DAB+", "", FmLogo.nameOf(car.app, ICI_PARIS));
         long written = file("names").lastModified();
@@ -146,16 +147,18 @@ public class StationLogoTest {
     // ── Logos ──
 
     @Test public void theLogoOfTheFmStationOfTheSameName() throws Exception {
-        car.names.put(CHERIE, "CHERIEFM");
+        car.names.put(NOVA, "NOVA");
         car.list();
         logo(NRJ);
-        assertEquals("NRJ n'a jamais été écoutée en FM", "F", tile(NRJ_DAB));
-        assertEquals("code FM de CHERIE FM pas encore connu", Arrays.asList("FR_F2A2"), FmLogo.wanted(car.app, "FR", CHERIE_DAB, true));
+        logo(CHERIE);
+        assertEquals("jamais écoutée en FM", "F", tile(NRJ_DAB));
+        assertEquals("jamais écoutée en FM", "F", tile(CHERIE_DAB));
+        assertEquals("code FM de NOVA pas encore connu", Arrays.asList("FR_F2A2"), FmLogo.wanted(car.app, "FR", NOVA_DAB, true));
         car.radio.tune(RadioStation.fm(91300));
         car.run(10);
-        assertEquals(Arrays.asList("FR_F2A2", "FR_F224"), FmLogo.wanted(car.app, "FR", CHERIE_DAB, true));
-        logo(CHERIE);
-        assertEquals("F", tile(CHERIE_DAB));
+        assertEquals(Arrays.asList("FR_F2A2", "FR_F2B0"), FmLogo.wanted(car.app, "FR", NOVA_DAB, true));
+        logo(NOVA);
+        assertEquals("F", tile(NOVA_DAB));
         assertEquals("-", tile(EUROPE1_DAB));
     }
 
