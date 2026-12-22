@@ -65,8 +65,8 @@ public class DabFallbackTest {
         assertEquals(DabFallback.NONE, m.frame(100, 0, t + 12 * S, true));
         // Avant la FM, et avant de chercher sa fréquence
         String src = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/DabFallback.java"));
-        int here = src.indexOf("if (tuneHere(c, storage, dab, sid, now)) return;");
-        assertTrue(here > 0 && here < src.indexOf("int khz = FmLogo.fmKhz("));
+        int jump = src.indexOf("if (DabFollow.jump(now))"), here = src.indexOf("tuneHere(c, storage, dab, now)) return;");
+        assertTrue(jump > 0 && here > jump && here < src.indexOf("fallBack(c, storage, dab, now);"));
     }
 
     /** Une coupure de 2 s (pont) ne fait pas basculer. */
@@ -96,12 +96,30 @@ public class DabFallbackTest {
         DabFallback.Machine m = machine();
         m.tuned(0);
         for (long s = 10; s < 40; s += 2) assertEquals(DabFallback.NONE, m.frame(0, 2, s * S, false));
-        for (long s = 40; s < 50; s += 2) if (m.frame(0, 2, s * S, true) == DabFallback.TO_FM) { m.noFm(); break; }
+        for (long s = 40; s < 50; s += 2) if (m.frame(0, 2, s * S, true) == DabFallback.TO_FM) { m.noFmAt(s * S); break; }
         for (long s = 50; s < 90; s += 2) assertEquals(DabFallback.NONE, m.frame(0, 2, s * S, true));
         m.tuned(90 * S);   // autre station : de nouveau surveillée
         int seen = 0;
         for (long s = 92; s < 120; s += 2) if (m.frame(0, 2, s * S, true) == DabFallback.TO_FM) seen++;
         assertTrue(seen > 0);
+    }
+
+    /** Sans fréquence FM connue, elle est cherchée de nouveau une minute après : le tuner a pu en relever une en route. */
+    @Test public void withoutFmFrequencyItAsksAgainAMinuteLater() {
+        DabFallback.Machine m = machine();
+        m.tuned(0);
+        m.noFmAt(20 * S);
+        assertTrue(m.noFm(79 * S));
+        assertFalse(m.noFm(80 * S));
+        long at = 0;
+        for (long s = 22; s < 200 && at == 0; s += 2) if (m.frame(0, 2, s * S, true) == DabFallback.TO_FM) at = s;
+        assertEquals(84, at);
+    }
+
+    /** Essais de retour sous un autre code du favori : un sur deux, à partir du troisième. */
+    @Test public void laterTriesAlternateWithTheOtherCodes() {
+        boolean[] other = {false, false, true, false, true, false, true};
+        for (int i = 0; i < other.length; i++) assertEquals("essai " + i, other[i], DabFallback.elsewhere(i));
     }
 
     /** Retour : essais après 1, 2, 4, 8 puis 8 min ; un essai rate sur deux mesures perdues, ou après 6 s. */
@@ -268,8 +286,8 @@ public class DabFallbackTest {
         int save = src.indexOf("userFmChannel = channel(storage, 1);");
         int to = src.indexOf("toFm(c, storage, now);", save);
         assertTrue(save > 0 && to > save);
-        assertTrue(src.contains("case BACK_ON_DAB:\n                restoreFm(storage);"));
-        assertTrue(src.contains("if (band == 4) restoreFm(storage);"));
+        assertTrue(src.contains("case BACK_ON_DAB:\n                lostDab = null;\n                restoreFm(storage);"));
+        assertTrue(src.contains("if (band == 4) {\n            restoreFm(storage);"));
     }
 
     /** Station FM d'avant : gardée hors du processus (redémarrage de la radio), remise si l'interrupteur s'éteint en DAB+. */

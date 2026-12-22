@@ -25,9 +25,10 @@ import java.util.Map;
  *    (RadioStorage.getDabLogoInfoList, table dab_logo_info_list_table) et le garde.
  *
  * Règle : une image du diaporama (en général la pochette ou l'émission en cours) ne vaut que 5 minutes après son
- * arrivée (ou jusqu'à la suivante). Lecteur et MG4Dash (session média) : diaporama récent, sinon logo, sinon rien : une
- * pochette plus vieille ne correspond plus à ce qui passe (choix du propriétaire, 14/12/2026). Liste des stations :
- * logo d'abord (il identifie la station), sinon la dernière image du diaporama, sinon le nom seul.
+ * arrivée (ou jusqu'à la suivante) : plus vieille, elle ne correspond plus à ce qui passe (choix du propriétaire,
+ * 14/12/2026). Lecteur et MG4Dash (session média) : diaporama récent, sinon ce que montre la case de la station. Liste des
+ * stations : logo d'abord (il identifie la station), sinon la dernière image du diaporama, même ancienne (choix du
+ * propriétaire, 15/12/2026), sinon le nom seul.
  * Logo : celui de la collection de logos, la même base que la FM (FmLogo, en général le vrai logo de la station), avant
  * celui que la station diffuse (SPI), qui ne sert qu'en attendant ou à défaut (choix du propriétaire, 14/12/2026).
  *

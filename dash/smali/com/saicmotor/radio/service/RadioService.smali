@@ -6302,6 +6302,9 @@
 
     .line 1060
     :cond_2
+    # Radio Dash : le favori DAB+ suit sa station d'une ville à l'autre (voir DabFollow)
+    invoke-static {p0, p1}, Lapp/mg4dash/radiodash/DabFollow;->tuned(Landroid/content/Context;Ljava/lang/Object;)V
+
     iget-object v1, p0, Lcom/saicmotor/radio/service/RadioService;->mDabRadioStationManager:Lcom/saicmotor/radio/manager/DabRadioStationManager;
 
     invoke-virtual {p1}, Lcom/android/car/radio/service/RadioDabStation;->getFrequencyIndex()I

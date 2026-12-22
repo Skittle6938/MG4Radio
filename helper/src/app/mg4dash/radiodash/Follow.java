@@ -4,10 +4,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
-import java.lang.ref.WeakReference;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -18,78 +17,154 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Favourites that follow their station from one city to another (MG4Radio #33).
+ * Favori FM qui suit sa station d'une ville à l'autre (MG4Radio #33). Pour le DAB+ : DabCodes et DabFollow.
  *
- * FM: a favourite is a frequency. Its station code (RDS PI) is learned once, from the code FmLogo last heard on that
- * frequency, and kept. Each frequency where FmLogo last heard that same code is a candidate, the most recently heard
- * first (the last active one). A frequency alone never counts: the same frequency carries other stations elsewhere,
- * so it is a candidate only once the favourite's code was received on it. When a favourite is chosen (tile, steering
- * wheel, MG4Dash), the code is checked as the RDS comes in: another code tries the next candidate. The tuner does not
- * always repeat the code when coming back to a frequency, so after CHECK_MS without one the code it gave for that
- * frequency since start-up decides; none at all on a frequency other than the saved one also tries the next. The saved
- * frequency comes last, as before. Exact code only: a regional variant of the station (another code) is not followed.
+ * Un favori FM est une fréquence, et la même fréquence sert à d'autres radios ailleurs (règle du propriétaire, 22/12/2026 : ne
+ * jamais se fier à la fréquence seule). Le favori retient donc le code RDS (PI) de sa station, appris une fois, et toute
+ * fréquence où ce code a été reçu devient une fréquence possible (FmLogo : écoute, scan, et stations FM que le tuner relève de
+ * lui-même en DAB+). La dernière qui a marché est gardée, même voiture éteinte, et essayée en premier ; les autres viennent
+ * ensuite, de la plus récente à la plus ancienne. Le favori enregistré par la radio n'est jamais modifié.
  *
- * DAB+: each favourite keeps the other codes under which its station was received (same name in another city), with
- * what is needed to tune them. A received code first: the saved one, then a remembered one, then the same name in the
- * tuner's list. Nothing received: the most recently received of them, so a favourite still plays the code that worked
- * last when the tuner's list is not up to date.
+ * Favori choisi (case, ◀ ▶, volant, MG4Dash) : le code reçu est vérifié (Hunt). Une autre station, ou une fréquence vide : la
+ * fréquence suivante est essayée. Rien ne se passe si l'utilisateur a changé de station, de bande ou mis en pause entre-temps,
+ * ni pour une fréquence choisie au cadran.
  *
- * The saved favourite never changes: codes and frequencies are only added. Removing the star forgets them. Writes stay
- * rare (eMMC): one per learned code, one per new DAB+ code, then at most one per code every SEEN_WRITE_MIN.
+ * Délais relevés sur la voiture (12/12/2026) : le code RDS arrive 4 à 6 s après l'accord, jusqu'à 14 s, et le tuner ne le
+ * redonne pas toujours en revenant sur une fréquence. Un code en retard ne fait donc jamais quitter une fréquence bien reçue.
+ *
+ * Antennes régionales (codes voisins) : le réglage RDS d'origine « Rester sur la version régionale » (REG) décide. Allumé,
+ * seul le même code compte ; éteint, une autre antenne de la même station convient.
  */
 final class Follow {
     private static final String TAG = "RadioDash";
+    /** Code de la station du favori enregistré sur cette fréquence ; -1 : étoile neuve, code pas encore reçu. */
     static final String PI_KEY = "rd_fav_pi_";
-    static final String DAB_KEY = "rd_fav_dab_";
-    /** Time for the RDS code to arrive after a tune, before the next frequency is tried. */
-    static final long CHECK_MS = 5000;
-    /** A frequency that did not give the favourite's code is skipped for this long. */
-    static final long BAD_MS = 30 * 60_000L;
-    /** At most this many frequencies tried for one choice of a favourite. */
-    static final int MAX_TRIES = 4;
-    /** A remembered DAB+ code's last reception is written again only after this many minutes. */
-    static final long SEEN_WRITE_MIN = 6 * 60;
-    /** Wall clock in minutes before 2025: not set yet (the head unit starts in 2019), receptions are not written. */
-    static final long SANE_MIN = 28_928_160L;
+    /** Dernière fréquence où la station de ce favori a été trouvée, si ce n'est pas celle enregistrée. */
+    static final String AT_KEY = "rd_fav_at_";
 
-    /** Context for callers without one (RadioStorage only); tests set it. */
+    /** Juste après un accord, le tuner peut encore parler de la station d'avant. */
+    static final long STALE_MS = 2_000;
+    /** La radio met parfois quelques secondes à noter un changement de bande : jusque-là, « pas en FM » ne veut rien dire. */
+    static final long BAND_MS = 6_000;
+    /** Autre code reçu : confirmé s'il n'est pas démenti dans ce délai. */
+    static final long CONFIRM_MS = 1_500;
+    /**
+     * Force du signal (onSignalInfoChanged) : 58 à 90 pour toutes les stations reçues sur la voiture (12/12/2026), et une fois 16,
+     * à l'instant même d'un accord. Sous POOR, une fréquence sans code est tenue pour mal reçue ; sous EMPTY, pour vide (valeur
+     * prudente : aucun relevé d'une fréquence vide).
+     */
+    static final int POOR = 55, EMPTY = 40;
+    /** Fréquence choisie : temps avant de la quitter si elle est vide, et sans aucun code. */
+    static final long FIRST_EMPTY_MS = 8_000, FIRST_MS = 25_000;
+    /** Autre fréquence : temps avant de passer à la suivante si elle est vide, et sans aucun code (14 s au plus long sur la voiture). */
+    static final long OTHER_EMPTY_MS = 4_000, OTHER_MS = 15_000;
+    /** Code reçu ici depuis moins longtemps : la fréquence choisie n'est pas quittée pour un signal faible (tunnel, parking). */
+    static final long KNOWN_MS = 20 * 60_000L;
+    /** Autres fréquences essayées au plus pour un choix du favori. */
+    static final int MAX_TRIES = 4;
+    /** Une fréquence essayée sans succès n'est pas reprise avant ce temps. */
+    static final long BAD_MS = 60 * 60_000L;
+    /** Station réentendue sur la fréquence enregistrée, ce nombre de minutes après l'autre : elle reprend la première place. */
+    static final long BACK_MIN = 10;
+
+    /** Contexte des appelants qui n'en ont pas (RadioStorage seul) ; posé par les tests. */
     static Context context;
 
     private Follow() {}
 
     static Context ctx() { return context != null ? context : Stations.app(); }
 
-    // ── FM ───────────────────────────────────────────────────────────────────
+    /** Temps écoulé depuis le démarrage (ms). */
+    static long now() { return SystemClock.elapsedRealtime(); }
 
-    /** What FmLogo learned from the RDS (its index and listening times); tests replace it. */
+    // ── Ce que la radio sait ─────────────────────────────────────────────────
+
+    /** Codes entendus par fréquence et noms de stations, station écoutée, réglage REG, accord ; simulé dans les tests. */
     interface Source {
+        /** kHz → dernier code reçu sur cette fréquence (gardé par FmLogo). */
         Map<Integer, Integer> codes(Context c);
+        /** kHz → dernière réception de ce code, en minutes. */
         Map<Integer, Long> minutes(Context c);
+        /** Nom RDS reçu avec ce code, vide s'il n'est pas connu. */
+        String name(Context c, int pi);
+        /** Faux si ce nom est connu comme celui d'une autre station que celle de ce code. */
+        boolean nameSuits(Context c, int pi, String name);
+        /** Fréquence FM écoutée ; -1 hors FM ou en pause. */
         int listening(Context c);
-        /** Code the tuner gave for this frequency since start-up, 0 if none. */
+        /** Code donné par le tuner pour cette fréquence depuis le démarrage de la radio, 0 sinon. */
         int live(int khz);
+        /** Temps écoulé depuis ce code (ms), -1 sans code. */
+        long liveAge(int khz);
+        /** Réglage d'origine « Rester sur la version régionale » (REG) ; allumé s'il ne se lit pas. */
+        boolean regional(Context c);
+        void tune(int khz);
     }
 
     static Source source = new Source() {
         @Override public Map<Integer, Integer> codes(Context c) { return FmLogo.codes(c); }
         @Override public Map<Integer, Long> minutes(Context c) { return FmLogo.heardMinutes(c); }
-        @Override public int listening(Context c) { return FmLogo.listening(c); }
+        @Override public String name(Context c, int pi) { return FmLogo.nameOf(c, pi); }
+        @Override public boolean nameSuits(Context c, int pi, String name) { return FmLogo.nameSuits(c, pi, name); }
+        @Override public int listening(Context c) { return DabFallback.playing() ? FmLogo.listening(c) : -1; }
         @Override public int live(int khz) { return FmLogo.livePi(khz); }
+        @Override public long liveAge(int khz) { return FmLogo.liveAge(khz); }
+        @Override public boolean regional(Context c) {
+            try {
+                Class<?> p = Class.forName("com.saicmotor.radio.utils.RadioSharedPreference");
+                Object prefs = p.getMethod("getInstance", Context.class).invoke(null, c);
+                return (((Number) p.getMethod("getRdsInfo").invoke(prefs)).intValue() & 1) != 0;
+            } catch (Throwable t) { return true; }
+        }
+        @Override public void tune(int khz) {
+            Object station = null;
+            try { station = BridgeModel.newStation(khz, 1); } catch (Throwable ignored) { }
+            if (station == null || !DabFallback.radio("tune", station)) Log.w(TAG, "favori FM : accord impossible sur " + khz);
+        }
     };
 
-    /** Frequencies that did not give the expected code (kHz → until, elapsed ms). */
-    private static final Map<Integer, Long> bad = new HashMap<>();
+    // ── Codes ────────────────────────────────────────────────────────────────
 
-    /** Station code of the favourite saved on this frequency, learned once; 0 if never heard with RDS. */
-    static int code(Context c, int orig) {
-        if (c == null) return 0;
+    static final int OTHER = 0, REGION = 1, SAME = 2;
+
+    /** Deux codes PI : la même antenne, une autre antenne régionale de la même station (2e chiffre seul différent), ou une autre station. */
+    static int match(int a, int b) {
+        if (a == b) return SAME;
+        return (a & 0xF0FF) == (b & 0xF0FF) ? REGION : OTHER;
+    }
+
+    private static boolean suits(Integer code, int pi, boolean regional) {
+        if (code == null) return false;
+        int m = match(pi, code);
+        return m == SAME || m == REGION && !regional;
+    }
+
+    /** Étoiles FM mises depuis le démarrage de la radio (kHz → heure). */
+    private static final Map<Integer, Long> starredAt = new HashMap<>();
+
+    /**
+     * Code RDS de la station du favori, 0 s'il n'est pas encore connu. Il est appris une fois : le dernier reçu sur la fréquence
+     * enregistrée (codes), sauf si le nom que la radio garde pour le favori est celui d'une autre station : une autre ville a pu
+     * passer par là. Étoile neuve : seulement un code reçu depuis.
+     */
+    static int code(Context c, Object favourite, List<?> stored, Map<Integer, Integer> codes) {
+        int khz = khzOf(favourite);
+        if (c == null || khz <= 0) return 0;
         try {
             SharedPreferences p = Stations.prefs(c);
-            int v = p.getInt(PI_KEY + orig, 0);
+            int v = p.getInt(PI_KEY + khz, 0);
             if (v > 0) return v;
-            Integer heard = source.codes(c).get(orig);
-            if (heard == null || !FmLogo.validPi(heard)) return 0;
-            p.edit().putInt(PI_KEY + orig, heard).apply();
+            int heard;
+            if (v < 0) {
+                Long at;
+                synchronized (starredAt) { at = starredAt.get(khz); }
+                heard = at != null && source.liveAge(khz) > now() - at ? 0 : source.live(khz);
+            } else {
+                Integer k = codes.get(khz);
+                String name = savedName(favourite);
+                heard = k == null || !source.nameSuits(c, k, name) && !leftover(c, name, khz, stored, codes) ? 0 : k;
+            }
+            if (!FmLogo.validPi(heard)) return 0;
+            p.edit().putInt(PI_KEY + khz, heard).apply();
             return heard;
         } catch (Throwable t) {
             return 0;
@@ -97,112 +172,235 @@ final class Follow {
     }
 
     /**
-     * Frequencies to try for a favourite, in order. While the saved frequency still carries the favourite's code (last
-     * heard there), it stays first: nothing changes for those who do not travel, nor for a station saved on two
-     * frequencies. Once another station was heard on it: the frequencies where the code was heard, the most recent
-     * first, then the saved one. Only the saved frequency if the code is unknown.
+     * Vrai si ce nom est celui de la station d'un autre favori : en passant vite de l'un à l'autre, la radio enregistre parfois
+     * le nom du précédent sur le suivant. Il ne dit alors rien de la station de celui-ci.
      */
-    static List<Integer> order(int orig, int pi, Map<Integer, Integer> codes, Map<Integer, Long> heard, Set<Integer> skip) {
-        List<Integer> out = new ArrayList<>();
-        Integer there = codes.get(orig);
-        if (pi > 0 && (there == null || there == pi) && !skip.contains(orig)) out.add(orig);
-        if (pi > 0) {
-            List<Integer> others = new ArrayList<>();
-            for (Map.Entry<Integer, Integer> e : codes.entrySet())
-                if (e.getValue() == pi && e.getKey() != orig && !skip.contains(e.getKey())) others.add(e.getKey());
-            final Map<Integer, Long> h = heard;
-            Collections.sort(others, new Comparator<Integer>() {
-                @Override public int compare(Integer x, Integer y) {
-                    long a = at(h, x), b = at(h, y);
-                    if (a != b) return a > b ? -1 : 1;
-                    return x.compareTo(y);
-                }
-            });
-            out.addAll(others);
+    private static boolean leftover(Context c, String name, int khz, List<?> stored, Map<Integer, Integer> codes) {
+        String brand = FmLogo.brand(name);
+        for (Object f : stored) {
+            int other = khzOf(f), pi = Stations.prefs(c).getInt(PI_KEY + other, 0);
+            if (other == khz) continue;
+            if (pi <= 0 && codes.get(other) != null) pi = codes.get(other);
+            if (pi > 0 && brand.equals(FmLogo.brand(source.name(c, pi)))) return true;
         }
-        if (!out.contains(orig)) out.add(orig);
+        return false;
+    }
+
+    /** Une fréquence va changer de station dans l'index (FmLogo) : les favoris qui n'ont pas encore leur code l'y apprennent avant. */
+    static void learn(Context c) {
+        List<?> stored = Stations.storedFavorites(DabFallback.storage(), 1);
+        if (stored != null) here(c, stored);
+    }
+
+    /** Nom RDS que la radio garde avec le favori, vide sans nom. */
+    static String savedName(Object favourite) {
+        Object rds = callQuiet(favourite, "getRds");
+        Object ps = rds == null ? null : callQuiet(rds, "getProgramService");
+        return ps == null ? "" : ps.toString().trim();
+    }
+
+    /** Vrai si la station entendue maintenant sur la fréquence du favori n'est pas la sienne : son nom ne doit pas être repris. */
+    static boolean foreign(Context c, Object favourite) {
+        int khz = khzOf(favourite), pi = c == null ? 0 : Stations.prefs(c).getInt(PI_KEY + khz, 0);
+        return pi > 0 && !suits(source.live(khz), pi, source.regional(c));
+    }
+
+    /** Dernière fréquence où la station du favori a été trouvée ; celle enregistrée tant qu'aucune autre n'a servi. */
+    static int last(Context c, int saved) {
+        int at = Stations.prefs(c).getInt(AT_KEY + saved, 0);
+        return at > 0 ? at : saved;
+    }
+
+    private static void remember(Context c, int saved, int khz) {
+        if (c == null || last(c, saved) == khz) return;
+        SharedPreferences.Editor e = Stations.prefs(c).edit();
+        if (khz == saved) e.remove(AT_KEY + saved); else e.putInt(AT_KEY + saved, khz);
+        e.apply();
+    }
+
+    /**
+     * Fréquences possibles d'un favori, dans l'ordre des essais : la dernière qui a marché, puis celles où son code a été reçu,
+     * de la plus récente à la plus ancienne ; celle enregistrée y est toujours. Une fréquence où une autre station a été
+     * entendue depuis n'est jamais proposée, sauf celle enregistrée, en dernier. De retour chez soi, la station réentendue sur
+     * la fréquence enregistrée lui rend la première place.
+     */
+    static List<Integer> order(int saved, int last, int pi, boolean regional, Map<Integer, Integer> codes, final Map<Integer, Long> heard) {
+        List<Integer> out = new ArrayList<>();
+        if (pi <= 0) { out.add(saved); return out; }
+        int first = last;
+        if (first != saved && suits(codes.get(saved), pi, regional) && at(heard, saved) - at(heard, first) >= BACK_MIN) first = saved;
+        if (codes.get(first) == null || suits(codes.get(first), pi, regional)) out.add(first);
+        List<Integer> others = new ArrayList<>();
+        for (Map.Entry<Integer, Integer> e : codes.entrySet())
+            if (e.getKey() != first && suits(e.getValue(), pi, regional)) others.add(e.getKey());
+        Collections.sort(others, new Comparator<Integer>() {
+            @Override public int compare(Integer x, Integer y) {
+                long a = at(heard, x), b = at(heard, y);
+                return a != b ? (a > b ? -1 : 1) : x.compareTo(y);
+            }
+        });
+        out.addAll(others);
+        if (!out.contains(saved)) out.add(saved);
         return out;
     }
 
-    private static long at(Map<Integer, Long> h, int khz) {
-        Long v = h.get(khz);
-        return v == null ? Long.MIN_VALUE : v;
+    private static long at(Map<Integer, Long> heard, int khz) {
+        Long v = heard.get(khz);
+        return v == null ? 0 : v;
     }
 
-    /** What FmLogo knows, read once for a whole list of favourites. */
+    // ── Favoris tels qu'ils sont montrés et accordés ici ─────────────────────
+
+    /** Un favori FM ici : la fréquence à écouter et le code de sa station. */
     static final class Fm {
-        final Context c;
-        final Map<Integer, Integer> codes;
-        final Map<Integer, Long> heard;
-        final Set<Integer> skip;
+        /** Favori enregistré par la radio, et sa fréquence. */
+        final Object stored;
+        final int saved;
+        /** Code de sa station, 0 s'il n'est pas encore connu. */
+        final int pi;
+        /** Fréquence à écouter ici : celle de l'essai en cours, sinon la première possible. */
+        final int khz;
+        /** Vrai si la dernière station entendue sur cette fréquence n'est pas la sienne, et que rien de mieux n'est connu ici. */
+        final boolean other;
 
-        Fm(Context c) {
-            this.c = c;
-            codes = c == null ? new HashMap<Integer, Integer>() : source.codes(c);
-            heard = c == null ? new HashMap<Integer, Long>() : source.minutes(c);
-            skip = badNow();
-        }
-
-        /** Frequency to play for the favourite saved on orig. */
-        int target(int orig) {
-            if (c == null) return orig;
-            return order(orig, code(c, orig), codes, heard, skip).get(0);
+        Fm(Object stored, int saved, int pi, int khz, boolean other) {
+            this.stored = stored;
+            this.saved = saved;
+            this.pi = pi;
+            this.khz = khz;
+            this.other = other;
         }
     }
 
-    private static Set<Integer> badNow() {
-        Set<Integer> s = new HashSet<>();
-        long now = now();
-        synchronized (bad) {
-            for (java.util.Iterator<Map.Entry<Integer, Long>> it = bad.entrySet().iterator(); it.hasNext(); ) {
-                Map.Entry<Integer, Long> e = it.next();
-                if (e.getValue() <= now) it.remove(); else s.add(e.getKey());
+    /** Favoris FM enregistrés → ce qu'ils désignent ici, dans le même ordre. */
+    static List<Fm> here(Context c, List<?> stored) {
+        List<Fm> out = new ArrayList<>();
+        if (stored == null) return out;
+        Map<Integer, Integer> codes = c == null ? new HashMap<Integer, Integer>() : source.codes(c);
+        Map<Integer, Long> heard = c == null ? new HashMap<Integer, Long>() : source.minutes(c);
+        boolean regional = true, read = false;
+        Hunt h = hunt;
+        for (Object f : stored) {
+            int saved = khzOf(f), pi = code(c, f, stored, codes), khz = saved;
+            if (pi > 0) {
+                if (!read) { regional = source.regional(c); read = true; }
+                khz = h != null && h.saved == saved ? h.khz : order(saved, last(c, saved), pi, regional, codes, heard).get(0);
             }
+            out.add(new Fm(f, saved, pi, khz, pi > 0 && codes.get(khz) != null && !suits(codes.get(khz), pi, regional)));
         }
-        return s;
+        return out;
     }
-
-    static long clock = -1;   // tests: fixed time
-    private static long now() {
-        if (clock >= 0) return clock;
-        try { return android.os.SystemClock.elapsedRealtime(); } catch (Throwable t) { return System.nanoTime() / 1_000_000; }
-    }
-
-    /** The check in progress after a favourite was chosen. */
-    static final class Chase {
-        final int orig, pi;
-        int aimed;
-        final Set<Integer> tried = new HashSet<>();
-        volatile int gen;
-        Chase(int orig, int pi, int aimed) { this.orig = orig; this.pi = pi; this.aimed = aimed; }
-    }
-
-    static Chase chase;
-    private static int generation;
-    private static volatile WeakReference<Context> radioService = new WeakReference<>(null);
-    private static volatile Handler handler;
 
     /**
-     * An FM favourite was chosen and this frequency tuned (tile, steering wheel, MG4Dash): its code is checked as the
-     * RDS arrives. A frequency that is no favourite's, or a favourite never heard with RDS, is not checked (dial,
-     * search: the user picked that frequency).
+     * Deux favoris peuvent tomber sur la même fréquence : celle enregistrée pour l'un sert ici à la station de l'autre. Elle
+     * est à celui dont la station y a été entendue ; faux pour l'autre.
+     */
+    static boolean owns(List<Fm> all, int i) {
+        Fm f = all.get(i);
+        if (!f.other) return true;
+        for (Fm o : all) if (o != f && o.khz == f.khz && !o.other) return false;
+        return true;
+    }
+
+    // ── Recherche de la station du favori choisi ─────────────────────────────
+
+    /** Décisions seules, sans Android : codes, mesures et temps en entrée ; que faire de la fréquence essayée en sortie. */
+    static final class Hunt {
+        static final int WAIT = 0, FOUND = 1, NEXT = 2, KEEP = 3;
+        final int saved, pi, start;
+        private final boolean regional, known;
+        /** Fréquence en cours d'essai. */
+        volatile int khz;
+        private boolean first = true;
+        private long since, otherAt;
+        private int empty, strength;
+        final Set<Integer> tried = new HashSet<>();
+
+        /** known : le tuner a donné ce code sur la fréquence choisie il y a peu ; elle n'est pas quittée pour un signal faible. */
+        Hunt(int saved, int pi, boolean regional, int khz, boolean known, long now) {
+            this.saved = saved;
+            this.pi = pi;
+            this.regional = regional;
+            this.khz = start = khz;
+            this.known = known;
+            again(now);
+            tried.add(khz);
+        }
+
+        /** Même fréquence choisie de nouveau : l'attente repart. */
+        final void again(long now) {
+            since = now;
+            empty = 0;
+            strength = -1;
+            otherAt = -1;
+        }
+
+        void aim(int khz, long now) {
+            this.khz = khz;
+            first = false;
+            tried.add(khz);
+            again(now);
+        }
+
+        long age(long now) { return now - since; }
+
+        /** Code RDS reçu. Une autre antenne régionale convient sur la fréquence choisie : la station change parfois de code dans la journée. */
+        int code(int khz, int code, long now) {
+            if (khz != this.khz || age(now) < STALE_MS) return WAIT;
+            int m = match(pi, code);
+            if (m == SAME || m == REGION && (first || !regional)) { otherAt = -1; return FOUND; }
+            if (otherAt < 0) otherAt = now;
+            return WAIT;   // confirmé au prochain battement, s'il n'est pas démenti
+        }
+
+        /** Force du signal, toutes les 2 s. */
+        void signal(int strength, long now) {
+            if (age(now) < STALE_MS) return;
+            this.strength = strength;
+            empty = strength < EMPTY ? empty + 1 : 0;
+        }
+
+        /** Chaque seconde. live : code que le tuner a donné ici depuis le démarrage (il ne le répète pas toujours), 0 sinon. */
+        int beat(int live, long now) {
+            long t = age(now);
+            if (otherAt >= 0) return now - otherAt >= CONFIRM_MS ? NEXT : WAIT;
+            if (first) {
+                if (!known && empty >= 3 && t >= FIRST_EMPTY_MS) return NEXT;
+                if (t < FIRST_MS) return WAIT;
+                return !known && strength >= 0 && strength < POOR ? NEXT : KEEP;
+            }
+            if (empty >= 2 && t >= OTHER_EMPTY_MS) return NEXT;
+            if (t < OTHER_MS) return WAIT;
+            return live != 0 && suits(live, pi, regional) ? FOUND : NEXT;
+        }
+    }
+
+    /** Recherche en cours (menée sur le fil principal) ; null sinon. */
+    static volatile Hunt hunt;
+    /** Fréquences essayées sans succès (kHz → heure). */
+    private static final Map<Integer, Long> bad = new HashMap<>();
+
+    /**
+     * Fréquence accordée pour un favori FM (case, ◀ ▶, volant, MG4Dash) : sa station y est vérifiée. Rien pour une fréquence
+     * qui n'est celle d'aucun favori, ni pour un favori dont le code n'est pas connu.
      */
     static void aimFm(Context c, Object storage, int khz) {
-        synchronized (Follow.class) { chase = null; }
-        if (c == null || storage == null) return;
-        if (canTune(c) && radioService.get() != c) radioService = new WeakReference<>(c);
+        Hunt before = hunt;
+        Context app = c != null ? c : ctx();
+        List<Fm> all = app == null || storage == null ? new ArrayList<Fm>() : here(app, Stations.storedFavorites(storage, 1));
+        hunt = null;
         try {
-            List<?> favs = (List<?>) storage.getClass().getMethod("getFavoriteForBand", int.class).invoke(storage, 1);
-            if (favs == null) return;
-            int[] shown = Stations.fmShown(c, favs);   // the frequency each tile stands for
-            for (int i = 0; i < favs.size(); i++) {
-                int orig = Stations.channel(favs.get(i));
-                int pi = code(c, orig);
-                if (pi <= 0 || shown[i] != khz) continue;
-                if (source.live(khz) == pi && source.listening(c) == khz) return;   // already playing it, code heard
-                Chase ch = new Chase(orig, pi, khz);
-                synchronized (Follow.class) { chase = ch; ch.gen = ++generation; }
-                schedule(ch);
+            for (int i = 0; i < all.size(); i++) {
+                Fm f = all.get(i);
+                if (f.khz != khz || f.pi <= 0 || !owns(all, i)) continue;
+                if (before != null && before.saved == f.saved && before.khz == khz) {
+                    before.again(now());   // la case de la recherche en cours, touchée de nouveau : elle continue
+                    hunt = before;
+                } else {
+                    long age = source.live(khz) == f.pi ? source.liveAge(khz) : -1;
+                    hunt = new Hunt(f.saved, f.pi, source.regional(app), khz, age >= 0 && age < KNOWN_MS, now());
+                }
+                schedule();
                 return;
             }
         } catch (Throwable t) {
@@ -210,295 +408,147 @@ final class Follow {
         }
     }
 
-    /** RadioService.onRdsMainInfoChanged / onProgramInfoChanged (through FmLogo.rds): a code heard on a frequency. */
-    static void heard(Context svc, final int khz, final int pi) {
-        if (svc != null && radioService.get() != svc) radioService = new WeakReference<>(svc);
-        final Chase ch;
-        synchronized (Follow.class) { ch = chase; }
-        if (ch == null || khz != ch.aimed) return;
-        // Tuner callback thread: the check and any retune run on the main thread, like the timeout
-        onMain(new Runnable() { @Override public void run() { check(ch, khz, pi); } });
+    /** Code RDS reçu sur une fréquence (FmLogo.rds, sur le fil du tuner). */
+    static void heard(final int khz, final int code) {
+        final Hunt h = hunt;
+        if (h == null || khz != h.khz) return;
+        onMain(new Runnable() {
+            @Override public void run() {
+                if (hunt == h && there(h) >= 0 && h.code(khz, code, now()) == Hunt.FOUND) found(h);
+            }
+        });
     }
 
-    private static void check(Chase ch, int khz, int pi) {
-        synchronized (Follow.class) { if (chase != ch || khz != ch.aimed) return; }
-        if (pi == ch.pi) {
-            synchronized (Follow.class) { if (chase == ch) chase = null; }
-            synchronized (bad) { bad.remove(khz); }
-            Log.i(TAG, "favori FM " + ch.orig + " : station confirmée sur " + khz);
+    /** Force du signal FM (Reception.fm, sur le fil du tuner), toutes les 2 s. */
+    static void signal(final int strength) {
+        final Hunt h = hunt;
+        if (h == null) return;
+        onMain(new Runnable() { @Override public void run() { if (hunt == h) h.signal(strength, now()); } });
+    }
+
+    /** Chaque seconde pendant une recherche. */
+    static void beat() {
+        Hunt h = hunt;
+        if (h == null) return;
+        if (there(h) > 0) {
+            switch (h.beat(source.live(h.khz), now())) {
+                case Hunt.FOUND: found(h); break;
+                case Hunt.NEXT: next(h); break;
+                case Hunt.KEEP: hunt = null; break;
+                default:
+            }
+        }
+        if (hunt != null) schedule();
+    }
+
+    /** 1 : la fréquence essayée est bien celle écoutée ; 0 : pas encore su ; -1 : l'utilisateur est passé à autre chose, tout s'arrête. */
+    private static int there(Hunt h) {
+        int cur = source.listening(ctx());
+        if (cur == h.khz) return 1;
+        long age = h.age(now());
+        if (age < STALE_MS || cur <= 0 && age < BAND_MS) return 0;
+        hunt = null;
+        return -1;
+    }
+
+    private static void found(Hunt h) {
+        hunt = null;
+        synchronized (bad) { bad.remove(h.khz); }
+        remember(ctx(), h.saved, h.khz);
+        Log.i(TAG, "favori FM " + h.saved + " : sa station est sur " + h.khz);
+    }
+
+    private static void next(Hunt h) {
+        synchronized (bad) { bad.put(h.khz, now()); }
+        int khz = candidate(h);
+        Log.i(TAG, "favori FM " + h.saved + " : pas sa station sur " + h.khz + (khz > 0 ? ", essai sur " + khz : ", rien d'autre à essayer"));
+        if (khz > 0) {
+            h.aim(khz, now());
+            source.tune(khz);
             return;
         }
-        Log.i(TAG, "favori FM " + ch.orig + " : autre station sur " + khz);
-        markBad(khz);
-        next(ch);
+        // Elle n'est reçue nulle part ici : retour à la fréquence choisie
+        hunt = null;
+        if (h.khz != h.start) source.tune(h.start);
     }
+
+    /** Prochaine fréquence à essayer, 0 s'il n'y en a plus. */
+    private static int candidate(Hunt h) {
+        Context c = ctx();
+        if (c == null || h.tried.size() > MAX_TRIES) return 0;
+        for (int khz : order(h.saved, last(c, h.saved), h.pi, h.regional, source.codes(c), source.minutes(c)))
+            if (!h.tried.contains(khz) && !isBad(khz)) return khz;
+        return 0;
+    }
+
+    private static boolean isBad(int khz) {
+        synchronized (bad) {
+            Long at = bad.get(khz);
+            return at != null && now() - at < BAD_MS;
+        }
+    }
+
+    // ── Étoile ───────────────────────────────────────────────────────────────
 
     /**
-     * No code within CHECK_MS. The tuner does not always repeat it when coming back to a frequency: the code it gave for
-     * this frequency since start-up decides. None at all: the next frequency, unless this is the saved one. The user
-     * went elsewhere meanwhile: nothing more.
+     * Étoile FM mise : le code de la station écoutée, reçu il y a peu (le tuner ne le redit pas pendant l'écoute), sinon le
+     * prochain reçu. Retirée : ce que le favori avait appris est oublié.
      */
-    static void timeout(Chase ch) {
-        synchronized (Follow.class) { if (ch == null || chase != ch) return; }
-        Context svc = radioService.get();
-        int cur = svc == null ? -1 : source.listening(svc);
-        int live = source.live(ch.aimed);
-        // Another frequency, or not FM any more (-1): the user went elsewhere, nothing is tuned behind their back
-        if (svc == null || cur != ch.aimed || live == ch.pi || live == 0 && ch.aimed == ch.orig) {
-            synchronized (Follow.class) { if (chase == ch) chase = null; }
-            return;
-        }
-        Log.i(TAG, "favori FM " + ch.orig + (live == 0 ? " : pas de code sur " : " : autre station sur ") + ch.aimed);
-        markBad(ch.aimed);
-        next(ch);
+    static void starred(Context c, Object favourite, boolean on) {
+        int khz = khzOf(favourite);
+        if (c == null || khz <= 0) return;
+        Hunt h = hunt;
+        if (h != null && h.saved == khz) hunt = null;
+        synchronized (starredAt) { if (on) starredAt.put(khz, now()); else starredAt.remove(khz); }
+        SharedPreferences p = Stations.prefs(c);
+        if (!on && !p.contains(PI_KEY + khz) && !p.contains(AT_KEY + khz)) return;
+        SharedPreferences.Editor e = p.edit().remove(AT_KEY + khz);
+        long age = source.liveAge(khz);
+        if (on) e.putInt(PI_KEY + khz, age >= 0 && age <= KNOWN_MS && FmLogo.validPi(source.live(khz)) ? source.live(khz) : -1);
+        else e.remove(PI_KEY + khz);
+        e.apply();
     }
 
-    private static void markBad(int khz) {
-        synchronized (bad) { bad.put(khz, now() + BAD_MS); }
+    /** Tests : tout ce qui est tenu en mémoire est oublié, comme au démarrage de la radio. */
+    static void reset() {
+        hunt = null;
+        synchronized (bad) { bad.clear(); }
+        synchronized (starredAt) { starredAt.clear(); }
+        synchronized (Follow.class) { scheduled = false; }
     }
 
-    /** Next frequency of the favourite; the saved one at the end; then nothing more. */
-    private static void next(Chase ch) {
-        ch.tried.add(ch.aimed);
-        Context svc = radioService.get();
-        Context c = svc != null ? svc : ctx();
-        int t = -1;
-        if (ch.tried.size() < MAX_TRIES && c != null) {
-            for (int k : order(ch.orig, ch.pi, source.codes(c), source.minutes(c), badNow()))
-                if (!ch.tried.contains(k)) { t = k; break; }
-        }
-        if (t < 0 && !ch.tried.contains(ch.orig)) t = ch.orig;
-        if (t < 0 || svc == null) {
-            synchronized (Follow.class) { if (chase == ch) chase = null; }
-            return;
-        }
-        ch.aimed = t;
-        synchronized (Follow.class) { if (chase != ch) return; ch.gen = ++generation; }
-        tuner.tune(svc, t);
-        schedule(ch);
-    }
+    // ── Outils ───────────────────────────────────────────────────────────────
 
-    /** Tunes an FM frequency through RadioService (tuneRadioTune, as the steering wheel does); tests replace it. */
-    interface Tuner { void tune(Context radioService, int khz); }
-
-    static Tuner tuner = new Tuner() {
-        @Override public void tune(Context svc, int khz) {
-            if (svc == null) return;
-            try {
-                Object st = BridgeModel.newStation(khz, 1);
-                for (Method m : svc.getClass().getMethods()) {
-                    if (m.getName().equals("tuneRadioTune") && m.getParameterTypes().length == 1) {
-                        m.invoke(svc, st);
-                        Log.i(TAG, "favori FM : essai sur " + khz);
-                        return;
-                    }
-                }
-            } catch (Throwable t) { Log.w(TAG, "favori FM (accord) : " + t); }
-        }
-    };
-
-    /** True for RadioService (the context the steering wheel and the RDS come with), which tunes FM. */
-    private static boolean canTune(Context c) {
-        for (Method m : c.getClass().getMethods())
-            if (m.getName().equals("tuneRadioTune") && m.getParameterTypes().length == 1) return true;
-        return false;
-    }
-
-    /** JVM tests: no main thread, so the work runs at once and timeout() is called directly. */
-    static boolean inline;
+    private static Handler main;
+    private static boolean scheduled;
 
     private static synchronized Handler main() {
-        if (handler == null) handler = new Handler(Looper.getMainLooper());
-        return handler;
+        if (main == null) main = new Handler(Looper.getMainLooper());
+        return main;
     }
 
     private static void onMain(Runnable r) {
-        if (inline) { r.run(); return; }
         try { main().post(r); } catch (Throwable t) { Log.w(TAG, "favori FM suivi : " + t); }
     }
 
-    private static void schedule(final Chase ch) {
-        if (inline) return;
+    private static final Runnable beat = new Runnable() {
+        @Override public void run() {
+            synchronized (Follow.class) { scheduled = false; }
+            try { beat(); } catch (Throwable t) { hunt = null; Log.w(TAG, "favori FM suivi : " + t); }
+        }
+    };
+
+    private static synchronized void schedule() {
+        if (scheduled) return;
         try {
-            final int gen = ch.gen;
-            main().postDelayed(new Runnable() {
-                @Override public void run() { if (ch.gen == gen) timeout(ch); }
-            }, CHECK_MS);
-        } catch (Throwable ignored) { }
+            scheduled = main().postDelayed(beat, 1_000);
+        } catch (Throwable t) { Log.w(TAG, "favori FM suivi : " + t); }
     }
 
-    // ── DAB+ ─────────────────────────────────────────────────────────────────
-
-    /** One code of a DAB+ favourite: the fields RadioDabStation needs, and when it was last received (minutes). */
-    static final class Code {
-        long sid, seen;
-        int pty, ensembleId, frequencyIndex, type, frequencyChannel;
-        String name = "", ensemble = "";
-
-        String line() {
-            return sid + ";" + seen + ";" + pty + ";" + ensembleId + ";" + frequencyIndex + ";" + type + ";" + frequencyChannel
-                    + ";" + clean(name) + ";" + clean(ensemble);
-        }
-
-        static Code parse(String line) {
-            String[] p = line.split(";", 9);
-            if (p.length < 9) return null;
-            try {
-                Code k = new Code();
-                k.sid = Long.parseLong(p[0]);
-                k.seen = Long.parseLong(p[1]);
-                k.pty = Integer.parseInt(p[2]);
-                k.ensembleId = Integer.parseInt(p[3]);
-                k.frequencyIndex = Integer.parseInt(p[4]);
-                k.type = Integer.parseInt(p[5]);
-                k.frequencyChannel = Integer.parseInt(p[6]);
-                k.name = p[7];
-                k.ensemble = p[8];
-                return k.sid > 0 ? k : null;
-            } catch (NumberFormatException e) {
-                return null;
-            }
-        }
-
-        static Code of(Object st, long seen) {
-            Code k = new Code();
-            k.sid = longOf(st, "getServiceId");
-            k.seen = seen;
-            k.pty = intOf(st, "getPty");
-            k.ensembleId = intOf(st, "getEnsembleId");
-            k.frequencyIndex = intOf(st, "getFrequencyIndex");
-            k.type = intOf(st, "getType");
-            k.frequencyChannel = intOf(st, "getFrequencyChannel");
-            Object n = callQuiet(st, "getServiceName"), e = callQuiet(st, "getEnsembleName");
-            k.name = n == null ? "" : n.toString().trim();
-            k.ensemble = e == null ? "" : e.toString().trim();
-            return k;
-        }
-
-        /** The radio's station for this code (to tune it while the tuner's list does not have it); null if it fails. */
-        Object station() {
-            try {
-                Class<?> cls = Class.forName("com.android.car.radio.service.RadioDabStation");
-                return cls.getConstructor(int.class, String.class, long.class, String.class, int.class, int.class, int.class, int.class)
-                        .newInstance(pty, name, sid, ensemble, ensembleId, frequencyIndex, type, frequencyChannel);
-            } catch (Throwable t) {
-                return null;
-            }
-        }
-
-        private static String clean(String s) { return s == null ? "" : s.replace(';', ' ').replace('\n', ' ').trim(); }
-    }
-
-    /** The favourite's own code first (its last reception only: line "sid;seen"), then the other codes. */
-    static final class Codes {
-        long ownSeen;
-        final List<Code> others = new ArrayList<>();
-
-        static Codes parse(String text) {
-            Codes cs = new Codes();
-            if (text == null || text.isEmpty()) return cs;
-            String[] lines = text.split("\n");
-            try { cs.ownSeen = Long.parseLong(lines[0].trim()); } catch (NumberFormatException ignored) { }
-            for (int i = 1; i < lines.length; i++) {
-                Code k = Code.parse(lines[i]);
-                if (k != null) cs.others.add(k);
-            }
-            return cs;
-        }
-
-        String text() {
-            StringBuilder b = new StringBuilder().append(ownSeen);
-            for (Code k : others) b.append('\n').append(k.line());
-            return b.toString();
-        }
-
-        Code find(long sid) {
-            for (Code k : others) if (k.sid == sid) return k;
-            return null;
-        }
-    }
-
-    static long minutes() { return clockMin >= 0 ? clockMin : System.currentTimeMillis() / 60_000; }
-    static long clockMin = -1;   // tests: fixed time
-
-    static Codes codes(Context c, long favSid) {
-        if (c == null) return new Codes();
-        return Codes.parse(Stations.prefs(c).getString(DAB_KEY + favSid, ""));
-    }
-
-    private static void save(Context c, long favSid, Codes cs) {
-        Stations.prefs(c).edit().putString(DAB_KEY + favSid, cs.text()).apply();
-    }
-
-    /** True if this reception is worth writing: never written, or written SEEN_WRITE_MIN ago or more. */
-    static boolean worth(long had, long now) { return had <= 0 || now - had >= SEEN_WRITE_MIN || now < had; }
-
-    /** The favourite's own code is received: noted (rarely), so that it wins over older codes elsewhere. */
-    static void ownReceived(Context c, long favSid) {
-        if (c == null || favSid <= 0) return;
-        Codes cs = codes(c, favSid);
-        if (cs.others.isEmpty()) return;   // nothing to compare with: nothing written
-        long now = minutes();
-        if (now < SANE_MIN) return;   // clock not set yet (2019 at a cold start): nothing written
-        boolean otherNewer = false;
-        for (Code k : cs.others) if (k.seen >= cs.ownSeen) otherNewer = true;
-        if (!otherNewer && !worth(cs.ownSeen, now)) return;
-        cs.ownSeen = now;
-        save(c, favSid, cs);
-    }
-
-    /** Another code of the favourite is received (same name here, or one remembered): kept, with the time. */
-    static void otherReceived(Context c, long favSid, Object st) {
-        if (c == null || favSid <= 0 || st == null) return;
-        long sid = longOf(st, "getServiceId");
-        if (sid <= 0 || sid == favSid) return;
-        Codes cs = codes(c, favSid);
-        long now = minutes();
-        if (now < SANE_MIN) return;   // clock not set yet: learned at the next reception
-        Code had = cs.find(sid);
-        if (had != null && had.seen > cs.ownSeen && !worth(had.seen, now)) return;
-        if (had != null) cs.others.remove(had);
-        cs.others.add(0, Code.of(st, now));
-        save(c, favSid, cs);
-    }
-
-    /** The favourite's remembered codes, as the radio's stations (for the tuner's list lookup). */
-    static Set<Long> otherSids(Context c, long favSid) {
-        Set<Long> s = new HashSet<>();
-        for (Code k : codes(c, favSid).others) s.add(k.sid);
-        return s;
-    }
-
-    /** Nothing received: the remembered code received more recently than the favourite's own, or null. */
-    static Object latest(Context c, long favSid) {
-        Codes cs = codes(c, favSid);
-        Code best = null;
-        for (Code k : cs.others) if (k.seen > cs.ownSeen && (best == null || k.seen > best.seen)) best = k;
-        return best == null ? null : best.station();
-    }
-
-    // ── Star removed ─────────────────────────────────────────────────────────
-
-    /** The favourite is removed: its learned code (FM) or its other codes (DAB+) go with it. */
-    static void forget(Context c, Object favourite, int band) {
-        if (c == null || favourite == null) return;
-        try {
-            SharedPreferences p = Stations.prefs(c);
-            String key = band == 4 ? DAB_KEY + longOf(favourite, "getServiceId") : PI_KEY + Stations.channel(favourite);
-            if (p.contains(key)) p.edit().remove(key).apply();
-        } catch (Throwable ignored) { }
-    }
-
-    // ── Tools ────────────────────────────────────────────────────────────────
-
-    private static int intOf(Object st, String getter) {
-        Object v = callQuiet(st, getter);
-        return v instanceof Number ? ((Number) v).intValue() : 0;
-    }
-
-    private static long longOf(Object st, String getter) {
-        Object v = callQuiet(st, getter);
-        return v instanceof Number ? ((Number) v).longValue() : 0L;
+    /** Fréquence (kHz) d'une station FM de la radio, 0 si elle ne se lit pas. */
+    static int khzOf(Object station) {
+        Object ch = callQuiet(station, "getChannelNumber");
+        return ch instanceof Number ? ((Number) ch).intValue() : 0;
     }
 
     private static Object callQuiet(Object target, String name) {

@@ -3,7 +3,9 @@ package app.mg4dash.radiodash;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
+import android.telephony.TelephonyManager;
 
+import java.io.File;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -22,6 +24,19 @@ public class FakeContext extends ContextWrapper {
     }
 
     @Override public Context getApplicationContext() { return this; }
+
+    /** Dossier des fichiers de Radio Dash (codes des stations, noms, logos) ; null : aucun, ses lectures échouent. */
+    public File files;
+
+    /** Pays du réseau mobile (« fr ») : les codes RDS reçus sont alors gardés ; null : aucun service système. */
+    public String country;
+
+    @Override public File getFilesDir() { return files != null ? files : super.getFilesDir(); }
+
+    @Override public Object getSystemService(String name) {
+        if (country == null) return super.getSystemService(name);
+        return TELEPHONY_SERVICE.equals(name) ? new TelephonyManager(country) : null;
+    }
 
     /** Réglages de Radio Dash, pour compter les écritures. */
     public FakePrefs radioDash() { return (FakePrefs) getSharedPreferences(Stations.PREFS, MODE_PRIVATE); }

@@ -84,6 +84,31 @@ public class FavoritesTest {
         assertFalse("écouteur inattendu : pas d'exception", Favorites.skipFm(new Object(), true));
     }
 
+    /** Étoile du lecteur FM et AM : allumée, éteinte et remise comme celle des cases. */
+    @Test public void thePlayersStarOnFmAndAm() {
+        RadioStation nrj = RadioStation.fm(100300), am = new RadioStation(1188, 0, 0, null);
+        assertFalse(Favorites.isBandStation(st, nrj));
+        Favorites.storeBand(st, nrj);
+        Favorites.storeBand(st, am);
+        assertEquals(Arrays.asList(nrj), st.fmFavorites);
+        assertEquals(Arrays.asList(am), st.amFavorites);
+        assertTrue(Favorites.isBandStation(st, nrj) && Favorites.isBand(st, 100300, 1));
+        assertTrue(Favorites.isBandStation(st, am) && Favorites.isBand(st, 1188, 0));
+        assertFalse("autre fréquence, ou autre bande", Favorites.isBand(st, 100400, 1) || Favorites.isBand(st, 100300, 0) || Favorites.isBand(st, 100300, 4));
+        Favorites.removeBand(st, RadioStation.fm(100300));
+        assertTrue(st.fmFavorites.isEmpty() && !Favorites.isBandStation(st, nrj));
+        assertEquals(Arrays.asList(am), st.amFavorites);
+    }
+
+    /** Le lecteur n'a pas encore de station, ou la radio n'est pas prête : rien, et pas d'exception (le smali n'en attend aucune). */
+    @Test public void thePlayersStarWithoutAStation() {
+        assertFalse(Favorites.isBandStation(st, null) || Favorites.isBandStation(null, RadioStation.fm(100300)) || Favorites.isBand(null, 100300, 1));
+        Favorites.storeBand(st, null);
+        Favorites.storeBand(null, RadioStation.fm(100300));
+        Favorites.removeBand(st, null);
+        assertTrue(st.fmFavorites.isEmpty() && st.amFavorites.isEmpty());
+    }
+
     @Test public void playFromTheSessionRemembersAutoResume() {
         Favorites.wasPlaying(new Listener(new FakeContext()), true);
         assertEquals(Boolean.TRUE, RadioSharedPreference.wasPlaying);

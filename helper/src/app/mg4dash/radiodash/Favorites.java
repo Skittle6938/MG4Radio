@@ -64,6 +64,32 @@ public final class Favorites {
     }
 
     /**
+     * Étoile du lecteur FM / AM (CarRadioBandPresenter, à la place de RadioStorage.isFavorite) : la même règle que les cases.
+     * Un favori FM suit sa station d'une ville à l'autre (Follow) : son étoile est allumée sur la fréquence d'ici.
+     */
+    public static boolean isBand(Object storage, int channel, int band) {
+        return (band == 0 || band == 1) && !Stations.favoritesAt(storage, channel, band).isEmpty();
+    }
+
+    public static boolean isBandStation(Object storage, Object station) {
+        return isBand(storage, Follow.khzOf(station), bandOf(station));
+    }
+
+    /** Étoile du lecteur FM / AM éteinte (à la place de RadioStorage.removeFavorite). */
+    public static void removeBand(Object storage, Object station) {
+        if (storage != null && station != null) Stations.setFavorite(storage, station, bandOf(station), false);
+    }
+
+    /** Étoile du lecteur FM / AM allumée (à la place de RadioStorage.storeFavorite). */
+    public static void storeBand(Object storage, Object station) {
+        if (storage != null && station != null) Stations.setFavorite(storage, station, bandOf(station), true);
+    }
+
+    private static int bandOf(Object station) {
+        try { return ((Number) call(station, "getRadioBand")).intValue(); } catch (Throwable t) { return -1; }
+    }
+
+    /**
      * FM/AM : accorde la station suivante/précédente de la liste (favoris ou toutes) de la bande en cours.
      * @param listener l'instance RadioService$6 (écouteur du binder)
      * @return true si une station a été accordée ; false = laisser la recherche d'origine

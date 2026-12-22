@@ -2016,6 +2016,9 @@
 
     invoke-virtual {p1, v0}, Lcom/saicmotor/radio/model/RadioStorage;->storeDabStationList(Ljava/util/List;)V
 
+    # Radio Dash : stations captées ici, pour les favoris DAB+ (voir DabFollow)
+    invoke-static {v0}, Lapp/mg4dash/radiodash/DabFollow;->list(Ljava/util/List;)V
+
     :cond_0
     return-void
 .end method

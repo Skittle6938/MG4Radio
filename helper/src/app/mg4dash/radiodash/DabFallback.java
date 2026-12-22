@@ -5,7 +5,6 @@ import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -28,12 +27,14 @@ import java.util.TreeMap;
  * passe en FM sur la fréquence de la même station (même code qu'en DAB+, sinon même nom ; fréquence déjà entendue
  * avec son code, voir FmLogo.fmKhz). Sans fréquence connue, rien ne change.
  *
- * Station d'une autre ville (triple j, MG4Radio #33) : si le tuner ne capte pas le service écouté mais en capte un du même
- * nom, c'est celui-ci qui est accordé, avant de penser à la FM. Les essais de retour visent aussi ce service.
+ * Station d'une autre ville (MG4Radio #33) : un favori peut avoir plusieurs codes DAB+, et DabFollow les essaie avant de
+ * penser à la FM ; la bascule attend qu'il ait fini, et passe en FM dès qu'aucun n'est reçu. Pour une station sans étoile,
+ * si le tuner capte un service du même nom, c'est celui-ci qui est accordé d'abord.
  *
  * Retour : en FM le tuner ne dit rien du DAB+. La radio réessaie donc le DAB+ après 1, 2, 4 puis 8 minutes (puis
  * toutes les 8 min) ; l'essai réussit dès une mesure à 90 % ou plus, il échoue après deux mesures « perdu » ou 6 s,
- * et la radio repasse en FM. Une action de l'utilisateur (autre station, autre bande) arrête tout.
+ * et la radio repasse en FM. À partir du 3e essai, un sur deux vise un autre code du favori : la voiture a pu changer de
+ * ville. Une action de l'utilisateur (autre station, autre bande) arrête tout.
  *
  * Éteint par défaut (choix du propriétaire, 12/12/2026). Interrupteur dans la page de réglages de la radio (roue dentée,
  * onglet DAB+, RdsPage ; avant la 1.6.5 bêta 15, bouton « Bascule FM » en haut à droite des stations), qui écrit la clé
@@ -77,6 +78,9 @@ public final class DabFallback {
     /** Après une action de Radio Dash, la radio met une à deux secondes à enregistrer la bande : pas lue avant. */
     static final long OWN_ACTION_MS = 6_000;
 
+    /** Station sans fréquence FM connue : nouvel essai après ce temps. */
+    static final long NO_FM_MS = 60_000;
+
     static final int NORMAL = 0, ON_FM = 1, TRYING = 2;
     /** Autre fréquence FM pendant la bascule, code PI pas encore reçu : attente du RDS avant de décider. */
     static final long AF_WAIT_MS = 10_000;
@@ -90,7 +94,7 @@ public final class DabFallback {
         int tries;
         private long tunedAt = Long.MIN_VALUE / 2, lostSince = -1, tryAt, nextTryAt;
         private int lostFrames;
-        private boolean noFm;
+        private long noFmUntil = Long.MIN_VALUE;
 
         Machine(long[] retry) { this.retry = retry; }
 
@@ -98,15 +102,18 @@ public final class DabFallback {
         void tuned(long now) {
             tunedAt = now;
             lostSince = -1;
-            noFm = false;
+            noFmUntil = Long.MIN_VALUE;
         }
+
+        /** Vrai tant que la station écoutée n'a pas de fréquence FM connue. */
+        boolean noFm(long now) { return now < noFmUntil; }
 
         /** Mesure 0c d'une station DAB+ écoutée. */
         int frame(int quality, int status, long now, boolean playing) {
             boolean lost = status == 2 || quality == 0;
             switch (state) {
                 case NORMAL:
-                    if (!playing || noFm || now - tunedAt < SETTLE_MS || !lost) { lostSince = -1; return NONE; }
+                    if (!playing || noFm(now) || now - tunedAt < SETTLE_MS || !lost) { lostSince = -1; return NONE; }
                     if (lostSince < 0) lostSince = now;
                     return now - lostSince >= LOST_MS ? TO_FM : NONE;
                 case TRYING:
@@ -143,9 +150,9 @@ public final class DabFallback {
             nextTryAt = now + wait(0);
         }
 
-        /** Pas de fréquence FM connue pour cette station : plus rien jusqu'au prochain accord. */
-        void noFm() {
-            noFm = true;
+        /** Pas de fréquence FM connue pour cette station : cherchée de nouveau au prochain accord, ou une minute après. */
+        void noFmAt(long now) {
+            noFmUntil = now + NO_FM_MS;
             lostSince = -1;
         }
 
@@ -206,6 +213,8 @@ public final class DabFallback {
     /** Service DAB+ perdu au moment de la bascule, et station FM enregistrée avant elle (0 = rien à remettre). */
     private static long fallbackSid;
     private static int userFmChannel;
+    /** Station DAB+ de la bascule en cours, à retrouver ; null hors d'une bascule. */
+    private static Object lostDab;
     private static long ownActionAt = Long.MIN_VALUE / 2;
     private static boolean ticking;
     /** Service DAB+ d'une autre ville déjà remplacé par celui du même nom, et quand : un seul essai avant la FM. */
@@ -278,8 +287,10 @@ public final class DabFallback {
                     resume = null;
                     Object storage = storage(c);
                     if (band(storage) != 1 || FmLogo.khz(channel(storage, 1)) != fmKhz) return;
-                    long now = SystemClock.elapsedRealtime();
+                    long now = Follow.now();
                     ownActionAt = now;
+                    lostDab = current(storage);
+                    fallbackSid = sid(lostDab);
                     machine.fellBack(now);
                     Reception.note("B;resume;" + fmKhz);
                     schedule();
@@ -338,7 +349,8 @@ public final class DabFallback {
             int band = band(storage);
             watchUser(storage, band, now);
             if (machine.state == NORMAL && userFmChannel > 0) settlePending(storage, band);
-            if (f[0] == 0x01) { machine.tuned(now); return; }
+            // Un autre code du favori est essayé (DabFollow) : c'est un accord comme un autre, la bascule attend
+            if (f[0] == 0x01 || machine.state == NORMAL && DabFollow.trying()) { machine.tuned(now); return; }
             if (machine.state == NORMAL && band != 4) return;
             act(c, storage, machine.frame(f.length > 1 ? f[1] : 0, f.length > 2 ? f[2] : 0, now, playing()), now);
         } catch (Throwable t) { Log.w(TAG, "bascule DAB/FM : " + t); }
@@ -350,7 +362,7 @@ public final class DabFallback {
             try {
                 Context c = service.get();
                 if (c == null || !on || machine.state == NORMAL) return;
-                long now = SystemClock.elapsedRealtime();
+                long now = Follow.now();
                 Object storage = storage(c);
                 // Pendant l'attente du code PI d'une autre fréquence FM, pas d'essai de retour : s'il s'agit d'un
                 // choix de l'utilisateur, l'essai le perdrait
@@ -400,19 +412,18 @@ public final class DabFallback {
                 Reception.note("B;af;" + ch);
             }
         }
-        if (!userTookOver(machine.state, band, ch, fmKhz, dabSid(storage), fallbackSid,
+        if (!userTookOver(machine.state, band, ch, fmKhz, sid(current(storage)), fallbackSid,
                 now - ownActionAt < OWN_ACTION_MS)) return false;
         machine.userTook();
+        lostDab = null;
         // Choix à la main en DAB+ : la station FM d'avant la bascule redevient celle de la bande FM
-        if (band == 4) restoreFm(storage);
+        if (band == 4) {
+            restoreFm(storage);
+            DabFollow.follow(storage, now);
+        }
         else if (userFmChannel <= 0) dropPending();   // rien à remettre : la bascule notée est oubliée
         Reception.note("B;user");
         return false;
-    }
-
-    private static long dabSid(Object storage) {
-        Object id = call(call(storage, "getCurrentDabStation"), "getServiceId");
-        return id instanceof Number ? ((Number) id).longValue() : 0;
     }
 
     /**
@@ -444,42 +455,30 @@ public final class DabFallback {
     private static void act(Context c, Object storage, int action, long now) {
         switch (action) {
             case TO_FM: {
-                Object dab = call(storage, "getCurrentDabStation");
-                Object id = call(dab, "getServiceId");
-                long sid = id instanceof Number ? ((Number) id).longValue() : 0;
-                if (tuneHere(c, storage, dab, sid, now)) return;
-                Object name = dab == null ? null : call(dab, "getServiceName");
-                int khz = FmLogo.fmKhz(c, sid, name == null ? null : name.toString(), FmLogo.khz(channel(storage, 1)));
-                if (khz <= 0) {
-                    machine.noFm();
-                    Reception.note("B;nofm;" + Long.toHexString(sid).toUpperCase(java.util.Locale.ROOT));
-                    return;
-                }
-                fmKhz = khz;
-                fallbackSid = sid;
-                userFmChannel = channel(storage, 1);
-                savePending(c, pendingValue(userFmChannel, khz, sid));
-                toFm(c, storage, now);
-                machine.fellBack(now);
-                Reception.note("B;fm;" + khz + ";" + Long.toHexString(sid).toUpperCase(java.util.Locale.ROOT));
-                Log.i(TAG, "DAB+ perdu : bascule en FM " + khz);
-                schedule();
+                if (DabFollow.jump(now)) { machine.tuned(now); return; }
+                Object dab = current(storage);
+                if (!DabFollow.following() && tuneHere(c, storage, dab, now)) return;
+                fallBack(c, storage, dab, now);
                 return;
             }
             case TRY_DAB:
                 ownActionAt = now;
-                aimHere(c, storage);
+                aimHere(storage);
                 Bands.setBand(c, "DAB");
                 Reception.note("B;try;" + machine.tries);
                 schedule();
                 return;
             case BACK_TO_FM:
+                // Essai sous un autre code : la station de la bascule redevient celle du DAB+, si l'utilisateur y revient lui-même
+                if (lostDab != null && !DabCodes.same(current(storage), lostDab) && store(storage, lostDab)) fallbackSid = sid(lostDab);
                 toFm(c, storage, now);
                 Reception.note("B;fail;" + machine.tries);
                 schedule();
                 return;
             case BACK_ON_DAB:
+                lostDab = null;
                 restoreFm(storage);
+                DabFollow.follow(storage, now);
                 Reception.note("B;dab");
                 Log.i(TAG, "DAB+ revenu");
                 return;
@@ -487,16 +486,52 @@ public final class DabFallback {
         }
     }
 
+    /** Station DAB+ perdue : la radio passe en FM sur la même station ; faux si aucune fréquence n'est connue pour elle. */
+    private static boolean fallBack(Context c, Object storage, Object dab, long now) {
+        long sid = sid(dab);
+        Object name = call(dab, "getServiceName");
+        int khz = FmLogo.fmKhz(c, sid, name == null ? null : name.toString(), FmLogo.khz(channel(storage, 1)));
+        if (khz <= 0) {
+            machine.noFmAt(now);
+            Reception.note("B;nofm;" + sidHex(dab));
+            return false;
+        }
+        if (!DabCodes.same(dab, current(storage))) store(storage, dab);
+        fmKhz = khz;
+        fallbackSid = sid;
+        lostDab = dab;
+        userFmChannel = channel(storage, 1);
+        savePending(c, pendingValue(userFmChannel, khz, sid));
+        toFm(c, storage, now);
+        machine.fellBack(now);
+        DabFollow.stop();
+        Reception.note("B;fm;" + khz + ";" + sidHex(dab));
+        Log.i(TAG, "DAB+ perdu : bascule en FM " + khz);
+        schedule();
+        return true;
+    }
+
     /**
-     * Service perdu que le tuner ne capte pas ici, mais qui en capte un du même nom : celui-ci est accordé. Un essai par
+     * Aucun code du favori n'est reçu (DabFollow) : la FM tout de suite, sans attendre une nouvelle perte. dab : la station à
+     * retrouver ensuite en DAB+. Faux si la bascule est éteinte, ou sans fréquence FM connue.
+     */
+    static boolean toFmNow(Object dab, long now) {
+        Context c = service.get();
+        if (!on || c == null || dab == null || machine.state != NORMAL) return false;
+        Object storage = storage();
+        return band(storage) == 4 && fallBack(c, storage, dab, now);
+    }
+
+    /**
+     * Station sans étoile perdue, mais dont le tuner capte ici un service du même nom : celui-ci est accordé. Un essai par
      * minute au plus : si la station n'y est pas reçue non plus, la bascule passe en FM.
      */
-    private static boolean tuneHere(Context c, Object storage, Object dab, long sid, long now) {
+    private static boolean tuneHere(Context c, Object storage, Object dab, long now) {
         Object here = Stations.here(storage, dab);
-        if (here == dab || !tryHere(sid, hereSid, now - hereAt)) return false;
-        hereSid = sid;
+        if (DabCodes.same(here, dab) || !tryHere(sid(dab), hereSid, now - hereAt)) return false;
+        hereSid = sid(dab);
         hereAt = now;
-        if (!dabTune(c, here)) return false;
+        if (!radio("dabTune", here)) return false;
         machine.tuned(now);
         Reception.note("B;here;" + sidHex(here));
         Log.i(TAG, "DAB+ perdu : même station sous un autre code");
@@ -505,42 +540,67 @@ public final class DabFallback {
 
     static boolean tryHere(long sid, long lastSid, long since) { return sid != lastSid || since >= HERE_AGAIN_MS; }
 
-    /** Essai de retour au DAB+ : il accorde la station DAB+ enregistrée, remplacée ici par celle du même nom captée. */
-    private static void aimHere(Context c, Object storage) {
-        Object dab = call(storage, "getCurrentDabStation");
-        Object here = Stations.here(storage, dab);
-        if (here == dab) return;
+    /** Essai de retour n° tries (depuis 0) : vrai s'il vise un autre code du favori que celui de la bascule. */
+    static boolean elsewhere(int tries) { return tries >= 2 && tries % 2 == 0; }
+
+    /** Essai de retour au DAB+ : il accorde la station DAB+ enregistrée, posée ici d'abord sous le code à essayer. */
+    private static void aimHere(Object storage) {
+        Object cur = current(storage), dab = lostDab != null ? lostDab : cur;
+        Object here = elsewhere(machine.tries) ? Stations.otherCode(storage, dab, machine.tries / 2 - 1) : null;
+        if (here == null) here = Stations.here(storage, dab);
+        if (!DabCodes.same(here, cur)) {
+            if (!store(storage, here)) return;
+            Reception.note("B;here;" + sidHex(here));
+        }
+        fallbackSid = sid(here);
+    }
+
+    /** Station DAB+ enregistrée comme celle en cours, sans l'accorder. */
+    private static boolean store(Object storage, Object dab) {
         try {
             storage.getClass().getMethod("storeCurrentDabStation", Class.forName("com.android.car.radio.service.RadioDabStation"))
-                    .invoke(storage, here);
-            Object id = call(here, "getServiceId");
-            fallbackSid = id instanceof Number ? ((Number) id).longValue() : fallbackSid;
-            savePending(c, pendingValue(userFmChannel, fmKhz, fallbackSid));
-            Reception.note("B;here;" + sidHex(here));
-        } catch (Throwable t) { Log.w(TAG, "bascule DAB/FM (même station) : " + t); }
+                    .invoke(storage, dab);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "bascule DAB/FM (station DAB+) : " + t);
+            return false;
+        }
     }
 
-    private static String sidHex(Object station) {
+    private static long sid(Object station) {
         Object id = call(station, "getServiceId");
-        return id instanceof Number ? Long.toHexString(((Number) id).longValue()).toUpperCase(java.util.Locale.ROOT) : "";
+        return id instanceof Number ? ((Number) id).longValue() : 0;
     }
 
-    /** Accord DAB+ par le service radio auquel RadioMBService est relié (celui de ses propres changements de bande). */
-    private static boolean dabTune(Context mbService, Object station) {
+    private static String sidHex(Object station) { return Long.toHexString(sid(station)).toUpperCase(java.util.Locale.ROOT); }
+
+    /**
+     * Accord par le service radio auquel RadioMBService est relié, celui de ses propres changements de bande : « dabTune »
+     * (station DAB+) ou « tune » (station FM). Faux si la radio n'est pas prête.
+     */
+    static boolean radio(String method, Object station) {
         try {
+            Context mbService = service.get();
+            if (mbService == null || station == null) return false;
             java.lang.reflect.Field f = mbService.getClass().getDeclaredField("mRadioManager");
             f.setAccessible(true);
             Object rm = f.get(mbService);
             if (rm == null) return false;
             for (java.lang.reflect.Method m : rm.getClass().getMethods()) {
-                if (!m.getName().equals("dabTune") || m.getParameterTypes().length != 1) continue;
+                if (!m.getName().equals(method) || m.getParameterTypes().length != 1) continue;
                 m.setAccessible(true);
                 m.invoke(rm, station);
                 return true;
             }
-        } catch (Throwable t) { Log.w(TAG, "bascule DAB+ (même station) : " + t); }
+        } catch (Throwable t) { Log.w(TAG, "accord (" + method + ") : " + t); }
         return false;
     }
+
+    /** Vrai pendant une bascule : la radio est en FM à la place du DAB+, ou essaie d'y revenir. */
+    static boolean away() { return machine.state != NORMAL; }
+
+    /** Vrai si la bascule est allumée et peut servir à la station écoutée. */
+    static boolean watching() { return on && !machine.noFm(Follow.now()); }
 
     /** Fréquence FM enregistrée d'abord : le changement de bande de la radio accorde la fréquence enregistrée. */
     private static void toFm(Context c, Object storage, long now) {
@@ -551,7 +611,8 @@ public final class DabFallback {
         Bands.setBand(c, "FM");
     }
 
-    private static boolean playing() {
+    /** Vrai si la radio est en lecture (n'importe quelle bande). */
+    static boolean playing() {
         try {
             MediaSession s = session.get();
             PlaybackState p = s == null ? null : s.getController().getPlaybackState();
@@ -564,7 +625,18 @@ public final class DabFallback {
                 .invoke(null, c.getApplicationContext());
     }
 
-    private static int band(Object storage) {
+    /** Base de la radio, null si elle ne se lit pas (radio pas encore prête). */
+    static Object storage() {
+        try {
+            Context c = service.get();
+            return storage(c != null ? c : Follow.ctx());
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Station DAB+ enregistrée comme celle en cours. */
+    static Object current(Object storage) { return call(storage, "getCurrentDabStation"); }
+
+    static int band(Object storage) {
         Object b = call(storage, "getStoredRadioBand");
         return b instanceof Number ? ((Number) b).intValue() : -1;
     }

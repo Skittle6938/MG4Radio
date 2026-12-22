@@ -41,11 +41,12 @@ import java.util.regex.Pattern;
  *   hh:mm:ss;F;valeur                            « Service Following » du tuner, quand il change
  *   hh:mm:ss;X;type;octets                       autre trame d'état DAB+, quand elle change
  *   hh:mm:ss;M;kHz;signalStrength;usn;wam        une mesure FM, toutes les 2 s
- *   hh:mm:ss;B;évènement                         bascule DAB+ → FM (DabFallback) : fm, try, fail, dab, user, nofm, here
+ *   hh:mm:ss;B;évènement                         bascule DAB+ → FM (DabFallback) : fm, try, fail, dab, user, nofm, here ;
+ *                                                autre code d'un favori essayé (DabFollow) : code
  *
- * Le même fil de lecture donne ses mesures à la bascule DAB+ → FM (éteinte par défaut) et à l'indicateur de réception
- * du lecteur DAB+ (Signal, MG4Radio #22) : bascule allumée, ou lecteur DAB+ à l'écran, le journal du tuner est lu même
- * relevé éteint, sans rien écrire.
+ * Le même fil de lecture donne ses mesures à la bascule DAB+ → FM (éteinte par défaut), à l'indicateur de réception du
+ * lecteur DAB+ (Signal, MG4Radio #22) et aux favoris DAB+ à plusieurs codes (DabFollow, MG4Radio #33) : le journal du tuner
+ * est alors lu même relevé éteint, sans rien écrire.
  */
 public final class Reception {
     private static final String TAG = "RadioDash";
@@ -247,16 +248,16 @@ public final class Reception {
     private static Context app;
     /** Non null = relevé allumé. */
     private static volatile Journal journal;
-    /** Non null = lecture du journal du tuner en cours (pour le relevé, la bascule DAB+ → FM ou l'indicateur du lecteur). */
+    /** Non null = lecture du journal du tuner en cours (relevé, bascule DAB+ → FM, indicateur du lecteur ou favori suivi). */
     private static volatile Object reader;
     private static Process logcat;
-    /** Relevé et bascule demandés (clés à 1) ; lecteur DAB+ à l'écran (son indicateur de réception, MG4Radio #22). */
-    private static volatile boolean logOn, fallbackOn, viewing;
+    /** Relevé et bascule demandés (clés à 1) ; lecteur DAB+ à l'écran (Signal) ; favori DAB+ à plusieurs codes écouté (DabFollow). */
+    private static volatile boolean logOn, fallbackOn, viewing, following;
 
     /**
      * Une fois par démarrage de la radio : suit les deux clés. Le journal du tuner n'est lu que si le relevé, la bascule
-     * DAB+ → FM (éteinte par défaut, interrupteur en DAB+) ou le lecteur DAB+ à l'écran (viewing) le demande ; le fichier
-     * n'est écrit que si le relevé est à 1.
+     * DAB+ → FM (éteinte par défaut, interrupteur en DAB+), le lecteur DAB+ à l'écran (viewing) ou un favori suivi (following)
+     * le demande ; le fichier n'est écrit que si le relevé est à 1.
      */
     static synchronized void watch(Context ctx) {
         if (watching || ctx == null) return;
@@ -312,9 +313,16 @@ public final class Reception {
         if (app != null) reading(app);
     }
 
-    /** Lecture du journal du tuner lancée quand le relevé, la bascule ou l'indicateur la demande, arrêtée sinon. */
+    /** Favori DAB+ à plusieurs codes écouté ou non (DabFollow, à chaque changement d'état) : il lui faut les mesures du tuner. */
+    static synchronized void following(boolean on) {
+        if (following == on) return;
+        following = on;
+        if (app != null) reading(app);
+    }
+
+    /** Lecture du journal du tuner lancée quand l'un des quatre la demande, arrêtée sinon. */
     private static synchronized void reading(final Context c) {
-        boolean read = logOn || fallbackOn || viewing;
+        boolean read = logOn || fallbackOn || viewing || following;
         if (read && reader == null) {
             final Object r = new Object();
             reader = r;
@@ -393,8 +401,12 @@ public final class Reception {
                     int[] f = frame(line);
                     Journal j = journal;
                     if (f != null) {
-                        DabFallback.frame(f, now);
-                        if (!replay) Signal.frame(f, now);
+                        // Le tuner se recale tout seul sur une station absente : pour la bascule et l'indicateur, rien n'a changé
+                        if (!DabFollow.again(f, now)) {
+                            DabFallback.frame(f, now);
+                            if (!replay) Signal.frame(f, now);
+                        }
+                        if (!replay) DabFollow.frame(f, now);
                         if (j != null) {
                             String time = time(line);
                             j.add(frames.row(time != null ? time : stamp("HH:mm:ss"), f), now);
@@ -440,12 +452,23 @@ public final class Reception {
         return "# " + date + " start uptime=" + uptimeMs / 1000 + "s pid=" + pid;
     }
 
-    /** onSignalInfoChanged (FM, toutes les 2 s) : ajouté au relevé s'il est allumé ; écrit par le fil du relevé. */
+    /** Force du signal FM d'une mesure ; -1 si le texte n'est pas celui-là. */
+    static int strength(String signal) {
+        Matcher m = SIGNAL.matcher(signal);
+        return m.find() ? Integer.parseInt(m.group(1)) : -1;
+    }
+
+    /**
+     * onSignalInfoChanged (FM, toutes les 2 s) : donné à la recherche d'un favori FM si elle est en cours (Follow), et ajouté
+     * au relevé s'il est allumé ; écrit par le fil du relevé.
+     */
     public static void fm(Object signal) {
         Journal j = journal;
-        if (j == null || signal == null) return;
+        if (signal == null || j == null && Follow.hunt == null) return;
         try {
-            j.add(fmRow(stamp("HH:mm:ss"), station(app), signal.toString()), SystemClock.elapsedRealtime());
+            int v = strength(signal.toString());
+            if (v >= 0) Follow.signal(v);
+            if (j != null) j.add(fmRow(stamp("HH:mm:ss"), station(app), signal.toString()), SystemClock.elapsedRealtime());
         } catch (Throwable ignored) {}
     }
 

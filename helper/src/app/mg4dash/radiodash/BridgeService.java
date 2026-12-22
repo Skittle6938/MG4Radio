@@ -418,19 +418,21 @@ public final class BridgeService extends Service {
         }
     }
 
-    private boolean tune(int type, int khz) {
+    private boolean tune(int type, final int khz) {
         if ((type != BridgeProtocol.TYPE_FM && type != BridgeProtocol.TYPE_AM) || khz <= 0) return false;
-        int band = type == BridgeProtocol.TYPE_AM ? 0 : 1;
+        final int band = type == BridgeProtocol.TYPE_AM ? 0 : 1;
         final Object st = BridgeModel.newStation(khz, band);
         if (st == null) return false;
         Log.i(TAG, "pont radio : accord " + (band == 0 ? "AM " : "FM ") + khz);
         if (BridgeModel.band(storage) == band) {
             boolean ok = radioCall("tune", st);
-            if (ok && band == 1) Follow.aimFm(this, storage, khz);   // a favourite from MG4Dash: its station is checked
+            if (ok && band == 1) Follow.aimFm(this, storage, khz);   // favori choisi dans MG4Dash : sa station est vérifiée
             return ok;
         }
         if (!setBand(band == 0 ? "AM" : "FM")) return false;
-        main.postDelayed(new Runnable() { @Override public void run() { radioCall("tune", st); } }, BAND_SWITCH_MS);
+        main.postDelayed(new Runnable() {
+            @Override public void run() { if (radioCall("tune", st) && band == 1) Follow.aimFm(BridgeService.this, storage, khz); }
+        }, BAND_SWITCH_MS);
         return true;
     }
 

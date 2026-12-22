@@ -222,6 +222,24 @@ public class BridgeModelTest {
         assertFalse(BridgeModel.dab(st, other).getBoolean(BridgeProtocol.FAVORITE));
     }
 
+    /** Favori que Radio Dash montre sous un code gardé d'une autre ville : la voiture peut le demander, même si rien n'est capté. */
+    @Test public void aCodeKeptInAnotherCityCanBeAskedFor() {
+        Follow.context = c;
+        DabCodes.reset();
+        try {
+            Dab home = new Dab(0x1002, "triple j", "ABC Canberra", 0x1101, 5);
+            st.dabFavorites.add(home);
+            DabCodes.received(c, home, new Dab(0x3002, "triple j", "ABC Melbourne", 0x3101, 7));
+            Object local = BridgeModel.findDab(st, 0x3002, 0x3101);
+            assertEquals(0x3002L, BridgeModel.dab(st, local).getLong(BridgeProtocol.SID));
+            assertTrue(BridgeModel.dab(st, local).getBoolean(BridgeProtocol.FAVORITE));
+            assertSame("son propre code reste le sien", home, BridgeModel.findDab(st, 0x1002, 0x1101));
+        } finally {
+            Follow.context = null;
+            DabCodes.reset();
+        }
+    }
+
     // ── Outils ──
 
     @Test public void newStationBuildsTheRadioClass() {

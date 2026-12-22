@@ -1,5 +1,6 @@
 package app.mg4dash.radiodash;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -59,6 +60,39 @@ public class SmaliContractTest {
         String s = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/presenter/CarRadioDabPresenter.smali"));
         assertTrue(!s.contains("RadioStorage;->isDabFavorite(") && !s.contains("RadioStorage;->removeDabFavorite("));
         assertTrue(s.split("Favorites;->isDab\\(", -1).length == 6 && s.split("Favorites;->removeDab\\(", -1).length == 3);
+    }
+
+    /** Étoile du lecteur FM / AM : la même règle que les cases (favori qui suit sa station d'une ville à l'autre, #33). */
+    @Test public void thePlayersFmStarFollowsTheTiles() {
+        String s = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/presenter/CarRadioBandPresenter.smali"));
+        for (String m : new String[] {"isFavorite", "removeFavorite", "storeFavorite"}) assertEquals(m, 0, count(s, "RadioStorage;->" + m + "("));
+        assertEquals(3, count(s, "Favorites;->isBand("));
+        assertEquals(3, count(s, "Favorites;->isBandStation("));
+        assertEquals(3, count(s, "Favorites;->removeBand("));
+        assertEquals(2, count(s, "Favorites;->storeBand("));
+    }
+
+    /** Favoris DAB+ (DabFollow, #33) : toute station est annoncée avant de partir au tuner, et chaque liste du tuner est lue. */
+    @Test public void dabFollowSeesEveryTuneAndEveryList() {
+        String service = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/service/RadioService.smali"));
+        assertEquals("un seul chemin vers le tuner", 1, count(service, "DabRadioStationManager;->dabTune("));
+        String tune = method(service, "public tuneRadioDab(");
+        int stored = tune.indexOf("RadioStorage;->storeCurrentDabStation("), seen = tune.indexOf("DabFollow;->tuned("), sent = tune.indexOf("DabRadioStationManager;->dabTune(");
+        assertTrue(stored + " " + seen + " " + sent, stored > 0 && stored < seen && seen < sent);
+        // Entre l'étiquette « :cond_2 » (base absente) et l'accord : vu dans tous les cas
+        assertTrue(tune.lastIndexOf(":cond_2\n", seen) > stored);
+
+        String list = method(Repo.read(Repo.file("dash/smali/com/saicmotor/radio/service/RadioService$DabTunerCallback.smali")), "public onDabStationListInfoChanged(");
+        int kept = list.indexOf("RadioStorage;->storeDabStationList(Ljava/util/List;)V"), read = list.indexOf("DabFollow;->list(Ljava/util/List;)V");
+        assertTrue(kept + " " + read, kept > 0 && kept < read);
+    }
+
+    private static int count(String s, String part) { return s.split(Pattern.quote(part), -1).length - 1; }
+
+    private static String method(String smali, String start) {
+        int from = smali.indexOf(".method " + start);
+        assertTrue(start + " introuvable", from >= 0);
+        return smali.substring(from, smali.indexOf(".end method", from));
     }
 
     static String descriptor(Method m) {

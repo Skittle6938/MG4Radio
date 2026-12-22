@@ -1,6 +1,6 @@
 package com.android.car.radio.service;
 
-/** Simulation of the radio's DAB+ station, with the constructor Follow uses for a remembered code. */
+/** Simulation de la classe de la radio : station DAB+, avec le constructeur utilisé pour un code gardé (DabCodes). */
 public class RadioDabStation {
     private final int pty, ensembleId, frequencyIndex, type, frequencyChannel;
     private final String serviceName, ensembleName;

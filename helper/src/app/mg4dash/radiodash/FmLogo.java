@@ -35,10 +35,13 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -119,10 +122,8 @@ public final class FmLogo {
             if (info == null) return;
             Object f = info.getClass().getMethod("getFrequency").invoke(info);
             Object pi = info.getClass().getMethod("getPiCode").invoke(info);
-            if (f instanceof Number && pi instanceof Number) {
-                rds(c, ((Number) f).intValue(), ((Number) pi).intValue());
+            if (f instanceof Number && pi instanceof Number && rds(c, ((Number) f).intValue(), ((Number) pi).intValue()))
                 named(c, ((Number) pi).intValue(), info);
-            }
         } catch (Throwable t) {
             if (!piMissingLogged) { piMissingLogged = true; Log.i(TAG, "logo FM : PI indisponible (" + t + ")"); }
         }
@@ -207,16 +208,63 @@ public final class FmLogo {
         } catch (Throwable ignored) { }
     }
 
-    static void rds(final Context c, final int frequency, final int pi) {
+    /** Code PI reçu pour une fréquence ; faux s'il n'est pas le sien (écho du DAB+). */
+    static boolean rds(final Context c, final int frequency, final int pi) {
         try {
             final int khz = khz(frequency);
-            if (!validPi(pi) || khz <= 0) return;
-            synchronized (livePi) { livePi.put(khz, pi); }
-            Follow.heard(c, khz, pi);   // a favourite chosen in another city: is this its station? (MG4Radio #33)
+            if (!validPi(pi) || khz <= 0) return true;
+            boolean dab = band(c) == 4 || DabFollow.starting();
+            if (dab && khz == lastFm(c) && DabFollow.recent(pi)) return false;
+            synchronized (livePi) { livePi.put(khz, pi); liveAt.put(khz, Follow.now()); }
+            Follow.heard(khz, pi);   // favori FM choisi dans une autre ville : est-ce sa station ? (MG4Radio #33)
+            if (dab) overheard(c, khz, pi);
             Run.main.post(new Runnable() {
                 @Override public void run() { onStation(c, khz, pi); }
             });
         } catch (Throwable t) { Log.w(TAG, "logo FM (RDS) : " + t); }
+        return true;
+    }
+
+    /*
+     * Écho du DAB+ (relevé du 12/12/2026) : en DAB+, le tuner donne pour la dernière fréquence FM écoutée le code de la station
+     * DAB+ du moment (105.9, vraiment F215, donnée FE10). Gardé, il enverrait la bascule et les favoris sur une autre station.
+     * Une à deux secondes après l'accord DAB+, la radio est encore notée en FM : même filtre (DabFollow.starting).
+     */
+
+    /** Stations FM que le tuner relève de lui-même en DAB+ (kHz → code), en attente d'être rangées. */
+    private static final Map<Integer, Integer> overheard = new HashMap<>();
+
+    /** Il en donne une quinzaine en 40 ms : elles sont rangées ensemble, en une écriture. */
+    private static void overheard(final Context c, int khz, int pi) {
+        synchronized (overheard) {
+            boolean waiting = !overheard.isEmpty();
+            overheard.put(khz, pi);
+            if (waiting) return;
+        }
+        Run.main.postDelayed(new Runnable() {
+            @Override public void run() {
+                Map<Integer, Integer> all;
+                synchronized (overheard) { all = new HashMap<>(overheard); overheard.clear(); }
+                try { rememberAll(c, country(c), all, minute()); }
+                catch (Throwable t) { Log.w(TAG, "logo FM (stations relevées en DAB+) : " + t); }
+            }
+        }, SETTLE_MS);
+    }
+
+    /** Codes de plusieurs fréquences, sans logo cherché : l'index est écrit une fois s'il change, l'heure d'écoute aux mêmes conditions que d'habitude. */
+    static void rememberAll(Context c, String cc, Map<Integer, Integer> codes, long nowMin) {
+        if (cc == null || codes.isEmpty()) return;
+        Follow.learn(c);
+        synchronized (FmLogo.class) {
+            Map<Integer, String> m = index(c);
+            boolean changed = false;
+            for (Map.Entry<Integer, Integer> e : codes.entrySet()) {
+                String key = cacheKey(cc, e.getValue());
+                changed |= !key.equals(m.put(e.getKey(), key));
+            }
+            if (changed) { writeIndex(c, m); stamp++; }
+            heardAt(c, codes.keySet(), nowMin);
+        }
     }
 
     /**
@@ -376,9 +424,12 @@ public final class FmLogo {
         }
         // Cette fréquence portait une autre station (autre région) : son logo ne reste pas affiché. Le code de la
         // station est retenu même sans logo : le tuner ne le redonne pas toujours en revenant sur la fréquence.
+        String before;
+        synchronized (FmLogo.class) { before = index(c).get(khz); }
+        if (before != null && !before.equals(key)) Follow.learn(c);
         if (forget(c, khz, key)) clear(khz);
         remember(c, khz, key);
-        heardAt(c, khz, System.currentTimeMillis() / 60_000);
+        heardAt(c, Collections.singleton(khz), minute());
         final File miss = new File(dir(c), key + ".nologo");   // « .none » et « .miss » : anciens échecs (avant les SVG, ou réseau raté compté à tort), ignorés
         if (b != null) {
             show(gen, khz, b);
@@ -626,10 +677,9 @@ public final class FmLogo {
             if (cc == null) return 0;
             Map<Integer, String> idx;
             Map<String, String> fm;
-            Map<Integer, Long> when;
-            synchronized (FmLogo.class) { idx = new HashMap<>(index(c)); fm = new HashMap<>(names(c)); when = new HashMap<>(heardAt(c)); }
+            synchronized (FmLogo.class) { idx = new HashMap<>(index(c)); fm = new HashMap<>(names(c)); }
             int code = sidCode(sid);
-            return DabFallback.fallbackKhz(code == 0 ? null : cacheKey(cc, code), brand(dabName), idx, fm, when, preferKhz);
+            return DabFallback.fallbackKhz(code == 0 ? null : cacheKey(cc, code), brand(dabName), idx, fm, heardMinutes(c), preferKhz);
         } catch (Throwable t) { return 0; }
     }
 
@@ -643,6 +693,24 @@ public final class FmLogo {
             if (heardFor(channel, name)) return false;   // le tuner vient de donner ce nom pour cette fréquence
             synchronized (FmLogo.class) { return wrongName(index(c).get(khz(channel)), name, names(c)); }
         } catch (Throwable t) { return false; }
+    }
+
+    /** Faux si ce nom est connu comme celui d'une autre station que celle de ce code PI. */
+    static boolean nameSuits(Context c, int pi, String name) {
+        try {
+            String cc = country(c);
+            if (cc == null || brand(name).isEmpty()) return true;
+            synchronized (FmLogo.class) { return !wrongName(cacheKey(cc, pi), name, names(c)); }
+        } catch (Throwable t) { return true; }
+    }
+
+    /** Nom RDS reçu avec ce code PI, vide s'il n'est pas connu (ou s'il défile). */
+    static String nameOf(Context c, int pi) {
+        try {
+            String cc = country(c);
+            if (cc == null) return "";
+            synchronized (FmLogo.class) { String n = names(c).get(cacheKey(cc, pi)); return n == null ? "" : n; }
+        } catch (Throwable t) { return ""; }
     }
 
     static boolean wrongName(String key, String name, Map<String, String> fmNames) {
@@ -788,17 +856,26 @@ public final class FmLogo {
     /** Case d'une station FM (fréquence du tuner) : son logo s'il est déjà dans le cache, sans réseau. */
     static Bitmap forChannel(Context c, int channel) {
         try {
-            String key = index(c).get(khz(channel));
-            if (key == null) return null;
-            Bitmap b = Run.memory.get(key);
-            if (b == null) {
-                File f = new File(dir(c), key + ".png");
-                if (!f.isFile()) return null;
-                b = BitmapFactory.decodeFile(f.getPath());
-                if (b != null) Run.memory.put(key, b);
-            }
-            return b;
+            String key;
+            synchronized (FmLogo.class) { key = index(c).get(khz(channel)); }
+            return key == null ? null : cached(c, key);
         } catch (Throwable t) { return null; }
+    }
+
+    /** Case d'un favori FM : le logo de sa station, d'après son code PI ; seulement s'il est déjà dans le cache. */
+    static Bitmap forCode(Context c, int pi) {
+        try {
+            String cc = country(c);
+            return cc == null || !validPi(pi) ? null : cached(c, cacheKey(cc, pi));
+        } catch (Throwable t) { return null; }
+    }
+
+    private static Bitmap cached(Context c, String key) {
+        Bitmap b = Run.memory.get(key);
+        if (b != null || !onDisk(c, key)) return b;
+        b = BitmapFactory.decodeFile(new File(dir(c), key + ".png").getPath());
+        if (b != null) Run.memory.put(key, b);
+        return b;
     }
 
     /** Change quand un logo arrive : les cases FM sont redessinées. */
@@ -813,30 +890,50 @@ public final class FmLogo {
         return index;
     }
 
-    /** Frequency (kHz) → station code last heard there (Follow: the frequencies of a favourite's station). */
+    /** Fréquence (kHz) → dernier code PI reçu sur elle, pour les favoris (Follow) ; refait quand l'index change, jamais modifié. */
     static Map<Integer, Integer> codes(Context c) {
-        Map<Integer, Integer> m = new HashMap<>();
         try {
             synchronized (FmLogo.class) {
-                for (Map.Entry<Integer, String> e : index(c).entrySet()) {
-                    int pi = piOf(e.getValue());
-                    if (pi > 0) m.put(e.getKey(), pi);
+                Map<Integer, String> idx = index(c);
+                if (codes == null || codesOf != idx || codesStamp != stamp) {
+                    Map<Integer, Integer> m = new HashMap<>();
+                    for (Map.Entry<Integer, String> e : idx.entrySet()) {
+                        int pi = piOf(e.getValue());
+                        if (pi > 0) m.put(e.getKey(), pi);
+                    }
+                    codes = m;
+                    codesOf = idx;
+                    codesStamp = stamp;
                 }
+                return codes;
             }
-        } catch (Throwable ignored) { }
-        return m;
+        } catch (Throwable t) { return new HashMap<>(); }
     }
+    private static Map<Integer, Integer> codes;
+    private static Map<Integer, String> codesOf;
+    private static int codesStamp;
 
-    /** Frequency (kHz) → last time it was heard with its code, in minutes (Follow: the last active one first). */
+    /**
+     * Fréquence (kHz) → dernière réception de son code, en minutes : la plus récente est essayée d'abord (Follow, DabFallback).
+     * Celles gardées ne sont écrites que de temps en temps ; celles reçues depuis le démarrage sont connues à la minute.
+     */
     static Map<Integer, Long> heardMinutes(Context c) {
         try {
-            synchronized (FmLogo.class) { return new HashMap<>(heardAt(c)); }
-        } catch (Throwable t) {
-            return new HashMap<>();
-        }
+            Map<Integer, Long> m;
+            synchronized (FmLogo.class) { m = new HashMap<>(heardAt(c)); }
+            long now = minute(), t = Follow.now();
+            synchronized (livePi) {
+                for (Map.Entry<Integer, Long> e : liveAt.entrySet()) {
+                    long at = now - (t - e.getValue()) / 60_000;
+                    Long had = m.get(e.getKey());
+                    if (had == null || at > had) m.put(e.getKey(), at);
+                }
+            }
+            return m;
+        } catch (Throwable t) { return new HashMap<>(); }
     }
 
-    /** FM frequency playing now, in kHz (-1 outside FM or unknown). */
+    /** Fréquence FM écoutée (kHz) ; -1 hors FM, ou inconnue. */
     static int listening(Context c) { return currentKhz(c); }
 
     /** Adresse et empreinte d'un logo gardé, sur deux lignes ; null si l'une manque (alors recherche complète). */
@@ -930,13 +1027,22 @@ public final class FmLogo {
         return newestOther > had && nowMin - had >= SEEN_SWITCH_MIN;
     }
 
-    private static synchronized void heardAt(Context c, int khz, long nowMin) {
+    /** Heure des réceptions gardées, en minutes ; avancée dans les tests. */
+    private static long minute() { return System.currentTimeMillis() / 60_000 + minutesAhead; }
+    static long minutesAhead;
+
+    /** Fréquences reçues ensemble : une écriture au plus. */
+    private static synchronized void heardAt(Context c, Set<Integer> heard, long nowMin) {
         Map<Integer, Long> m = heardAt(c);
-        long newestOther = Long.MIN_VALUE;
-        for (Map.Entry<Integer, Long> e : m.entrySet())
-            if (e.getKey() != khz && e.getValue() > newestOther) newestOther = e.getValue();
-        if (!seenWorthWriting(m.get(khz), newestOther, nowMin)) return;
-        m.put(khz, nowMin);
+        Set<Integer> worth = new HashSet<>();
+        for (int khz : heard) {
+            long newestOther = Long.MIN_VALUE;
+            for (Map.Entry<Integer, Long> e : m.entrySet())
+                if (e.getKey() != khz && e.getValue() > newestOther) newestOther = e.getValue();
+            if (seenWorthWriting(m.get(khz), newestOther, nowMin)) worth.add(khz);
+        }
+        if (worth.isEmpty()) return;
+        for (int khz : worth) m.put(khz, nowMin);
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<Integer, Long> e : m.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
         try (FileOutputStream o = new FileOutputStream(new File(dir(c), "seen"))) {
@@ -1138,14 +1244,38 @@ public final class FmLogo {
 
     static String cacheKey(String cc, int pi) { return cc + "_" + piHex(pi); }
 
-    /** Dernier code PI donné par le tuner pour chaque fréquence, depuis le démarrage (aussitôt, sans attendre l'index). */
+    /** Dernier code PI donné par le tuner pour chaque fréquence, depuis le démarrage (aussitôt, sans attendre l'index), et son heure. */
     private static final Map<Integer, Integer> livePi = new HashMap<>();
+    private static final Map<Integer, Long> liveAt = new HashMap<>();
 
-    /** Code the tuner gave for this frequency since start-up, 0 if none (Follow: it does not always repeat it). */
+    /** Code donné par le tuner pour cette fréquence depuis le démarrage, 0 sinon (il ne le répète pas toujours). */
     static int livePi(int khz) {
         Integer p;
         synchronized (livePi) { p = livePi.get(khz); }
         return p == null ? 0 : p;
+    }
+
+    /** Temps écoulé depuis ce code (ms), -1 sans code. */
+    static long liveAge(int khz) {
+        Long at;
+        synchronized (livePi) { at = liveAt.get(khz); }
+        return at == null ? -1 : Math.max(0, Follow.now() - at);
+    }
+
+    /** Tests : tout ce qui est tenu en mémoire sur les stations est oublié, comme au démarrage de la radio. */
+    static synchronized void reset() {
+        index = null;
+        names = null;
+        heardAt = null;
+        codes = null;
+        nameChanges.clear();
+        dabNames.clear();
+        links.clear();
+        linksStamp = -1;
+        wantKhz = wantPi = heardKhz = 0;
+        synchronized (livePi) { livePi.clear(); liveAt.clear(); }
+        synchronized (heardNames) { heardNames.clear(); }
+        synchronized (overheard) { overheard.clear(); }
     }
 
     /** Code PI d'une fréquence (hex), entendu depuis le démarrage, sinon celui de l'index ; null si inconnu. */
@@ -1417,13 +1547,24 @@ public final class FmLogo {
     }
 
     /** Fréquence FM écoutée, en kHz (-1 hors FM ou inconnue). */
-    private static int currentKhz(Context c) {
+    private static int currentKhz(Context c) { return band(c) == 1 ? lastFm(c) : -1; }
+
+    private static Object storage(Context c) throws Exception {
+        return Class.forName("com.saicmotor.radio.model.RadioStorage").getMethod("getInstance", Context.class).invoke(null, c.getApplicationContext());
+    }
+
+    /** Bande de la radio : 4 = DAB+, 1 = FM, 0 = AM ; -1 si elle ne se lit pas. */
+    private static int band(Context c) {
         try {
-            Object st = Class.forName("com.saicmotor.radio.model.RadioStorage")
-                    .getMethod("getInstance", Context.class).invoke(null, c.getApplicationContext());
-            Object band = st.getClass().getMethod("getStoredRadioBand").invoke(st);
-            if (!(band instanceof Number) || ((Number) band).intValue() != 1) return -1;
-            Object ch = st.getClass().getMethod("getStoredRadioChannel", int.class).invoke(st, 1);
+            Object st = storage(c), band = st.getClass().getMethod("getStoredRadioBand").invoke(st);
+            return band instanceof Number ? ((Number) band).intValue() : -1;
+        } catch (Throwable t) { return -1; }
+    }
+
+    /** Dernière fréquence FM de la radio (kHz), même si elle est maintenant sur une autre bande ; -1 si elle ne se lit pas. */
+    private static int lastFm(Context c) {
+        try {
+            Object st = storage(c), ch = st.getClass().getMethod("getStoredRadioChannel", int.class).invoke(st, 1);
             return ch instanceof Number ? khz(((Number) ch).intValue()) : -1;
         } catch (Throwable t) { return -1; }
     }

@@ -122,7 +122,9 @@ public class SignalTest {
      */
     @Test public void wiring() throws Exception {
         String rec = read("helper/src/app/mg4dash/radiodash/Reception.java");
-        assertTrue(rec.contains("DabFallback.frame(f, now);\n                        if (!replay) Signal.frame(f, now);"));
+        // Le tuner se recale tout seul sur une station absente (6, 12 et 21 s) : « Non reçue » reste affiché
+        assertTrue(rec.contains("if (!DabFollow.again(f, now)) {\n                            DabFallback.frame(f, now);\n"
+                + "                            if (!replay) Signal.frame(f, now);\n                        }"));
         // la ligne rejouée par logcat -T 1 au (re)démarrage de la lecture n'est pas montrée comme mesure du moment
         assertTrue(rec.contains("boolean replay = true;"));
         assertTrue(rec.contains("if (j != null) j.tick(now);\n                    replay = false;"));

@@ -122,13 +122,13 @@ final class BridgeModel {
     /**
      * Le service DAB+ demandé par le pont (accueil, barre système, combiné) : même SId, et de préférence même EId (un
      * service peut passer par deux ensembles). Cherché dans la liste de la radio puis ses favoris, telles quelles (la
-     * liste de Radio Dash ne garde qu'un ensemble par service). Version à jour de la radio si elle en a une.
+     * liste de Radio Dash ne garde qu'un ensemble par service), et enfin parmi les favoris tels que Radio Dash les montre
+     * (code gardé d'une ville à l'autre, DabCodes). Version à jour de la radio si elle en a une.
      */
     static Object findDab(Object storage, long sid, int eid) {
         if (storage == null || sid <= 0) return null;
         Object any = null, match = null;
-        for (String getter : new String[] {"getDabStationList", "getDabFavorite"}) {
-            Object l = callQuiet(storage, getter);
+        for (Object l : new Object[] {callQuiet(storage, "getDabStationList"), callQuiet(storage, "getDabFavorite"), Stations.favorites(storage, 4)}) {
             if (!(l instanceof List)) continue;
             for (Object st : (List<?>) l) {
                 if (st == null || longOf(st, "getServiceId") != sid) continue;

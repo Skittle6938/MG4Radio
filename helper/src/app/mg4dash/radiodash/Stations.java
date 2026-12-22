@@ -8,8 +8,10 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -23,9 +25,10 @@ import java.util.TreeSet;
  * celle des scans de Radio Dash (par fréquence), sans les stations que le dernier scan complet n'a pas retrouvées.
  * Les favoris y figurent toujours, même hors de portée.
  *
- * Favori DAB+ d'une autre ville : la même station peut y avoir un autre code (triple j à Canberra et à Melbourne, MG4Radio
- * #33). Quand le tuner ne capte pas le service du favori mais en capte un du même nom, le favori désigne celui-ci, partout
- * (cases, étoile, volant, pont). Le favori enregistré n'est pas modifié : de retour chez soi, il reprend sa station.
+ * Favori d'une autre ville (MG4Radio #33) : la même station peut y avoir une autre fréquence FM (Follow), ou un autre code
+ * DAB+ (triple j à Canberra et à Melbourne, DabCodes). Le favori désigne alors la station d'ici, partout (cases, étoile,
+ * volant, pont) : en DAB+, celle de ses codes que le tuner capte, sinon celle du même nom ; en FM, la fréquence où son code
+ * RDS a été reçu. Le favori enregistré n'est pas modifié : de retour chez soi, il reprend sa station.
  *
  * Appelé depuis l'activité et depuis le service radio (même processus) : accès par réflexion aux classes de l'appli.
  * Bandes : 4 = DAB+, 1 = FM, 0 = AM.
@@ -61,16 +64,20 @@ final class Stations {
 
     // ── Listes ──────────────────────────────────────────────────────────────
 
-    /**
-     * Favourites of the band. DAB+: each one replaced by the station of the same name received here when its own is
-     * not (and by its remembered codes, Follow). FM: each one on the frequency where its station was last heard.
-     */
+    /** Favoris de la bande, chacun sur la station qu'il désigne ici ; une seule entrée par station. */
     static List<?> favorites(Object storage, int band) {
+        if (band == 1) {
+            List<Follow.Fm> fm = fmFavorites(Follow.ctx(), storage);
+            if (fm == null) return null;
+            List<Object> out = new ArrayList<>();
+            Set<Integer> seen = new HashSet<>();
+            for (int i = 0; i < fm.size(); i++)
+                if (Follow.owns(fm, i) && seen.add(fm.get(i).khz)) out.add(station(Follow.ctx(), fm.get(i)));
+            return out;
+        }
         List<?> stored = storedFavorites(storage, band);
-        if (stored == null || stored.isEmpty()) return stored;
-        if (band == 1) return fmHere(stored);
-        if (band != 4) return stored;
-        Received here = new Received(storage, true);
+        if (band != 4 || stored == null || stored.isEmpty()) return stored;
+        Received here = new Received(storage);
         List<Object> out = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
         for (Object f : stored) {
@@ -80,46 +87,31 @@ final class Stations {
         return out;
     }
 
-    /** FM favourites, each on the frequency to play here (Follow); one tile per frequency. */
-    private static List<?> fmHere(List<?> stored) {
-        Context c = Follow.ctx();
-        if (c == null) return stored;
-        int[] shown = fmShown(c, stored);
-        List<Object> out = new ArrayList<>();
-        for (int i = 0; i < stored.size(); i++) {
-            Object f = stored.get(i);
-            try {
-                out.add(shown[i] == channel(f) ? f : station(c, shown[i], 1));
-            } catch (Throwable e) {
-                out.add(f);
-            }
-        }
-        return out;
+    /** Tous les favoris FM, dans leur ordre, avec la fréquence et la station de chacun ici ; null si la radio n'en donne pas. */
+    static List<Follow.Fm> fmFavorites(Context c, Object storage) {
+        List<?> stored = storedFavorites(storage, 1);
+        return stored == null ? null : Follow.here(c, stored);
+    }
+
+    /** Station à montrer et à accorder pour un favori FM : lui-même, ou celle de sa fréquence d'ici. */
+    static Object station(Context c, Follow.Fm f) {
+        if (f.khz == f.saved || c == null) return f.stored;
+        try { return station(c, f.khz, 1); } catch (Throwable t) { return f.stored; }
     }
 
     /**
-     * Frequency each FM favourite is shown and played on (Follow). The saved frequencies are kept first: a favourite
-     * moves only to a frequency that no other favourite uses, so that no tile disappears and no star stands for two.
+     * Nom d'un favori FM : celui de sa station, jamais celui d'une autre station entendue sur sa fréquence. Vide si aucun
+     * n'est connu (la case montre alors la fréquence).
      */
-    static int[] fmShown(Context c, List<?> stored) {
-        int n = stored.size();
-        int[] shown = new int[n];
-        Set<Integer> used = new HashSet<>();
-        for (int i = 0; i < n; i++) {
-            try { shown[i] = channel(stored.get(i)); } catch (Throwable e) { shown[i] = -1; }
-            used.add(shown[i]);
-        }
-        Follow.Fm fm = new Follow.Fm(c);
-        for (int i = 0; i < n; i++) {
-            if (shown[i] <= 0) continue;
-            int t = fm.target(shown[i]);
-            if (t != shown[i] && used.add(t)) shown[i] = t;
-        }
-        return shown;
+    static String name(Context c, Follow.Fm f) {
+        String n = f.other ? "" : name(c, station(c, f));
+        if (n.isEmpty() && f.pi > 0) n = Follow.source.name(c, f.pi);
+        if (n.isEmpty() && f.pi > 0 && Follow.source.nameSuits(c, f.pi, Follow.savedName(f.stored))) n = Follow.savedName(f.stored);
+        return n;
     }
 
     /** Favoris enregistrés par la radio, tels quels. */
-    private static List<?> storedFavorites(Object storage, int band) {
+    static List<?> storedFavorites(Object storage, int band) {
         if (storage == null) return null;
         try {
             if (band == 4) return (List<?>) call(storage, "getDabFavorite");
@@ -129,57 +121,196 @@ final class Stations {
         }
     }
 
-    /** Services DAB+ que le tuner capte (sa dernière liste), pour retrouver une station sous son autre code. */
-    private static final class Received {
-        private final List<Object> list = new ArrayList<>();
-        private final Set<Long> sids = new HashSet<>();
-        private final Context c = Follow.ctx();
+    // ── Liste DAB+ du tuner ─────────────────────────────────────────────────
 
-        /** False for a station to tune at once (DabFallback, MG4Dash): never a code that is not received. */
-        private final boolean latest;
+    /** Une liste du tuner, avec de quoi y retrouver une station sans la relire à chaque affichage ; jamais modifiée. */
+    private static final class DabList {
+        final List<Object> stations;
+        /** Donnée par le tuner depuis le démarrage ; faux pour celle que la radio a gardée : elle ne dit rien d'ici. */
+        final boolean live;
+        private final Map<String, Object> byKey = new HashMap<>();
+        private final Map<Long, List<Object>> bySid = new HashMap<>();
+        private final String[] names, brands;
 
-        Received(Object storage, boolean latest) {
-            this.latest = latest;
-            try {
-                List<?> l = (List<?>) call(storage, "getDabStationList");
-                if (l != null) list.addAll(l);
-            } catch (Throwable ignored) { }   // pas de liste : chaque station reste elle-même
-            for (Object o : list) sids.add(sid(o));
-        }
-
-        /**
-         * The station itself if it is received; otherwise one of its remembered codes that is received (Follow), then
-         * the first station of the same name that is; nothing received: the remembered code received most recently,
-         * otherwise the station itself.
-         */
-        Object of(Object st) {
-            if (st == null) return null;
-            long own = sid(st);
-            if (sids.contains(own)) { Follow.ownReceived(c, own); return st; }
-            if (list.isEmpty()) return latestOr(own, st);
-            Set<Long> known = Follow.otherSids(c, own);
-            if (!known.isEmpty()) for (Object o : list) if (known.contains(sid(o))) { Follow.otherReceived(c, own, o); return o; }
-            String name = serviceName(st);
-            if (name.isEmpty()) return latestOr(own, st);
-            String brand = FmLogo.brand(name);
-            for (Object o : list) {
-                String n = serviceName(o);
-                if (n.equalsIgnoreCase(name) || !brand.isEmpty() && brand.equals(FmLogo.brand(n))) {
-                    Follow.otherReceived(c, own, o);
-                    return o;
-                }
+        DabList(List<Object> stations, boolean live) {
+            this.stations = stations;
+            this.live = live;
+            names = new String[stations.size()];
+            brands = new String[stations.size()];
+            for (int i = 0; i < names.length; i++) {
+                Object o = stations.get(i);
+                names[i] = serviceName(o);
+                brands[i] = FmLogo.brand(names[i]);
+                if (!byKey.containsKey(DabCodes.keyOf(o))) byKey.put(DabCodes.keyOf(o), o);
+                List<Object> same = bySid.get(sid(o));
+                if (same == null) bySid.put(sid(o), same = new ArrayList<>());
+                same.add(o);
             }
-            return latestOr(own, st);
         }
 
-        private Object latestOr(long own, Object st) {
-            Object l = c == null || !latest ? null : Follow.latest(c, own);
-            return l != null ? l : st;
+        /** La station exacte (service, multiplex, fréquence) ; null si le tuner ne la capte pas, ou si elle est restée sans son. */
+        Object at(String key) {
+            Object o = byKey.get(key);
+            return o == null || DabCodes.isSilent(o) ? null : o;
+        }
+
+        /** Le même service sous n'importe quel multiplex. */
+        Object at(long sid) {
+            List<Object> same = bySid.get(sid);
+            if (same != null) for (Object o : same) if (!DabCodes.isSilent(o)) return o;
+            return null;
+        }
+
+        /** Le premier service du même nom (à la casse près, ou même marque) ; jamais pour un service sans nom. */
+        Object named(String name) {
+            String brand = FmLogo.brand(name);
+            for (int i = 0; i < names.length; i++) if (named(i, name, brand) && !DabCodes.isSilent(stations.get(i))) return stations.get(i);
+            return null;
+        }
+
+        private boolean named(int i, String name, String brand) {
+            return !name.isEmpty() && (names[i].equalsIgnoreCase(name) || !brand.isEmpty() && brand.equals(brands[i]));
+        }
+
+        /** Tous les codes de cette station dans la liste : ceux de ces services, et ceux du même nom. */
+        List<Object> all(String name, List<DabCodes.Code> codes) {
+            String brand = FmLogo.brand(name);
+            List<Object> out = new ArrayList<>();
+            for (int i = 0; i < names.length; i++)
+                if (named(i, name, brand) || DabCodes.has(codes, sid(stations.get(i)))) out.add(stations.get(i));
+            return out;
         }
     }
 
-    /** Station DAB+ à écouter pour celle-ci : elle-même, ou celle du même nom captée ici quand la sienne ne l'est pas. */
-    static Object here(Object storage, Object st) { return storage == null ? st : new Received(storage, false).of(st); }
+    /**
+     * Dernière liste donnée par le tuner (DabFollow.list). La radio vide la sienne un instant à chaque renouvellement (toutes
+     * les 21 à 24 s en DAB+) : la relire à ce moment ferait croire que plus rien n'est capté.
+     */
+    private static volatile DabList given;
+    /** Avant la première liste du tuner : celle que la radio a gardée du trajet d'avant. */
+    private static volatile DabList kept;
+
+    static void given(List<Object> stations) { given = new DabList(stations, true); }
+
+    /** Tests : listes oubliées, comme au démarrage de la radio. */
+    static void reset() { given = kept = null; }
+
+    private static DabList dabList(Object storage) {
+        DabList l = given;
+        if (l != null) return l;
+        List<Object> now = new ArrayList<>();
+        try {
+            List<?> r = (List<?>) call(storage, "getDabStationList");
+            if (r != null) now.addAll(r);
+        } catch (Throwable ignored) { }   // pas de liste : chaque station reste elle-même
+        l = kept;
+        if (l == null || !l.stations.equals(now)) kept = l = new DabList(now, false);
+        return l;
+    }
+
+    /** Ce que le tuner capte, pour retrouver une station sous son autre code. */
+    private static final class Received {
+        private final DabList list;
+        private final List<?> stored;
+        private final Context c = Follow.ctx();
+
+        Received(Object storage) {
+            list = dabList(storage);
+            stored = storedFavorites(storage, 4);
+        }
+
+        /** Station du favori captée ici : l'un de ses codes, le dernier qui a marché d'abord ; sinon le même service ailleurs, puis le même nom. */
+        Object received(Object favourite, List<DabCodes.Code> codes) {
+            if (list.stations.isEmpty() || !list.live && codes.size() > 1) return null;   // liste d'avant : le dernier code qui a marché vaut mieux
+            for (DabCodes.Code k : codes) { Object o = list.at(k.key); if (o != null) return o; }
+            for (DabCodes.Code k : codes) { Object o = list.at(k.sid); if (o != null) return o; }
+            return list.named(serviceName(favourite));
+        }
+
+        /**
+         * Station qu'un favori désigne ici : celle que le tuner capte, notée en passant comme son dernier code ; rien de capté :
+         * le dernier code qui a marché.
+         */
+        Object of(Object favourite) {
+            List<DabCodes.Code> codes = DabCodes.of(c, favourite);
+            Object o = received(favourite, codes);
+            if (o != null) {
+                DabCodes.received(c, favourite, o);
+                return o;
+            }
+            DabCodes.Code last = codes.get(0);
+            Object st = last.is(favourite) ? null : last.station();
+            return st != null ? st : favourite;
+        }
+
+        /** Favori dont cette station est un code : d'abord celui enregistré sous ce service ; null si aucun. */
+        Object favourite(Object st) {
+            if (stored == null || st == null) return null;
+            long id = sid(st);
+            for (Object f : stored) if (sid(f) == id) return f;
+            for (Object f : stored) if (DabCodes.has(DabCodes.of(c, f), id)) return f;
+            return null;
+        }
+    }
+
+    /**
+     * Station DAB+ à écouter pour celle-ci : elle-même si le tuner la capte, sinon celle captée ici sous un autre code du même
+     * favori, ou sous le même nom ; rien de capté : elle-même.
+     */
+    static Object here(Object storage, Object st) {
+        if (storage == null || st == null) return st;
+        Received r = new Received(storage);
+        Object o = r.list.at(DabCodes.keyOf(st));
+        if (o != null) return o;
+        Object f = r.favourite(st);
+        List<DabCodes.Code> codes = f != null ? DabCodes.of(r.c, f) : Collections.singletonList(DabCodes.Code.of(st));
+        o = r.received(f != null ? f : st, codes);
+        return o != null ? o : st;
+    }
+
+    /** Service (SId) de la case qui représente cette station DAB+ : celle de son favori s'il en désigne une autre ici. */
+    static long tileSid(Object storage, Object st) {
+        if (storage == null || st == null) return -1;
+        Received r = new Received(storage);
+        Object f = r.favourite(st);
+        return sid(f != null ? r.of(f) : st);
+    }
+
+    /** Favori enregistré dont cette station DAB+ est un code, null si aucun. */
+    static Object dabFavourite(Object storage, Object st) { return storage == null ? null : new Received(storage).favourite(st); }
+
+    /** Codes d'un favori DAB+ que le tuner capte (sans ceux restés sans son), le dernier qui a marché d'abord. */
+    static List<DabCodes.Code> captured(Object storage, List<DabCodes.Code> codes) {
+        DabList l = dabList(storage);
+        List<DabCodes.Code> out = new ArrayList<>();
+        if (l.live) for (DabCodes.Code k : codes) if (l.at(k.key) != null) out.add(k);
+        return out;
+    }
+
+    /** Un autre code du favori de cette station, chacun son tour (n) ; null si elle n'en a pas d'autre. */
+    static Object otherCode(Object storage, Object st, int n) {
+        Object f = dabFavourite(storage, st);
+        if (f == null) return null;
+        List<DabCodes.Code> others = new ArrayList<>();
+        for (DabCodes.Code k : DabCodes.of(Follow.ctx(), f)) if (!k.is(st)) others.add(k);
+        return others.isEmpty() ? null : others.get(n % others.size()).station();
+    }
+
+    /**
+     * Nouvelle liste du tuner : chaque favori DAB+ retient les codes sous lesquels sa station est captée. Entre deux villes elle
+     * l'est souvent sous les deux : l'autre code est ainsi prêt quand celui qu'on écoute se perd.
+     */
+    static void learn(Object storage) {
+        List<?> stored = storedFavorites(storage, 4);
+        if (stored == null || stored.isEmpty()) return;
+        Received r = new Received(storage);
+        for (Object f : new ArrayList<Object>(stored)) {
+            r.of(f);
+            for (Object o : r.list.all(serviceName(f), DabCodes.of(r.c, f))) DabCodes.also(r.c, f, o);
+        }
+    }
+
+    // ── Parcours ────────────────────────────────────────────────────────────
 
     /** Liste parcourue par les commandes : les favoris en mode Favoris, sinon toutes les stations. */
     static List<Object> cycle(Context c, Object storage, int band) {
@@ -195,8 +326,7 @@ final class Stations {
         try {
             if (band == 4) {
                 Set<Long> seen = new HashSet<>();
-                List<?> list = (List<?>) call(storage, "getDabStationList");
-                if (list != null) for (Object o : list) if (seen.add(serviceId(o))) out.add(o);
+                for (Object o : dabList(storage).stations) if (seen.add(serviceId(o))) out.add(o);
                 List<?> f = favorites(storage, 4);
                 if (f != null) for (Object o : f) if (seen.add(serviceId(o))) out.add(o);
                 Collections.sort(out, new Comparator<Object>() {
@@ -240,8 +370,9 @@ final class Stations {
                 long id = cur == null ? -1 : serviceId(cur);
                 for (int i = 0; i < n; i++) if (serviceId(list.get(i)) == id) { idx = i; break; }
                 if (idx < 0 && cur != null) {
-                    // Station d'une autre ville restée en cours : sa place est celle de la station du même nom captée ici
-                    long local = sid(here(storage, cur));
+                    // Station en cours sous un autre code que celui d'ici : sa place est celle de la case de son favori
+                    long local = tileSid(storage, cur);
+                    if (local == id) local = sid(here(storage, cur));
                     for (int i = 0; i < n; i++) if (serviceId(list.get(i)) == local) { idx = i; break; }
                 }
                 int next = idx < 0 ? (forward ? 0 : n - 1) : ((idx + (forward ? 1 : -1)) % n + n) % n;
@@ -277,8 +408,8 @@ final class Stations {
     // ── Favoris ─────────────────────────────────────────────────────────────
 
     /**
-     * Favori enregistré correspondant à cette station, ou null : même fréquence, ou en DAB+ même service, sinon favori
-     * d'une autre ville que cette station remplace ici.
+     * Favori enregistré correspondant à cette station, ou null : celui qui désigne ici cette fréquence FM, ou en DAB+ même
+     * service, sinon favori dont c'est un autre code.
      */
     static Object favoriteOf(Object storage, Object st, int band) {
         List<Object> f = favoritesOf(storage, st, band);
@@ -287,44 +418,56 @@ final class Stations {
 
     /** Tous les favoris enregistrés pour cette station (en DAB+, celui d'ici et ceux d'autres villes). */
     private static List<Object> favoritesOf(Object storage, Object st, int band) {
+        if (band != 4) return favoritesAt(storage, Follow.khzOf(st), band);
         List<Object> out = new ArrayList<>();
         List<?> f = storedFavorites(storage, band);
         if (f == null || st == null) return out;
         try {
-            if (band != 4) {
-                int ch = channel(st);
-                Context fc = band == 1 ? Follow.ctx() : null;
-                int[] shown = fc != null ? fmShown(fc, f) : null;
-                for (int i = 0; i < f.size(); i++) {
-                    Object o = f.get(i);
-                    if (shown != null ? shown[i] == ch : channel(o) == ch) out.add(o);
-                }
-                return out;
-            }
             long id = serviceId(st);
-            Received here = new Received(storage, true);
+            Received here = new Received(storage);
             for (Object o : f) if (serviceId(o) == id) out.add(o);
-            for (Object o : f) if (serviceId(o) != id && sid(here.of(o)) == id) out.add(o);
+            for (Object o : f) if (serviceId(o) != id && (sid(here.of(o)) == id || DabCodes.has(DabCodes.of(here.c, o), id))) out.add(o);
         } catch (Throwable ignored) {}
         return out;
     }
 
-    /** Ajoute ou retire le favori, enregistré par la radio (même base que l'étoile du lecteur). */
+    /** Favoris FM ou AM enregistrés qui désignent ici cette fréquence. */
+    static List<Object> favoritesAt(Object storage, int ch, int band) {
+        List<Object> out = new ArrayList<>();
+        List<?> f = storedFavorites(storage, band);
+        if (f == null || ch <= 0) return out;
+        if (band == 1) {
+            List<Follow.Fm> fm = Follow.here(Follow.ctx(), f);
+            for (int i = 0; i < fm.size(); i++) if (fm.get(i).khz == ch && Follow.owns(fm, i)) out.add(fm.get(i).stored);
+        } else for (Object o : f) if (Follow.khzOf(o) == ch) out.add(o);
+        return out;
+    }
+
+    /** Ajoute ou retire le favori, enregistré par la radio (même base que l'étoile du lecteur) ; ce qu'il avait appris repart de zéro. */
     static void setFavorite(Object storage, Object st, int band, boolean on) {
         try {
             // Retrait : tous les favoris qui désignent cette station, sinon son étoile resterait allumée
             List<Object> targets = on ? new ArrayList<Object>() : favoritesOf(storage, st, band);
             if (targets.isEmpty()) targets.add(st);
-            String name = band == 4 ? (on ? "storeDabFavorite" : "removeDabFavorite") : (on ? "storeFavorite" : "removeFavorite");
-            for (Object target : targets) {
-                for (Method m : storage.getClass().getMethods()) {
-                    if (m.getName().equals(name) && m.getParameterTypes().length == 1 && m.getParameterTypes()[0].isInstance(target)) {
-                        m.invoke(storage, target);
-                        if (!on) Follow.forget(Follow.ctx(), target, band);
-                        Log.i(TAG, (on ? "favori ajouté" : "favori retiré") + (band == 4 ? " (DAB)" : " : " + channel(target)));
-                        break;
-                    }
-                }
+            for (Object target : targets) store(storage, target, band, on);
+        } catch (Throwable t) {
+            Log.w(TAG, "favori : " + t);
+        }
+    }
+
+    /** Ajoute ou retire ce favori-là, tel que la radio l'enregistre. */
+    static void store(Object storage, Object target, int band, boolean on) {
+        String name = band == 4 ? (on ? "storeDabFavorite" : "removeDabFavorite") : (on ? "storeFavorite" : "removeFavorite");
+        try {
+            for (Method m : storage.getClass().getMethods()) {
+                if (!m.getName().equals(name) || m.getParameterTypes().length != 1 || !m.getParameterTypes()[0].isInstance(target)) continue;
+                m.invoke(storage, target);
+                if (band == 4) {
+                    DabFollow.stop();
+                    DabCodes.forget(Follow.ctx(), target);
+                } else if (band == 1) Follow.starred(Follow.ctx(), target, on);
+                Log.i(TAG, (on ? "favori ajouté" : "favori retiré") + (band == 4 ? " (DAB)" : " : " + channel(target)));
+                return;
             }
         } catch (Throwable t) {
             Log.w(TAG, "favori : " + t);

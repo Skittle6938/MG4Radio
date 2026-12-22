@@ -497,6 +497,42 @@ public class FmLogoTest {
         assertTrue(fm.contains("if (heardFor(channel, name)) return false;"));
     }
 
+    /** Stations FM que le tuner relève en DAB+ (une quinzaine à la fois) : rangées d'un coup, et rien d'écrit si rien ne change. */
+    @Test public void aBurstOfStationsIsWrittenOnce() throws Exception {
+        FakeContext c = new FakeContext();
+        c.files = Files.createTempDirectory("radiodash").toFile();
+        FmLogo.reset();
+        try {
+            Map<Integer, Integer> burst = new HashMap<>();
+            for (int i = 0; i < 15; i++) burst.put(88_000 + i * 700, 0xF201 + i);
+            int before = FmLogo.stamp();
+            FmLogo.rememberAll(c, "FR", burst, 1_000);
+            assertEquals("les cases sont redessinées une fois", before + 1, FmLogo.stamp());
+            assertEquals(burst, FmLogo.codes(c));
+            assertEquals(Long.valueOf(1_000), FmLogo.heardMinutes(c).get(88_000));
+            File index = file(c.files, "index"), seen = file(c.files, "seen");
+            assertTrue(index.setLastModified(0) && seen.setLastModified(0));
+            for (int m = 1; m < 60; m++) FmLogo.rememberAll(c, "FR", burst, 1_000 + m);
+            assertEquals(before + 1, FmLogo.stamp());
+            assertTrue("une heure de relevés identiques : rien d'écrit", index.lastModified() == 0 && seen.lastModified() == 0);
+            // Une fréquence sert à une autre station dans la ville suivante
+            FmLogo.rememberAll(c, "FR", java.util.Collections.singletonMap(88_000, 0xF2FF), 1_100);
+            assertEquals(Integer.valueOf(0xF2FF), FmLogo.codes(c).get(88_000));
+            assertTrue(index.lastModified() > 0);
+            FmLogo.reset();   // voiture éteinte : tout est relu
+            assertEquals(15, FmLogo.codes(c).size());
+            assertEquals(Integer.valueOf(0xF2FF), FmLogo.codes(c).get(88_000));
+            FmLogo.rememberAll(c, null, burst, 1_200);   // pays inconnu : le code ne dit pas quelle station c'est
+            assertEquals(Integer.valueOf(0xF2FF), FmLogo.codes(c).get(88_000));
+        } finally { FmLogo.reset(); }
+    }
+
+    private static File file(File root, String name) throws Exception {
+        try (java.util.stream.Stream<java.nio.file.Path> all = Files.walk(root.toPath())) {
+            return all.filter(p -> p.getFileName().toString().equals(name)).findFirst().get().toFile();
+        }
+    }
+
     /** Portugal (MG4Dash #210) : logos nommés « PI_NOM.png », trouvés dans la page d'index du dossier du pays. */
     @Test public void namedFilesFromTheCountryFolderListing() {
         String dir = FmLogo.fmdxDir("PT");

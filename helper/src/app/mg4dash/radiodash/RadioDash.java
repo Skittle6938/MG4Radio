@@ -2083,15 +2083,22 @@ public final class RadioDash {
         final boolean favOnly = Stations.favOnly(a);
         favsHeader(a, band, favOnly);
         List<?> favs = Stations.favorites(storage, band);
-        List<Object> list = favOnly ? (favs == null ? new ArrayList<Object>() : new ArrayList<Object>(favs)) : Stations.all(a, storage, band);
+        // Favoris FM : une case par favori, avec la fréquence, le nom et le logo de sa station ici (Follow, MG4Radio #33)
+        final List<Follow.Fm> own = band == 1 && favOnly ? Stations.fmFavorites(a, storage) : null;
+        List<Object> list;
+        if (own != null) {
+            list = new ArrayList<>();
+            for (Follow.Fm f : own) list.add(Stations.station(a, f));
+        } else list = favOnly ? (favs == null ? new ArrayList<Object>() : new ArrayList<Object>(favs)) : Stations.all(a, storage, band);
         // Colonnes et rangées visibles : jusqu'à 8 stations, 2 rangées de 4 grandes cases (MG4Radio #21)
         int[] shape = Grid.shape(grid.getWidth(), dp(a, Grid.TILE_DP), list.size());
         final boolean bigTiles = shape[1] == 2;
         long curDab = dab ? currentDabServiceId(a) : -1;
+        if (dab && !hasService(list, curDab)) curDab = Stations.tileSid(storage, callQuiet(storage, "getCurrentDabStation"));
         int curFm = dab ? -1 : currentFmChannel(storage, band == 0 ? 0 : 1);
         boolean noStations = list.isEmpty() && (!favOnly || Stations.all(a, storage, band).isEmpty());
         String key = band + "|" + favOnly + "|" + noStations + "|" + signature(list, dab) + "|" + signature(favs, dab) + "|" + curDab + "|" + curFm
-                + "|" + grid.getWidth() + "x" + ((View) grid.getParent()).getHeight() + (dab ? "|" + artStamp(a, list) : "|" + rdsStamp(a, list))
+                + "|" + grid.getWidth() + "x" + ((View) grid.getParent()).getHeight() + (dab ? "|" + artStamp(a, list) : "|" + rdsStamp(a, list, own))
                 + "|" + Palette.isLight();   // le fond des logos suit le thème
         if (key.equals(grid.getContentDescription())) return;   // rien n'a changé
         grid.setContentDescription(key);
@@ -2136,6 +2143,7 @@ public final class RadioDash {
                 grid.addView(row, new LinearLayout.LayoutParams(-1, -2));
             }
             final Object st = list.get(i);
+            final Follow.Fm mine = own == null ? null : own.get(i);
             boolean selected;
             String label;
             View face;
@@ -2180,9 +2188,10 @@ public final class RadioDash {
                 }
             } else {
                 int ch = ((Number) call(st, "getChannelNumber")).intValue();
-                selected = ch == curFm;
-                label = Stations.name(a, st);
-                Bitmap fmLogo = FmLogo.forChannel(a, ch);
+                selected = ch == curFm && (mine == null || Follow.owns(own, i));
+                label = mine != null ? Stations.name(a, mine) : Stations.name(a, st);
+                Bitmap fmLogo = mine != null && mine.other ? null : FmLogo.forChannel(a, ch);
+                if (fmLogo == null && mine != null && mine.pi > 0) fmLogo = FmLogo.forCode(a, mine.pi);
                 if (fmLogo != null) {
                     // Logo connu (station déjà écoutée) : la même case qu'en DAB+, le logo entier et le nom dessous
                     if (label.isEmpty()) label = ch < 30000 ? ch + " kHz" : String.format(Locale.getDefault(), "%.1f MHz", ch / 1000f);
@@ -2245,21 +2254,22 @@ public final class RadioDash {
                 @Override public void onClick(View v) {
                     if (scan != null) scan.stop(false, "station choisie");
                     tune(st, dab);
-                    // FM favourite: its station is checked on this frequency as the RDS comes in (Follow)
+                    // Favori FM : sa station est vérifiée sur cette fréquence, à l'arrivée de son code RDS (Follow)
                     Object ch = dab || band != 1 ? null : callQuiet(st, "getChannelNumber");
                     if (ch instanceof Number) Follow.aimFm(a, storage, ((Number) ch).intValue());
                 }
             });
             // Favourite badge in the top right corner, the same in every band and as the player (Palette.starBadge):
             // neutral, with a filled white star when in favourites, a hollow light star otherwise; a touch toggles it
-            final boolean on = favKeys.contains(String.valueOf(callQuiet(st, dab ? "getServiceId" : "getChannelNumber")));
+            final boolean on = mine != null || favKeys.contains(String.valueOf(callQuiet(st, dab ? "getServiceId" : "getChannelNumber")));
             TextView star = text(a, on ? "★" : "☆", bigTiles ? 32 : 28, on ? Palette.STAR_ON : Palette.STAR_OFF);
             star.setGravity(Gravity.CENTER);
             star.setIncludeFontPadding(false);
             star.setBackground(Palette.starBadge(a, on));
             star.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    Stations.setFavorite(storage, st, band, !on);
+                    if (mine != null) Stations.store(storage, mine.stored, band, false);   // deux favoris peuvent être sur la même fréquence ici
+                    else Stations.setFavorite(storage, st, band, !on);
                     refreshGrid(a);
                     main.postDelayed(tick, 600);   // la radio enregistre le favori en tâche de fond
                 }
@@ -2319,11 +2329,17 @@ public final class RadioDash {
         return sb.toString();
     }
 
-    /** Empreinte des noms RDS : redessine les tuiles FM quand un nom est reçu. */
-    private static String rdsStamp(Context c, List<?> favs) {
+    /** Empreinte des noms RDS : redessine les tuiles FM quand un nom est reçu, ou quand la station d'un favori est reconnue. */
+    private static String rdsStamp(Context c, List<?> list, List<Follow.Fm> own) {
         StringBuilder sb = new StringBuilder();
-        if (favs != null) for (Object o : favs) sb.append(Stations.name(c, o)).append(',');
+        if (own != null) for (Follow.Fm f : own) sb.append(Stations.name(c, f)).append(':').append(f.pi).append(f.other ? "!," : ",");
+        else if (list != null) for (Object o : list) sb.append(Stations.name(c, o)).append(',');
         return sb.append(FmLogo.stamp()).toString();   // et quand un logo FM arrive
+    }
+
+    private static boolean hasService(List<?> list, long sid) {
+        for (Object o : list) if (Long.valueOf(sid).equals(callQuiet(o, "getServiceId"))) return true;
+        return false;
     }
 
     // ── Nom RDS des favoris FM ────────────────────────────────────────────────
@@ -2372,6 +2388,8 @@ public final class RadioDash {
                 Object p = r == null ? null : callQuiet(r, "getProgramService");
                 if (p != null && ps.equalsIgnoreCase(p.toString().trim())) return;
             }
+            // Dans une autre ville, cette fréquence peut porter une autre station : le favori garde le nom de la sienne
+            if (mine != null && Follow.foreign(a, mine)) return;
             for (Object f : mine == null ? java.util.Collections.emptyList() : java.util.Collections.singletonList(mine)) {
                 Object old = callQuiet(f, "getRds");
                 Object oldPs = old == null ? null : callQuiet(old, "getProgramService");
@@ -2442,8 +2460,7 @@ public final class RadioDash {
         dial.setAm(amBand);
         dial.setValue(currentFmChannel(storage, amBand ? 0 : 1));
         List<Integer> chans = new ArrayList<>();
-        Method forBand = storage.getClass().getMethod("getFavoriteForBand", int.class);
-        List<?> favs = (List<?>) forBand.invoke(storage, amBand ? 0 : 1);
+        List<?> favs = Stations.favorites(storage, amBand ? 0 : 1);   // en FM, là où leur station est reçue ici
         if (favs != null) for (Object f : favs) {
             Object ch = callQuiet(f, "getChannelNumber");
             if (ch instanceof Number) chans.add(((Number) ch).intValue());

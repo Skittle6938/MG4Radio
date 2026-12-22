@@ -1,14 +1,16 @@
 package app.mg4dash.radiodash;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.SystemClock;
 
-import com.android.car.radio.service.RadioDabStation;
 import com.android.car.radio.service.RadioStation;
 
 import org.junit.After;
@@ -19,398 +21,520 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
-/** Favourites that follow their station from one city to another (MG4Radio #33): FM by RDS code, DAB+ by code. */
+/** Favoris FM qui suivent leur station d'une ville à l'autre, par son code RDS (MG4Radio #33). */
 public class FollowTest {
-    private static final int NRJ = 0xF2E2, OTHER = 0xF211;
+    private static final int NRJ = 0xF220, RTL = 0xF211, FIP = 0xF204;
+    /** Deux antennes régionales de la même station : seul le deuxième chiffre du code change. */
+    private static final int ICI_PARIS = 0xF501, ICI_NORD = 0xF601;
+    private static final long S = 1000, MIN = 60 * S;
+
     private FakeContext c;
     private FakeStorage st;
-    private final Map<Integer, Integer> codes = new HashMap<>();
-    private final Map<Integer, Long> minutes = new HashMap<>();
-    private final Map<Integer, Integer> live = new HashMap<>();
-    private final List<Integer> tuned = new ArrayList<>();
-    private int listening = -1;
-    private Follow.Source savedSource;
-    private Follow.Tuner savedTuner;
+    private Radio radio;
+    private Follow.Source real;
+
+    /** Ce que la radio sait, comme FmLogo : dernier code reçu par fréquence, et quand. */
+    private static class Radio implements Follow.Source {
+        final Map<Integer, Integer> codes = new HashMap<>(), live = new HashMap<>();
+        final Map<Integer, Long> minutes = new HashMap<>(), at = new HashMap<>();
+        final List<Integer> tuned = new ArrayList<>();
+        final Map<String, String> names = new HashMap<>();
+        int listening = -1;
+
+        @Override public String name(Context x, int pi) { String n = names.get(FmLogo.cacheKey("FR", pi)); return n == null ? "" : n; }
+        @Override public boolean nameSuits(Context x, int pi, String name) { return !FmLogo.wrongName(FmLogo.cacheKey("FR", pi), name, names); }
+        @Override public Map<Integer, Integer> codes(Context x) { return codes; }
+        @Override public Map<Integer, Long> minutes(Context x) { return minutes; }
+        @Override public int listening(Context x) { return listening; }
+        @Override public int live(int khz) { Integer p = live.get(khz); return p == null ? 0 : p; }
+        @Override public long liveAge(int khz) { Long t = at.get(khz); return t == null ? -1 : Follow.now() - t; }
+        @Override public boolean regional(Context x) { return true; }
+        @Override public void tune(int khz) { tuned.add(khz); listening = khz; }
+
+        /** Station déjà entendue sur cette fréquence, à cette minute (avant le démarrage de la radio). */
+        void known(int khz, int pi, long minute) { codes.put(khz, pi); minutes.put(khz, minute); }
+    }
 
     @Before public void setUp() {
         c = new FakeContext();
         st = new FakeStorage();
-        savedSource = Follow.source;
-        savedTuner = Follow.tuner;
+        radio = new Radio();
+        real = Follow.source;
+        Follow.source = radio;
         Follow.context = c;
-        Follow.clock = 1_000_000;
-        Follow.clockMin = 30_000_000;
-        Follow.inline = true;
-        Follow.chase = null;
-        ((Map<?, ?>) Statics.get(Follow.class, "bad")).clear();
-        Follow.source = new Follow.Source() {
-            @Override public Map<Integer, Integer> codes(Context x) { return new HashMap<>(codes); }
-            @Override public Map<Integer, Long> minutes(Context x) { return new HashMap<>(minutes); }
-            @Override public int listening(Context x) { return listening; }
-            @Override public int live(int khz) { Integer p = live.get(khz); return p == null ? 0 : p; }
-        };
-        Follow.tuner = new Follow.Tuner() {
-            @Override public void tune(Context svc, int khz) { tuned.add(khz); listening = khz; }
-        };
+        SystemClock.now = 100 * MIN;
+        Follow.reset();
     }
 
     @After public void tearDown() {
-        Follow.inline = false;
-        Follow.source = savedSource;
-        Follow.tuner = savedTuner;
+        Follow.source = real;
         Follow.context = null;
-        Follow.clock = -1;
-        Follow.clockMin = -1;
-        Follow.chase = null;
+        Follow.reset();
+        Handler.clear();
+        SystemClock.now = -1;
     }
 
-    private static List<Integer> channels(List<?> list) throws Exception {
+    /** Le tuner donne un code pour cette fréquence. */
+    private void rds(int khz, int pi) {
+        radio.live.put(khz, pi);
+        radio.at.put(khz, SystemClock.now);
+        radio.known(khz, pi, SystemClock.now / MIN);
+        Follow.heard(khz, pi);
+        Handler.advance(0);
+    }
+
+    private void seconds(int n) { Handler.advance(n * S); }
+
+    /** Secondes d'écoute avec cette force de signal, donnée toutes les 2 s. */
+    private void listen(int n, int strength) {
+        for (int i = 0; i < n; i++) {
+            if (i % 2 == 1) Follow.signal(strength);
+            seconds(1);
+        }
+    }
+
+    private void favourite(int khz, String name, int pi) {
+        st.fmFavorites.add(name == null ? RadioStation.fm(khz) : RadioStation.fm(khz, name));
+        if (pi != 0) c.radioDash().values.put(Follow.PI_KEY + khz, pi);
+    }
+
+    /** Case touchée : la fréquence du favori est accordée, sa station vérifiée. */
+    private void touch(int khz) {
+        radio.listening = khz;
+        Follow.aimFm(c, st, khz);
+    }
+
+    private List<Integer> tiles() throws Exception {
         List<Integer> out = new ArrayList<>();
-        for (Object o : list) out.add(Stations.channel(o));
+        for (Object o : Stations.favorites(st, 1)) out.add(Stations.channel(o));
         return out;
     }
 
-    /** NRJ saved on 100.3 at home (code learned there); in another city, 100.3 carries another station and NRJ is on 104.1. */
-    private void nrjInTwoCities() {
-        st.fmFavorites.add(RadioStation.fm(100300));
-        c.radioDash().values.put(Follow.PI_KEY + 100300, NRJ);
-        codes.put(100300, OTHER);
-        minutes.put(100300, 1000L);
-        codes.put(104100, NRJ);
-        minutes.put(104100, 2000L);
+    /** NRJ en favori sur 100.3 (Paris). Ici, 100.3 porte RTL et NRJ est sur 104.1. */
+    private void nrjElsewhere() {
+        favourite(100300, "NRJ", NRJ);
+        radio.known(100300, RTL, 90);
+        radio.known(104100, NRJ, 91);
     }
 
-    // ── FM: order of the frequencies ──
+    // ── Ordre des fréquences ──
 
-    @Test public void unknownCodeKeepsTheSavedFrequency() {
-        assertEquals(Collections.singletonList(100300), Follow.order(100300, 0, codes, minutes, new HashSet<Integer>()));
+    @Test public void theLastThatWorkedThenTheOthersMostRecentFirst() {
+        radio.known(100300, NRJ, 10);
+        radio.known(104100, NRJ, 30);
+        radio.known(95200, NRJ, 20);
+        radio.known(88000, NRJ, 5);
+        assertEquals("la dernière qui a marché, même si une autre a été entendue depuis",
+                Arrays.asList(95200, 104100, 100300, 88000), Follow.order(100300, 95200, NRJ, true, radio.codes, radio.minutes));
+        assertEquals("aucune autre n'a servi : celle enregistrée d'abord",
+                Arrays.asList(100300, 104100, 95200, 88000), Follow.order(100300, 100300, NRJ, true, radio.codes, radio.minutes));
     }
 
-    @Test public void lastActiveFrequencyFirstThenTheOthersThenTheSavedOne() {
-        codes.put(100300, OTHER);         // the saved frequency now carries another station
-        minutes.put(100300, 3000L);
-        codes.put(104100, NRJ); minutes.put(104100, 2000L);
-        codes.put(95200, NRJ); minutes.put(95200, 1500L);
-        assertEquals(Arrays.asList(104100, 95200, 100300), Follow.order(100300, NRJ, codes, minutes, new HashSet<Integer>()));
+    /** Règle du propriétaire (22/12/2026) : la même fréquence sert à d'autres radios ailleurs, elle ne suffit jamais. */
+    @Test public void aFrequencyHeardWithAnotherStationIsNeverProposed() {
+        radio.known(100300, RTL, 40);
+        radio.known(104100, RTL, 41);
+        radio.known(95200, NRJ, 20);
+        assertEquals("celle enregistrée reste possible, en dernier",
+                Arrays.asList(95200, 100300), Follow.order(100300, 104100, NRJ, true, radio.codes, radio.minutes));
+        assertEquals("code pas encore connu : une simple fréquence",
+                Collections.singletonList(100300), Follow.order(100300, 95200, 0, true, radio.codes, radio.minutes));
     }
 
-    /** A frequency alone never counts: one heard recently with another code is no candidate. */
-    @Test public void aFrequencyWithAnotherCodeIsNeverACandidate() {
-        codes.put(100300, NRJ); minutes.put(100300, 1000L);
-        codes.put(98000, OTHER); minutes.put(98000, 9000L);
-        assertEquals(Collections.singletonList(100300), Follow.order(100300, NRJ, codes, minutes, new HashSet<Integer>()));
+    @Test public void backHomeTheSavedFrequencyIsFirstAgain() {
+        radio.known(104100, NRJ, 1000);
+        radio.known(100300, NRJ, 1005);
+        assertEquals("deux émetteurs reçus en même temps : pas de va-et-vient",
+                104100, (int) Follow.order(100300, 104100, NRJ, true, radio.codes, radio.minutes).get(0));
+        radio.known(100300, NRJ, 1010);
+        assertEquals(100300, (int) Follow.order(100300, 104100, NRJ, true, radio.codes, radio.minutes).get(0));
     }
 
-    @Test public void skippedFrequenciesAreLeftOut() {
-        nrjInTwoCities();
-        assertEquals(Collections.singletonList(100300),
-                Follow.order(100300, NRJ, codes, minutes, new HashSet<>(Collections.singletonList(104100))));
+    /** « Rester sur la version régionale (REG) », réglage d'origine : ICI Paris ne devient jamais une autre ICI. */
+    @Test public void regionalStationsFollowTheRegSetting() {
+        assertEquals(Follow.SAME, Follow.match(ICI_PARIS, ICI_PARIS));
+        assertEquals(Follow.REGION, Follow.match(ICI_PARIS, ICI_NORD));
+        assertEquals(Follow.OTHER, Follow.match(ICI_PARIS, NRJ));
+        radio.known(100300, RTL, 40);
+        radio.known(104100, ICI_NORD, 30);
+        assertEquals(Collections.singletonList(100300), Follow.order(100300, 100300, ICI_PARIS, true, radio.codes, radio.minutes));
+        assertEquals(Arrays.asList(104100, 100300), Follow.order(100300, 100300, ICI_PARIS, false, radio.codes, radio.minutes));
     }
 
-    // ── FM: favourites on the frequency to play ──
+    // ── Cases et étoile ──
 
-    @Test public void favouriteTileGoesToTheLastActiveFrequency() throws Exception {
-        nrjInTwoCities();
-        assertEquals(Collections.singletonList(104100), channels(Stations.favorites(st, 1)));
-        // The star stays on, and the saved favourite is the one found for it
-        assertSame(st.fmFavorites.get(0), Stations.favoriteOf(st, RadioStation.fm(104100), 1));
+    @Test public void theTileIsOnTheFrequencyOfHere() throws Exception {
+        nrjElsewhere();
+        assertEquals(Collections.singletonList(104100), tiles());
+        assertSame("l'étoile reste allumée, pour le favori enregistré", st.fmFavorites.get(0), Stations.favoriteOf(st, RadioStation.fm(104100), 1));
+        assertNull("RTL, sur la fréquence enregistrée, n'est pas un favori", Stations.favoriteOf(st, RadioStation.fm(100300), 1));
+        assertEquals("favori enregistré inchangé", 100300, st.fmFavorites.get(0).getChannelNumber());
     }
 
-    @Test public void backHomeTheSavedFrequencyComesBack() throws Exception {
-        nrjInTwoCities();
-        codes.put(100300, NRJ);        // heard again at home with its code
-        minutes.put(100300, 5000L);
-        assertEquals(Collections.singletonList(100300), channels(Stations.favorites(st, 1)));
+    @Test public void withoutAnyFrequencyHereTheTileKeepsTheNameOfItsStation() {
+        favourite(100300, "nrj", NRJ);
+        radio.known(100300, RTL, 90);
+        c.radioDash().values.put(Stations.NAME_KEY + 100300, "RTL");
+        Follow.Fm f = Stations.fmFavorites(c, st).get(0);
+        assertEquals(100300, f.khz);
+        assertTrue(f.other);
+        assertEquals("nom gardé avec le favori", "nrj", Stations.name(c, f));
+        names();
+        assertEquals("nom reçu avec son code", "NRJ", Stations.name(c, f));
     }
 
-    @Test public void codeIsLearnedOnceAndKept() throws Exception {
-        st.fmFavorites.add(RadioStation.fm(100300));
-        codes.put(100300, NRJ);
-        assertEquals(NRJ, Follow.code(c, 100300));
-        codes.put(100300, OTHER);     // later heard with another station on that frequency
-        assertEquals(NRJ, Follow.code(c, 100300));
+    /** 104.1 : enregistrée ailleurs pour RTL, elle porte ici NRJ. */
+    @Test public void twoFavouritesOnOneFrequency() throws Exception {
+        nrjElsewhere();
+        favourite(104100, "RTL", RTL);
+        assertEquals("NRJ sur 104.1, RTL sur 100.3 : chacun sa fréquence", Arrays.asList(104100, 100300), tiles());
+        radio.known(100300, FIP, 92);
+        List<Follow.Fm> all = Stations.fmFavorites(c, st);
+        assertEquals(104100, all.get(0).khz);
+        assertEquals("RTL n'est plus connue ici : sa fréquence enregistrée, celle de NRJ", 104100, all.get(1).khz);
+        assertTrue(Follow.owns(all, 0));
+        assertFalse(Follow.owns(all, 1));
+        assertEquals("un seul arrêt pour ◀ ▶", Collections.singletonList(104100), tiles());
+        assertEquals(100300, Follow.khzOf(Stations.favoriteOf(st, RadioStation.fm(104100), 1)));
+        Stations.setFavorite(st, RadioStation.fm(104100), 1, false);
+        assertEquals("l'étoile du lecteur retire NRJ, pas RTL", 1, st.fmFavorites.size());
+        assertEquals(104100, st.fmFavorites.get(0).getChannelNumber());
+        assertEquals("ce que l'autre avait appris reste", RTL, c.radioDash().getInt(Follow.PI_KEY + 104100, 0));
+        assertFalse(c.radioDash().contains(Follow.PI_KEY + 100300));
+    }
+
+    @Test public void amFavouritesStayFrequencies() throws Exception {
+        st.amFavorites.add(new RadioStation(999, 0, 0, null));
+        radio.known(999, NRJ, 90);
+        assertEquals(999, Stations.channel(Stations.favorites(st, 0).get(0)));
+        assertEquals(1, Stations.favoritesAt(st, 999, 0).size());
+        assertEquals(0, c.radioDash().writes);
+    }
+
+    // ── Code du favori ──
+
+    @Test public void theCodeIsLearnedOnceThenKept() {
+        favourite(100300, "NRJ", 0);
+        radio.known(100300, NRJ, 90);
+        assertEquals(NRJ, Stations.fmFavorites(c, st).get(0).pi);
+        radio.known(100300, RTL, 95);   // une autre ville
+        assertEquals(NRJ, Stations.fmFavorites(c, st).get(0).pi);
+        for (int i = 0; i < 1000; i++) Stations.favorites(st, 1);
         assertEquals(1, c.radioDash().writes);
     }
 
-    /** At home (the saved frequency still carries the code): the tile stays there, even if another was heard later. */
-    @Test public void savedFrequencyWithItsCodeStaysFirst() throws Exception {
-        st.fmFavorites.add(RadioStation.fm(100300));
-        codes.put(100300, NRJ); minutes.put(100300, 1000L);
-        codes.put(104100, NRJ); minutes.put(104100, 9000L);   // the same station on another frequency (AF)
-        assertEquals(Collections.singletonList(100300), channels(Stations.favorites(st, 1)));
+    private void names() {
+        radio.names.put("FR_F211", "RTL");
+        radio.names.put("FR_F220", "NRJ");
     }
 
-    /** Two favourites never become one tile, and one star never stands for two favourites. */
-    @Test public void aFavouriteNeverTakesTheFrequencyOfAnother() throws Exception {
-        nrjInTwoCities();
-        st.fmFavorites.add(RadioStation.fm(104100));            // another favourite saved on 104.1
-        codes.put(104100, NRJ);
-        assertEquals(Arrays.asList(100300, 104100), channels(Stations.favorites(st, 1)));
-        Stations.setFavorite(st, RadioStation.fm(104100), 1, false);
-        assertEquals(Collections.singletonList(100300), channels(new ArrayList<Object>(st.fmFavorites)));
+    /** Mise à jour installée dans une autre ville : 100.3 y a déjà été entendue avec RTL, le favori s'appelle NRJ. */
+    @Test public void theCodeOfAnotherCityIsNotLearned() {
+        names();
+        favourite(100300, "NRJ", 0);
+        radio.known(100300, RTL, 90);
+        assertEquals(0, Stations.fmFavorites(c, st).get(0).pi);
+        radio.known(100300, NRJ, 95);   // de retour
+        assertEquals(NRJ, Stations.fmFavorites(c, st).get(0).pi);
     }
 
-    @Test public void favouriteNeverHeardWithRdsStaysAsItIs() throws Exception {
-        st.fmFavorites.add(RadioStation.fm(89100));
-        assertEquals(Collections.singletonList(89100), channels(Stations.favorites(st, 1)));
+    /** En passant vite d'un favori à l'autre, la radio laisse parfois le nom du précédent sur le suivant : il ne compte pas. */
+    @Test public void aNameLeftByAnotherFavouriteDoesNotMatter() {
+        names();
+        favourite(100300, "NRJ", NRJ);
+        radio.known(100300, NRJ, 90);
+        favourite(104300, "NRJ", 0);
+        radio.known(104300, RTL, 91);
+        assertEquals(RTL, Stations.fmFavorites(c, st).get(1).pi);
+    }
+
+    @Test public void withoutRdsAFavouriteStaysAFrequency() throws Exception {
+        favourite(89100, null, 0);
+        assertEquals(Collections.singletonList(89100), tiles());
+        touch(89100);
+        assertNull(Follow.hunt);
         assertEquals(0, c.radioDash().writes);
     }
 
-    @Test public void removingTheStarForgetsTheCode() {
-        nrjInTwoCities();
-        Follow.code(c, 100300);
+    /** Étoile mise maintenant : jamais le code qu'une autre ville avait laissé sur cette fréquence. */
+    @Test public void aNewStarWaitsForItsOwnCode() {
+        radio.known(97400, RTL, 50);
+        Stations.setFavorite(st, RadioStation.fm(97400), 1, true);
+        assertEquals(0, Stations.fmFavorites(c, st).get(0).pi);
+        rds(97400, NRJ);
+        assertEquals(NRJ, Stations.fmFavorites(c, st).get(0).pi);
+    }
+
+    /** Le tuner ne redit pas le code pendant l'écoute : donné peu avant l'étoile, il est bon ; donné bien avant, non. */
+    @Test public void aNewStarTakesTheCodeOfTheStationPlaying() {
+        rds(97400, NRJ);
+        SystemClock.now += 10 * MIN;
+        Stations.setFavorite(st, RadioStation.fm(97400), 1, true);
+        assertEquals(NRJ, Stations.fmFavorites(c, st).get(0).pi);
+        rds(91300, RTL);
+        SystemClock.now += 5 * 60 * MIN;   // 5 h de route plus tard, même fréquence
+        Stations.setFavorite(st, RadioStation.fm(91300), 1, true);
+        assertEquals(0, Stations.fmFavorites(c, st).get(1).pi);
+    }
+
+    @Test public void theStarOffForgetsWhatTheFavouriteLearned() {
+        nrjElsewhere();
+        c.radioDash().values.put(Follow.AT_KEY + 100300, 104100);
         Stations.setFavorite(st, RadioStation.fm(104100), 1, false);
         assertTrue(st.fmFavorites.isEmpty());
-        assertTrue(!c.radioDash().contains(Follow.PI_KEY + 100300));
+        assertFalse(c.radioDash().contains(Follow.PI_KEY + 100300));
+        assertFalse(c.radioDash().contains(Follow.AT_KEY + 100300));
     }
 
-    @Test public void amFavouritesAreNotFollowed() throws Exception {
-        st.amFavorites.add(new RadioStation(999, 0, 0, null));
-        codes.put(999, NRJ);
-        assertEquals(Collections.singletonList(999), channels(Stations.favorites(st, 0)));
+    // ── Vérification de la fréquence choisie ──
+
+    @Test public void theRightCodeConfirmsAndIsRemembered() {
+        nrjElsewhere();
+        touch(104100);
+        assertNotNull(Follow.hunt);
+        seconds(5);
+        rds(104100, NRJ);
+        assertNull(Follow.hunt);
+        assertEquals("première de la prochaine fois, même voiture éteinte", 104100, c.radioDash().getInt(Follow.AT_KEY + 100300, 0));
+        assertTrue(radio.tuned.isEmpty());
+        int writes = c.radioDash().writes;
+        for (int i = 0; i < 50; i++) { touch(104100); seconds(5); rds(104100, NRJ); }
+        assertEquals("rien à réécrire", writes, c.radioDash().writes);
     }
 
-    // ── FM: check after a favourite is chosen ──
-
-    @Test public void rightCodeConfirmsTheFrequency() {
-        nrjInTwoCities();
-        Follow.aimFm(c, st, 104100);
-        assertNotNull(Follow.chase);
-        Follow.heard(c, 104100, NRJ);
-        assertNull(Follow.chase);
-        assertTrue(tuned.isEmpty());
+    @Test public void anotherStationThereTriesTheNextFrequency() throws Exception {
+        nrjElsewhere();
+        radio.known(95200, NRJ, 80);
+        touch(104100);
+        seconds(5);
+        rds(104100, FIP);
+        assertTrue("d'abord confirmé", radio.tuned.isEmpty());
+        seconds(2);
+        assertEquals(Collections.singletonList(95200), radio.tuned);
+        assertEquals("la case suit l'essai en cours", Collections.singletonList(95200), tiles());
+        seconds(6);
+        rds(95200, NRJ);
+        assertNull(Follow.hunt);
+        assertEquals(95200, c.radioDash().getInt(Follow.AT_KEY + 100300, 0));
+        assertEquals(Collections.singletonList(95200), tiles());
     }
 
-    @Test public void anotherCodeTriesTheNextFrequencyThenTheSavedOne() {
-        nrjInTwoCities();
-        codes.put(95200, NRJ); minutes.put(95200, 1500L);
-        Follow.aimFm(c, st, 104100);
-        Follow.heard(c, 104100, OTHER);
-        assertEquals(Collections.singletonList(95200), tuned);
-        Follow.heard(c, 95200, OTHER);
-        assertEquals(Arrays.asList(95200, 100300), tuned);
-        Follow.heard(c, 100300, OTHER);   // even the saved one: nothing more is tried
-        assertEquals(Arrays.asList(95200, 100300), tuned);
-        assertNull(Follow.chase);
+    @Test public void receivedNowhereTheRadioGoesBackToTheChosenFrequency() {
+        nrjElsewhere();
+        radio.known(95200, NRJ, 80);
+        touch(104100);
+        seconds(5); rds(104100, FIP); seconds(2);   // vers 95.2
+        seconds(5); rds(95200, FIP); seconds(2);    // vers 100.3, celle enregistrée
+        seconds(5); rds(100300, RTL); seconds(2);
+        assertEquals(Arrays.asList(95200, 100300, 104100), radio.tuned);
+        assertNull(Follow.hunt);
     }
 
-    @Test public void noCodeOnAnotherFrequencyTriesTheNextOne() {
-        nrjInTwoCities();
-        Follow.aimFm(c, st, 104100);
-        Follow.heard(c, 104100, NRJ);     // RadioService known
-        Follow.aimFm(c, st, 104100);
-        listening = 104100;
-        Follow.timeout(Follow.chase);
-        assertEquals(Collections.singletonList(100300), tuned);
-        Follow.timeout(Follow.chase);     // no code on the saved frequency either: it stays there
-        assertEquals(Collections.singletonList(100300), tuned);
-        assertNull(Follow.chase);
+    /** Juste après un accord, le tuner peut encore donner le code de la station d'avant. */
+    @Test public void aCodeRightAfterTuningIsIgnored() {
+        nrjElsewhere();
+        touch(104100);
+        seconds(1);
+        rds(104100, RTL);
+        radio.known(104100, NRJ, 100);
+        seconds(5);
+        assertTrue(radio.tuned.isEmpty());
+        assertNotNull("toujours en attente de son code", Follow.hunt);
     }
 
-    /** The tuner does not always repeat the code on a frequency it already gave it for: that code decides. */
-    @Test public void codeGivenEarlierDecidesWhenTheTunerSaysNothing() {
-        nrjInTwoCities();
-        Follow.heard(c, 104100, NRJ);
-        Follow.aimFm(c, st, 104100);
-        listening = 104100;
-        live.put(104100, NRJ);
-        Follow.timeout(Follow.chase);
-        assertTrue(tuned.isEmpty());
-        assertNull(Follow.chase);
-
-        live.put(104100, OTHER);
-        Follow.aimFm(c, st, 104100);
-        Follow.timeout(Follow.chase);
-        assertEquals(Collections.singletonList(100300), tuned);
+    @Test public void aCodeDeniedAtOnceChangesNothing() {
+        nrjElsewhere();
+        touch(104100);
+        seconds(5);
+        rds(104100, RTL);
+        SystemClock.now += S;
+        rds(104100, NRJ);
+        seconds(5);
+        assertTrue(radio.tuned.isEmpty());
+        assertNull(Follow.hunt);
     }
 
-    @Test public void favouriteAlreadyPlayingWithItsCodeIsNotChecked() {
-        nrjInTwoCities();
-        listening = 104100;
-        live.put(104100, NRJ);
-        Follow.aimFm(c, st, 104100);
-        assertNull(Follow.chase);
+    /** Codes reçus jusqu'à 14 s après l'accord sur la voiture : une fréquence bien reçue n'est jamais quittée faute de code. */
+    @Test public void aStrongFrequencyWithoutCodeIsKept() {
+        nrjElsewhere();
+        touch(104100);
+        listen(60, 70);
+        assertTrue(radio.tuned.isEmpty());
+        assertNull(Follow.hunt);
     }
 
-    @Test public void theUserTuningElsewhereStopsTheCheck() {
-        nrjInTwoCities();
-        Follow.heard(c, 104100, NRJ);
-        Follow.aimFm(c, st, 104100);
-        listening = 91000;                 // the dial, meanwhile
-        Follow.timeout(Follow.chase);
-        assertTrue(tuned.isEmpty());
-        assertNull(Follow.chase);
+    @Test public void anEmptyFrequencyIsLeftFast() {
+        nrjElsewhere();
+        touch(104100);
+        listen(6, 16);
+        assertTrue(radio.tuned.isEmpty());
+        listen(4, 16);
+        assertEquals(Collections.singletonList(100300), radio.tuned);
     }
 
-    /** The user went to DAB+ or AM meanwhile (no FM frequency): nothing is tuned behind their back. */
-    @Test public void leavingFmStopsTheCheck() {
-        nrjInTwoCities();
-        Follow.heard(c, 104100, NRJ);
-        Follow.aimFm(c, st, 104100);
-        listening = -1;
-        Follow.timeout(Follow.chase);
-        assertTrue(tuned.isEmpty());
-        assertNull(Follow.chase);
+    @Test public void aWeakFrequencyWithoutCodeIsLeftLater() {
+        nrjElsewhere();
+        touch(104100);
+        listen(24, 48);
+        assertTrue(radio.tuned.isEmpty());
+        listen(2, 48);
+        assertEquals(Collections.singletonList(100300), radio.tuned);
     }
 
-    @Test public void aFrequencyThatIsNoFavouriteIsNotChecked() {
-        nrjInTwoCities();
-        Follow.aimFm(c, st, 91000);
-        assertNull(Follow.chase);
+    /** Station confirmée ici il y a peu : un parking ou un tunnel ne la fait pas quitter. */
+    @Test public void aFrequencyConfirmedLatelyIsNotLeftForAWeakSignal() {
+        nrjElsewhere();
+        rds(104100, NRJ);
+        SystemClock.now += 5 * MIN;
+        touch(104100);
+        listen(60, 16);
+        assertTrue(radio.tuned.isEmpty());
+        assertNull(Follow.hunt);
+        SystemClock.now += 5 * 60 * MIN;   // confirmée ce matin, 5 h de route depuis
+        touch(104100);
+        listen(10, 16);
+        assertEquals(Collections.singletonList(100300), radio.tuned);
     }
 
-    @Test public void aWrongFrequencyIsSkippedForAWhile() throws Exception {
-        nrjInTwoCities();
-        Follow.aimFm(c, st, 104100);
-        Follow.heard(c, 104100, OTHER);
-        assertEquals(Collections.singletonList(100300), channels(Stations.favorites(st, 1)));
-        Follow.clock += Follow.BAD_MS;
-        assertEquals(Collections.singletonList(104100), channels(Stations.favorites(st, 1)));
+    @Test public void anotherFrequencyWithoutCodeIsNotTheRightOne() {
+        nrjElsewhere();
+        radio.known(95200, NRJ, 80);
+        touch(104100);
+        seconds(5); rds(104100, RTL); seconds(2);
+        assertEquals(Collections.singletonList(95200), radio.tuned);
+        listen(14, 70);
+        assertEquals(1, radio.tuned.size());
+        listen(2, 70);
+        assertEquals("15 s sans code", Arrays.asList(95200, 100300), radio.tuned);
+    }
+
+    /** Le tuner ne redonne pas toujours le code en revenant sur une fréquence : celui déjà donné ici compte. */
+    @Test public void aCodeGivenEarlierCountsWhenTheTunerStaysSilent() {
+        nrjElsewhere();
+        radio.known(95200, NRJ, 80);
+        radio.live.put(95200, NRJ);
+        touch(104100);
+        seconds(5); rds(104100, RTL); seconds(2);
+        listen(16, 70);
+        assertEquals(Collections.singletonList(95200), radio.tuned);
+        assertNull(Follow.hunt);
+        assertEquals(95200, c.radioDash().getInt(Follow.AT_KEY + 100300, 0));
+    }
+
+    /** Station régionale déjà choisie : son code change parfois dans la journée, elle n'est pas quittée pour autant. */
+    @Test public void aRegionalVariantOnTheChosenFrequencyIsFine() {
+        favourite(100300, "ICI", ICI_PARIS);
+        radio.known(100300, ICI_PARIS, 90);
+        radio.known(104100, ICI_PARIS, 80);
+        touch(100300);
+        seconds(5);
+        rds(100300, ICI_NORD);
+        assertNull(Follow.hunt);
+        assertTrue(radio.tuned.isEmpty());
     }
 
     @Test public void triesAreBounded() {
-        st.fmFavorites.add(RadioStation.fm(100300));
-        c.radioDash().values.put(Follow.PI_KEY + 100300, NRJ);
-        codes.put(100300, OTHER);
-        for (int i = 0; i < 10; i++) { codes.put(90000 + i * 100, NRJ); minutes.put(90000 + i * 100, 100L + i); }
-        Follow.aimFm(c, st, 90900);
-        for (int i = 0; i < 20 && Follow.chase != null; i++) Follow.heard(c, Follow.chase.aimed, OTHER);
-        assertTrue(tuned.size() <= Follow.MAX_TRIES);
-        assertEquals(100300, (int) tuned.get(tuned.size() - 1));
+        favourite(100300, "NRJ", NRJ);
+        radio.known(100300, RTL, 95);
+        for (int i = 0; i < 10; i++) radio.known(90000 + i * 200, NRJ, 50 + i);
+        touch(91800);
+        for (int i = 0; i < 20 && Follow.hunt != null; i++) { int khz = Follow.hunt.khz; seconds(5); rds(khz, RTL); seconds(2); }
+        assertNull(Follow.hunt);
+        assertEquals(Follow.MAX_TRIES + 1, radio.tuned.size());
+        assertEquals("retour à la fréquence choisie", 91800, (int) radio.tuned.get(radio.tuned.size() - 1));
     }
 
-    // ── DAB+ ──
-
-    private static RadioDabStation dab(long sid, String name, int freq) {
-        return new RadioDabStation(10, name, sid, "Mux", 0x1234, 3, 1, freq);
+    /** Arrivée dans une autre ville : chaque favori ne cherche qu'une fois, les fréquences ratées ne sont pas reprises. */
+    @Test public void aFrequencyThatFailedIsNotTriedAgainForAnHour() {
+        favourite(100300, "NRJ", NRJ);
+        radio.known(100300, NRJ, 90);
+        radio.known(104100, NRJ, 80);
+        radio.known(95200, NRJ, 70);
+        touch(100300);
+        listen(10, 16);                 // 100.3 vide : 104.1
+        listen(4, 16);                  // 104.1 vide : 95.2
+        seconds(5); rds(95200, NRJ);
+        assertEquals(Arrays.asList(104100, 95200), radio.tuned);
+        radio.tuned.clear();
+        SystemClock.now += 10 * MIN;
+        touch(95200);
+        seconds(5); rds(95200, RTL); seconds(2);
+        assertTrue("les deux autres viennent de rater", radio.tuned.isEmpty());
+        assertNull(Follow.hunt);
     }
 
-    @Test public void sameNameReceivedIsRememberedAndFoundByItsCodeLater() throws Exception {
-        RadioDabStation canberra = dab(0xE1C221, "triple j", 202928), melbourne = dab(0xE1C222, "triple j", 206352);
-        st.getDabFavorite();
-        List<Object> favs = new ArrayList<>();
-        favs.add(canberra);
-        DabStorage s = new DabStorage(favs);
-        s.list.add(melbourne);
-        assertSame(melbourne, Stations.favorites(s, 4).get(0));
-        // Renamed in the tuner's list: still found by its remembered code
-        RadioDabStation renamed = dab(0xE1C222, "triple j Melb", 206352);
-        s.list.clear();
-        s.list.add(renamed);
-        assertSame(renamed, Stations.favorites(s, 4).get(0));
+    // ── L'utilisateur garde la main ──
+
+    @Test public void tuningElsewhereStopsEverything() {
+        nrjElsewhere();
+        touch(104100);
+        seconds(3);
+        radio.listening = 91000;          // le cadran
+        seconds(1);
+        assertNull(Follow.hunt);
+        listen(30, 16);
+        assertTrue(radio.tuned.isEmpty());
     }
 
-    @Test public void nothingReceivedPlaysTheCodeThatWorkedLast() {
-        RadioDabStation canberra = dab(0xE1C221, "triple j", 202928), melbourne = dab(0xE1C222, "triple j", 206352);
-        List<Object> favs = new ArrayList<>();
-        favs.add(canberra);
-        DabStorage s = new DabStorage(favs);
-        s.list.add(melbourne);
-        Stations.favorites(s, 4);
-        s.list.clear();                   // the tuner's list does not have it any more
-        Object got = Stations.favorites(s, 4).get(0);
-        assertEquals(0xE1C222L, ((RadioDabStation) got).getServiceId());
-        assertEquals(206352, ((RadioDabStation) got).getFrequencyChannel());
+    @Test public void pauseOrAnotherBandStopsEverything() {
+        nrjElsewhere();
+        touch(104100);
+        radio.listening = -1;             // la bande met quelques secondes à être notée
+        seconds(4);
+        assertNotNull(Follow.hunt);
+        seconds(4);
+        assertNull(Follow.hunt);
+        assertTrue(radio.tuned.isEmpty());
     }
 
-    /** Tuning at once (automatic switch, MG4Dash): never a remembered code that the tuner does not receive. */
-    @Test public void stationToTuneIsNeverAnUnreceivedCode() {
-        RadioDabStation canberra = dab(0xE1C221, "triple j", 202928), melbourne = dab(0xE1C222, "triple j", 206352);
-        List<Object> favs = new ArrayList<>();
-        favs.add(canberra);
-        DabStorage s = new DabStorage(favs);
-        s.list.add(melbourne);
-        assertSame(melbourne, Stations.here(s, canberra));
-        s.list.clear();
-        assertSame(canberra, Stations.here(s, canberra));
+    @Test public void aFrequencyThatIsNoFavouriteHereIsNeverLeft() {
+        nrjElsewhere();
+        touch(91000);
+        assertNull(Follow.hunt);
+        touch(100300);                    // celle enregistrée, mais c'est RTL ici
+        assertNull(Follow.hunt);
     }
 
-    /** A same-day round trip: back home, the own code wins at once, without waiting for the write interval. */
-    @Test public void sameDayRoundTripGoesBackToTheOwnCode() {
-        RadioDabStation canberra = dab(0xE1C221, "triple j", 202928), melbourne = dab(0xE1C222, "triple j", 206352);
-        List<Object> favs = new ArrayList<>();
-        favs.add(canberra);
-        DabStorage s = new DabStorage(favs);
-        s.list.add(canberra);
-        Stations.favorites(s, 4);
-        s.list.clear(); s.list.add(melbourne);
-        Follow.clockMin += 60;
-        Stations.favorites(s, 4);
-        s.list.clear(); s.list.add(canberra);
-        Follow.clockMin += 60;
-        Stations.favorites(s, 4);
-        s.list.clear();
-        assertSame(canberra, Stations.favorites(s, 4).get(0));
+    @Test public void theSameTileTouchedAgainGoesOn() {
+        nrjElsewhere();
+        radio.known(95200, NRJ, 80);
+        touch(104100);
+        seconds(5); rds(104100, RTL); seconds(2);
+        Follow.Hunt h = Follow.hunt;
+        touch(95200);
+        assertSame(h, Follow.hunt);
+        assertTrue("104.1 n'est pas reprise", h.tried.contains(104100));
     }
 
-    /** Clock not set yet (2019 at a cold start): nothing is written. */
-    @Test public void unsetClockWritesNothing() {
-        RadioDabStation canberra = dab(0xE1C221, "triple j", 202928), melbourne = dab(0xE1C222, "triple j", 206352);
-        List<Object> favs = new ArrayList<>();
-        favs.add(canberra);
-        DabStorage s = new DabStorage(favs);
-        s.list.add(melbourne);
-        Follow.clockMin = 25_000_000;
-        Stations.favorites(s, 4);
-        assertEquals(0, c.radioDash().writes);
+    @Test public void nextAndPreviousCheckTheStationToo() throws Exception {
+        nrjElsewhere();
+        favourite(97400, "FIP", FIP);
+        st.fmChannel = 97400;
+        assertEquals(104100, Stations.channel(Stations.next(c, st, 1, true)));
+        assertNotNull(Follow.hunt);
+        assertEquals(100300, Follow.hunt.saved);
+        Stations.setFavOnly(c, false);
+        Follow.hunt = null;
+        Stations.next(c, st, 1, true);
+        assertNull("toutes les stations : une fréquence, pas un favori", Follow.hunt);
     }
 
-    @Test public void ownCodeReceivedLaterWinsAgain() {
-        RadioDabStation canberra = dab(0xE1C221, "triple j", 202928), melbourne = dab(0xE1C222, "triple j", 206352);
-        List<Object> favs = new ArrayList<>();
-        favs.add(canberra);
-        DabStorage s = new DabStorage(favs);
-        s.list.add(melbourne);
-        Stations.favorites(s, 4);
-        Follow.clockMin += Follow.SEEN_WRITE_MIN;
-        s.list.clear();
-        s.list.add(canberra);             // back home
-        assertSame(canberra, Stations.favorites(s, 4).get(0));
-        s.list.clear();
-        assertSame(canberra, Stations.favorites(s, 4).get(0));
-    }
+    // ── Nom du favori ──
 
-    @Test public void removingTheDabStarForgetsItsCodes() {
-        RadioDabStation canberra = dab(0xE1C221, "triple j", 202928), melbourne = dab(0xE1C222, "triple j", 206352);
-        List<Object> favs = new ArrayList<>();
-        favs.add(canberra);
-        DabStorage s = new DabStorage(favs);
-        s.list.add(melbourne);
-        Stations.favorites(s, 4);
-        assertTrue(c.radioDash().contains(Follow.DAB_KEY + 0xE1C221L));
-        Stations.setFavorite(s, melbourne, 4, false);
-        assertTrue(favs.isEmpty());
-        assertTrue(!c.radioDash().contains(Follow.DAB_KEY + 0xE1C221L));
-    }
-
-    /** eMMC: a day of tile refreshes in another city writes the new code once, then once per SEEN_WRITE_MIN. */
-    @Test public void refreshesWriteRarely() {
-        RadioDabStation canberra = dab(0xE1C221, "triple j", 202928), melbourne = dab(0xE1C222, "triple j", 206352);
-        List<Object> favs = new ArrayList<>();
-        favs.add(canberra);
-        DabStorage s = new DabStorage(favs);
-        s.list.add(melbourne);
-        long start = Follow.clockMin;
-        for (int i = 0; i < 24 * 60; i++) { Follow.clockMin = start + i; Stations.favorites(s, 4); }
-        assertTrue("writes: " + c.radioDash().writes, c.radioDash().writes <= 1 + 24 * 60 / Follow.SEEN_WRITE_MIN);
-        nrjInTwoCities();
-        int before = c.radioDash().writes;
-        for (int i = 0; i < 1000; i++) Stations.favorites(st, 1);
-        assertEquals(before, c.radioDash().writes);   // code already learned: nothing more
-    }
-
-    /** RadioStorage with RadioDabStation lists (FakeStorage has its own DAB+ type). */
-    public static class DabStorage {
-        final List<Object> favorites;
-        final List<Object> list = new ArrayList<>();
-        DabStorage(List<Object> favorites) { this.favorites = favorites; }
-        public List<Object> getDabFavorite() { return favorites; }
-        public List<Object> getDabStationList() { return list; }
-        public void removeDabFavorite(RadioDabStation d) { favorites.remove(d); }
-        public void storeDabFavorite(RadioDabStation d) { favorites.add(d); }
+    /** La radio enregistre le nom RDS du moment : jamais celui de la station d'une autre ville. */
+    @Test public void theNameOfAnotherStationIsNotTaken() {
+        nrjElsewhere();
+        Object nrj = st.fmFavorites.get(0);
+        assertTrue("code pas encore reçu depuis le démarrage", Follow.foreign(c, nrj));
+        rds(100300, RTL);
+        assertTrue(Follow.foreign(c, nrj));
+        rds(100300, NRJ);
+        assertFalse(Follow.foreign(c, nrj));
+        favourite(89100, "x", 0);
+        assertFalse("sans code connu, comme avant", Follow.foreign(c, st.fmFavorites.get(1)));
+        assertFalse(Follow.foreign(null, nrj));
     }
 }
