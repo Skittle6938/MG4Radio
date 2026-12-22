@@ -212,6 +212,7 @@ public final class FmLogo {
             final int khz = khz(frequency);
             if (!validPi(pi) || khz <= 0) return;
             synchronized (livePi) { livePi.put(khz, pi); }
+            Follow.heard(c, khz, pi);   // a favourite chosen in another city: is this its station? (MG4Radio #33)
             Run.main.post(new Runnable() {
                 @Override public void run() { onStation(c, khz, pi); }
             });
@@ -812,6 +813,32 @@ public final class FmLogo {
         return index;
     }
 
+    /** Frequency (kHz) → station code last heard there (Follow: the frequencies of a favourite's station). */
+    static Map<Integer, Integer> codes(Context c) {
+        Map<Integer, Integer> m = new HashMap<>();
+        try {
+            synchronized (FmLogo.class) {
+                for (Map.Entry<Integer, String> e : index(c).entrySet()) {
+                    int pi = piOf(e.getValue());
+                    if (pi > 0) m.put(e.getKey(), pi);
+                }
+            }
+        } catch (Throwable ignored) { }
+        return m;
+    }
+
+    /** Frequency (kHz) → last time it was heard with its code, in minutes (Follow: the last active one first). */
+    static Map<Integer, Long> heardMinutes(Context c) {
+        try {
+            synchronized (FmLogo.class) { return new HashMap<>(heardAt(c)); }
+        } catch (Throwable t) {
+            return new HashMap<>();
+        }
+    }
+
+    /** FM frequency playing now, in kHz (-1 outside FM or unknown). */
+    static int listening(Context c) { return currentKhz(c); }
+
     /** Adresse et empreinte d'un logo gardé, sur deux lignes ; null si l'une manque (alors recherche complète). */
     static String tagLine(String url, String etag) {
         if (url == null || etag == null || etag.trim().isEmpty() || etag.indexOf('\n') >= 0 || etag.indexOf('\r') >= 0) return null;
@@ -1113,6 +1140,13 @@ public final class FmLogo {
 
     /** Dernier code PI donné par le tuner pour chaque fréquence, depuis le démarrage (aussitôt, sans attendre l'index). */
     private static final Map<Integer, Integer> livePi = new HashMap<>();
+
+    /** Code the tuner gave for this frequency since start-up, 0 if none (Follow: it does not always repeat it). */
+    static int livePi(int khz) {
+        Integer p;
+        synchronized (livePi) { p = livePi.get(khz); }
+        return p == null ? 0 : p;
+    }
 
     /** Code PI d'une fréquence (hex), entendu depuis le démarrage, sinon celui de l'index ; null si inconnu. */
     static String stationOf(Context c, int khz) {

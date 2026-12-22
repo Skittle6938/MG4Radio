@@ -424,7 +424,11 @@ public final class BridgeService extends Service {
         final Object st = BridgeModel.newStation(khz, band);
         if (st == null) return false;
         Log.i(TAG, "pont radio : accord " + (band == 0 ? "AM " : "FM ") + khz);
-        if (BridgeModel.band(storage) == band) return radioCall("tune", st);
+        if (BridgeModel.band(storage) == band) {
+            boolean ok = radioCall("tune", st);
+            if (ok && band == 1) Follow.aimFm(this, storage, khz);   // a favourite from MG4Dash: its station is checked
+            return ok;
+        }
         if (!setBand(band == 0 ? "AM" : "FM")) return false;
         main.postDelayed(new Runnable() { @Override public void run() { radioCall("tune", st); } }, BAND_SWITCH_MS);
         return true;

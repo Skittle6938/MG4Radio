@@ -2245,6 +2245,9 @@ public final class RadioDash {
                 @Override public void onClick(View v) {
                     if (scan != null) scan.stop(false, "station choisie");
                     tune(st, dab);
+                    // FM favourite: its station is checked on this frequency as the RDS comes in (Follow)
+                    Object ch = dab || band != 1 ? null : callQuiet(st, "getChannelNumber");
+                    if (ch instanceof Number) Follow.aimFm(a, storage, ((Number) ch).intValue());
                 }
             });
             // Favourite badge in the top right corner, the same in every band and as the player (Palette.starBadge):

@@ -61,11 +61,16 @@ final class Stations {
 
     // ── Listes ──────────────────────────────────────────────────────────────
 
-    /** Favoris de la bande ; en DAB+, chacun remplacé par la station du même nom captée ici si la sienne ne l'est pas. */
+    /**
+     * Favourites of the band. DAB+: each one replaced by the station of the same name received here when its own is
+     * not (and by its remembered codes, Follow). FM: each one on the frequency where its station was last heard.
+     */
     static List<?> favorites(Object storage, int band) {
         List<?> stored = storedFavorites(storage, band);
-        if (band != 4 || stored == null || stored.isEmpty()) return stored;
-        Received here = new Received(storage);
+        if (stored == null || stored.isEmpty()) return stored;
+        if (band == 1) return fmHere(stored);
+        if (band != 4) return stored;
+        Received here = new Received(storage, true);
         List<Object> out = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
         for (Object f : stored) {
@@ -73,6 +78,44 @@ final class Stations {
             if (seen.add(sid(st))) out.add(st);
         }
         return out;
+    }
+
+    /** FM favourites, each on the frequency to play here (Follow); one tile per frequency. */
+    private static List<?> fmHere(List<?> stored) {
+        Context c = Follow.ctx();
+        if (c == null) return stored;
+        int[] shown = fmShown(c, stored);
+        List<Object> out = new ArrayList<>();
+        for (int i = 0; i < stored.size(); i++) {
+            Object f = stored.get(i);
+            try {
+                out.add(shown[i] == channel(f) ? f : station(c, shown[i], 1));
+            } catch (Throwable e) {
+                out.add(f);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Frequency each FM favourite is shown and played on (Follow). The saved frequencies are kept first: a favourite
+     * moves only to a frequency that no other favourite uses, so that no tile disappears and no star stands for two.
+     */
+    static int[] fmShown(Context c, List<?> stored) {
+        int n = stored.size();
+        int[] shown = new int[n];
+        Set<Integer> used = new HashSet<>();
+        for (int i = 0; i < n; i++) {
+            try { shown[i] = channel(stored.get(i)); } catch (Throwable e) { shown[i] = -1; }
+            used.add(shown[i]);
+        }
+        Follow.Fm fm = new Follow.Fm(c);
+        for (int i = 0; i < n; i++) {
+            if (shown[i] <= 0) continue;
+            int t = fm.target(shown[i]);
+            if (t != shown[i] && used.add(t)) shown[i] = t;
+        }
+        return shown;
     }
 
     /** Favoris enregistrés par la radio, tels quels. */
@@ -90,8 +133,13 @@ final class Stations {
     private static final class Received {
         private final List<Object> list = new ArrayList<>();
         private final Set<Long> sids = new HashSet<>();
+        private final Context c = Follow.ctx();
 
-        Received(Object storage) {
+        /** False for a station to tune at once (DabFallback, MG4Dash): never a code that is not received. */
+        private final boolean latest;
+
+        Received(Object storage, boolean latest) {
+            this.latest = latest;
             try {
                 List<?> l = (List<?>) call(storage, "getDabStationList");
                 if (l != null) list.addAll(l);
@@ -99,22 +147,39 @@ final class Stations {
             for (Object o : list) sids.add(sid(o));
         }
 
-        /** La station elle-même si elle est captée, sinon la première du même nom qui l'est, sinon elle-même. */
+        /**
+         * The station itself if it is received; otherwise one of its remembered codes that is received (Follow), then
+         * the first station of the same name that is; nothing received: the remembered code received most recently,
+         * otherwise the station itself.
+         */
         Object of(Object st) {
-            if (st == null || list.isEmpty() || sids.contains(sid(st))) return st;
+            if (st == null) return null;
+            long own = sid(st);
+            if (sids.contains(own)) { Follow.ownReceived(c, own); return st; }
+            if (list.isEmpty()) return latestOr(own, st);
+            Set<Long> known = Follow.otherSids(c, own);
+            if (!known.isEmpty()) for (Object o : list) if (known.contains(sid(o))) { Follow.otherReceived(c, own, o); return o; }
             String name = serviceName(st);
-            if (name.isEmpty()) return st;
+            if (name.isEmpty()) return latestOr(own, st);
             String brand = FmLogo.brand(name);
             for (Object o : list) {
                 String n = serviceName(o);
-                if (n.equalsIgnoreCase(name) || !brand.isEmpty() && brand.equals(FmLogo.brand(n))) return o;
+                if (n.equalsIgnoreCase(name) || !brand.isEmpty() && brand.equals(FmLogo.brand(n))) {
+                    Follow.otherReceived(c, own, o);
+                    return o;
+                }
             }
-            return st;
+            return latestOr(own, st);
+        }
+
+        private Object latestOr(long own, Object st) {
+            Object l = c == null || !latest ? null : Follow.latest(c, own);
+            return l != null ? l : st;
         }
     }
 
     /** Station DAB+ à écouter pour celle-ci : elle-même, ou celle du même nom captée ici quand la sienne ne l'est pas. */
-    static Object here(Object storage, Object st) { return storage == null ? st : new Received(storage).of(st); }
+    static Object here(Object storage, Object st) { return storage == null ? st : new Received(storage, false).of(st); }
 
     /** Liste parcourue par les commandes : les favoris en mode Favoris, sinon toutes les stations. */
     static List<Object> cycle(Context c, Object storage, int band) {
@@ -200,6 +265,7 @@ final class Stations {
                 }
             }
             Object st = list.get(next);
+            if (band == 1 && favOnly(c)) Follow.aimFm(c != null ? c : Follow.ctx(), storage, channel(st));
             Log.i(TAG, (band == 0 ? "AM " : "FM ") + (next + 1) + "/" + n + " : " + channel(st) + (favOnly(c) ? " (favoris)" : " (toutes)"));
             return st;
         } catch (Throwable t) {
@@ -226,11 +292,17 @@ final class Stations {
         if (f == null || st == null) return out;
         try {
             if (band != 4) {
-                for (Object o : f) if (channel(o) == channel(st)) out.add(o);
+                int ch = channel(st);
+                Context fc = band == 1 ? Follow.ctx() : null;
+                int[] shown = fc != null ? fmShown(fc, f) : null;
+                for (int i = 0; i < f.size(); i++) {
+                    Object o = f.get(i);
+                    if (shown != null ? shown[i] == ch : channel(o) == ch) out.add(o);
+                }
                 return out;
             }
             long id = serviceId(st);
-            Received here = new Received(storage);
+            Received here = new Received(storage, true);
             for (Object o : f) if (serviceId(o) == id) out.add(o);
             for (Object o : f) if (serviceId(o) != id && sid(here.of(o)) == id) out.add(o);
         } catch (Throwable ignored) {}
@@ -248,6 +320,7 @@ final class Stations {
                 for (Method m : storage.getClass().getMethods()) {
                     if (m.getName().equals(name) && m.getParameterTypes().length == 1 && m.getParameterTypes()[0].isInstance(target)) {
                         m.invoke(storage, target);
+                        if (!on) Follow.forget(Follow.ctx(), target, band);
                         Log.i(TAG, (on ? "favori ajouté" : "favori retiré") + (band == 4 ? " (DAB)" : " : " + channel(target)));
                         break;
                     }
@@ -328,7 +401,7 @@ final class Stations {
     }
 
     /** Station FM / AM construite pour une fréquence trouvée par Radio Dash, avec son dernier nom connu. */
-    private static Object station(Context c, int ch, int key) throws Exception {
+    static Object station(Context c, int ch, int key) throws Exception {
         Class<?> rs = Class.forName("com.android.car.radio.service.RadioStation");
         Class<?> rdsCls = Class.forName("com.android.car.radio.service.RadioRds");
         String kept = key == 1 ? prefs(c).getString(NAME_KEY + ch, "").trim() : "";
