@@ -489,8 +489,7 @@ public final class DabFallback {
     /** Station DAB+ perdue : la radio passe en FM sur la même station ; faux si aucune fréquence n'est connue pour elle. */
     private static boolean fallBack(Context c, Object storage, Object dab, long now) {
         long sid = sid(dab);
-        Object name = call(dab, "getServiceName");
-        int khz = FmLogo.fmKhz(c, sid, name == null ? null : name.toString(), FmLogo.khz(channel(storage, 1)));
+        int khz = FmLogo.fmKhz(c, sid, Stations.serviceName(dab), Stations.multiplex(dab), FmLogo.khz(channel(storage, 1)));
         if (khz <= 0) {
             machine.noFmAt(now);
             Reception.note("B;nofm;" + sidHex(dab));

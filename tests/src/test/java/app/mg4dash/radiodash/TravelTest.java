@@ -1,6 +1,7 @@
 package app.mg4dash.radiodash;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.android.car.radio.service.RadioDabStation;
@@ -138,6 +139,123 @@ public class TravelTest {
         car.radio.dabTune(dab(paris, "Locale"));
         car.run(600);
         assertEquals("station sans étoile choisie : les essais s'arrêtent", Collections.singletonList("DAB Locale@f002"), car.tuned);
+    }
+
+    // ── Stations qui portent le nom d'une ville : « NRJ PARIS » est NRJ ──
+
+    private final FakeCar.City onlyParis = new FakeCar.City().fm(100300, NRJ)
+            .dab("NRJ PARIS", 0xFEEA, 0xF00E, 4, "PARIS 6A").dab("ICI PARIS", 0xF2A3, 0xF00E, 4, "PARIS 6A");
+    private final FakeCar.City grandParis = between(new FakeCar.City()
+            .dab("NRJ", 0xF2A1, 0xF043, 6, "Métropolitain 1").dab("RTL", RTL, 0xF043, 6, "Métropolitain 1"), onlyParis);
+    private final FakeCar.City lyon = new FakeCar.City().fm(107100, 0xF20A)
+            .dab("NRJ LYON", 0xFEEB, 0xF00F, 8, "LYON 8C").dab("ICI LYON", 0xF2A5, 0xF00F, 8, "LYON 8C");
+
+    private void favouriteIn(FakeCar.City city, String... names) {
+        car.here = city;
+        for (String n : names) {
+            car.radio.dabTune(dab(city, n));
+            car.star();
+            car.run(60);
+        }
+        car.tuned.clear();
+    }
+
+    private boolean starred(FakeCar.City city, String name) { return Favorites.isDab(car.storage, dab(city, name)); }
+
+    @Test public void aCityVersionFollowsItsNetwork() {
+        favouriteIn(grandParis, "NRJ PARIS");
+        assertTrue("reçue : rien ne change", car.tuned.isEmpty());
+        car.here = lyon;
+        car.run(35);
+        assertEquals("DAB NRJ LYON", car.hears());
+        assertEquals(Collections.singletonList("NRJ LYON@f00f"), car.shown());
+        assertTrue(starred(lyon, "NRJ LYON"));
+        assertEquals("la nationale, encore annoncée au départ de Paris, a été essayée",
+                Arrays.asList("DAB NRJ@f043", "DAB NRJ LYON@f00f"), car.tuned);
+        car.tuned.clear();
+        car.here = grandParis;
+        car.run(35);
+        assertEquals("de retour : la sienne avant la nationale", Collections.singletonList("DAB NRJ PARIS@f00e"), car.tuned);
+    }
+
+    /** Nationale perdue entre deux villes : la station du favori d'abord, même si celle de l'autre ville a marché plus récemment. */
+    @Test public void itsOwnCodesComeBeforeThoseOfAnotherCity() {
+        FakeCar.City national = new FakeCar.City().dab("NRJ", 0xF2A1, 0xF043, 6, "Métropolitain 1"), both = between(lyon, onlyParis);
+        favouriteIn(grandParis, "NRJ PARIS");
+        for (FakeCar.City c : new FakeCar.City[] {lyon, national, between(national, both)}) { car.here = c; car.run(35); }
+        assertEquals("DAB NRJ", car.hears());
+        car.tuned.clear();
+        car.here = both;
+        car.run(35);
+        assertEquals(Collections.singletonList("DAB NRJ PARIS@f00e"), car.tuned);
+    }
+
+    /** Favori sur la nationale : la version de la ville ne sert que là où la nationale n'est pas reçue. */
+    @Test public void theFavouriteItselfComesFirst() {
+        favouriteIn(grandParis, "RTL", "NRJ");
+        assertEquals(Arrays.asList("RTL@f043", "NRJ@f043"), car.shown());
+        assertFalse("à Paris, NRJ PARIS est une autre station", starred(grandParis, "NRJ PARIS"));
+        car.here = onlyParis;
+        car.run(35);
+        assertEquals("DAB NRJ PARIS", car.hears());
+        assertTrue(starred(grandParis, "NRJ PARIS"));
+        car.here = grandParis;
+        car.run(10 * 60);
+        assertEquals("pas de changement tant qu'elle est reçue", Collections.singletonList("DAB NRJ PARIS@f00e"), car.tuned);
+        assertEquals("la case est celle qu'on écoute", Arrays.asList("RTL@f043", "NRJ PARIS@f00e"), car.shown());
+        assertTrue(starred(grandParis, "NRJ PARIS"));
+        car.tapDab(0);
+        car.run(30);
+        assertEquals(Arrays.asList("RTL@f043", "NRJ@f043"), car.shown());
+        car.tapDab(1);
+        car.run(30);
+        assertEquals("DAB NRJ", car.hears());
+        assertFalse(starred(grandParis, "NRJ PARIS"));
+    }
+
+    /** Les deux ont leur étoile : chacune reste elle-même, l'une ne remplace jamais l'autre. */
+    @Test public void aStationWithItsOwnStarReplacesNoOther() {
+        favouriteIn(grandParis, "NRJ", "NRJ PARIS", "RTL");
+        assertEquals(Arrays.asList("NRJ@f043", "NRJ PARIS@f00e", "RTL@f043"), car.shown());
+        car.tapDab(0);
+        car.run(30);
+        car.tuned.clear();
+        car.here = onlyParis;
+        car.run(60);
+        car.here = FakeCar.NOWHERE;
+        car.run(10 * 60);
+        assertTrue("essais : " + car.tuned, car.tuned.isEmpty());
+        assertEquals(Arrays.asList("NRJ@f043", "NRJ PARIS@f00e", "RTL@f043"), car.shown());
+        car.here = grandParis;
+        car.run(60);
+        Stations.setFavorite(car.storage, dab(grandParis, "NRJ PARIS"), FakeCar.DAB, false);
+        assertEquals(Arrays.asList("NRJ@f043", "RTL@f043"), car.shown());
+    }
+
+    /** Promis au propriétaire : une station ICI ne devient jamais celle d'une autre ville, ni en DAB+ ni en FM. */
+    @Test public void iciNeverBecomesAnotherIci() {
+        car.names.put(0xF20A, "ICI");
+        car.here = between(grandParis, lyon);
+        car.run(5);
+        car.scanFm();
+        car.autoFm(true);
+        favouriteIn(grandParis, "ICI PARIS");
+        car.here = lyon;
+        car.run(20 * 60);
+        assertTrue("essais : " + car.tuned, car.tuned.isEmpty());
+        assertEquals(Collections.singletonList("ICI PARIS@f00e"), car.shown());
+        assertFalse(starred(lyon, "ICI LYON"));
+    }
+
+    @Test public void autoFmTakesTheNetworkOfACityVersion() {
+        car.autoFm(true);
+        favouriteIn(grandParis, "NRJ PARIS");
+        car.here = new FakeCar.City().fm(100300, NRJ);
+        car.run(30);
+        assertEquals("FM NRJ", car.hears());
+        car.here = lyon;
+        car.run(10 * 60);
+        assertEquals("la version de Lyon est captée", "DAB NRJ LYON", car.hears());
     }
 
     // ── Bascule automatique DAB+ vers FM ──
@@ -295,6 +413,7 @@ public class TravelTest {
     @Test public void nothingIsWrittenOnceEverythingIsKnown() {
         for (String n : new String[] {"FIP", "NRJ", "RTL"}) dabFavourite(n);
         fmFavourite(100300);
+        car.here = between(paris, onlyParis);
         car.radio.dabTune(dab(paris, "FIP"));
         car.run(300);
         int writes = car.app.radioDash().writes;

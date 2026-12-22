@@ -91,7 +91,7 @@ public final class Art {
     /** Session média : voir forPlayer (la même règle que le lecteur de la radio). */
     public static Bitmap current(Context c, Object station) {
         if (c == null || station == null) return null;
-        try { FmLogo.label(sid(station), Stations.dabLabel(station)); } catch (Throwable ignored) { }
+        try { Stations.label(station); } catch (Throwable ignored) { }
         return forPlayer(c, sid(station));
     }
 
@@ -121,9 +121,8 @@ public final class Art {
     /**
      * Session média (carte média de MG4Dash) et lecteur de la radio, une seule règle (le propriétaire, 15/12/2026 : tout
      * traité comme en FM, et sans logo FM garder l'image DAB même de plus de 5 minutes) : l'image du diaporama reçue il y
-     * a moins de 5 minutes (pas toute noire), sinon ce que montre la case de la liste (forTile) : le logo de la FM
-     * (collection), sinon celui que la station diffuse (SPI), sinon la dernière image du diaporama, même ancienne ;
-     * sinon rien (le lecteur montre son icône radio).
+     * a moins de 5 minutes (pas toute noire), sinon ce que montre la case de la liste (forTile), sinon rien (le lecteur
+     * montre son icône radio).
      */
     static Bitmap forPlayer(Context c, long sid) {
         if (sid <= 0) return null;
@@ -133,15 +132,17 @@ public final class Art {
     }
 
     /**
-     * Logo de la station : celui de la collection de logos (la même base que la FM, FmLogo : celui de la station
-     * écoutée en FM, ou téléchargé de la même façon sous le code du service DAB+), demandé en tâche de fond s'il n'est
-     * pas encore là ; en attendant, ou s'il n'y en a pas, celui que la station diffuse (SPI).
+     * Logo de la station : celui de la collection de logos (la même base que la FM, FmLogo : sous le code du service
+     * DAB+, sinon sous celui de la station FM du même nom), demandé en tâche de fond s'il n'est pas encore là ; en
+     * attendant, ou s'il n'y en a pas, celui que la station diffuse (SPI). Station qui porte le nom d'une ville, sans
+     * logo à elle : celui de son réseau (NRJ pour « NRJ PARIS » ; demande du propriétaire, 22/12/2026).
      */
     private static Bitmap stationLogo(Context c, long sid) {
         Bitmap l = FmLogo.forSid(c, sid);
         if (l != null) return l;
-        FmLogo.wantSid(c, sid);
-        return logo(c, sid);
+        l = logo(c, sid);
+        FmLogo.wantSid(c, sid, l == null);
+        return l != null ? l : FmLogo.forNetwork(c, sid);
     }
 
     /** Un logo téléchargé vient d'arriver : la session média de la station écoutée est remise à jour (cases : FmLogo.stamp). */
@@ -175,9 +176,8 @@ public final class Art {
     }
 
     /**
-     * Case de la liste : logo (collection, sinon SPI), sinon la dernière image du diaporama quel que soit son âge
-     * (beaucoup de multiplexes ne diffusent aucun logo SPI : la liste n'aurait plus que des noms), sinon null (la case
-     * montre le nom).
+     * Case de la liste : logo (stationLogo), sinon la dernière image du diaporama quel que soit son âge (beaucoup de
+     * multiplexes ne diffusent aucun logo SPI : la liste n'aurait plus que des noms), sinon null (la case montre le nom).
      */
     static Bitmap forTile(Context c, long sid) {
         if (sid <= 0) return null;
@@ -205,6 +205,7 @@ public final class Art {
             byte[] buf = (byte[]) callQuiet(bean, "getmLogoBuffer");
             return "L" + (buf == null ? 0 : buf.length);
         }
+        if (FmLogo.hasNetwork(c, sid)) return "N";   // logo de son réseau
         long m = file(c, sid).lastModified();
         return m > 0 ? "S" + m : "-";
     }

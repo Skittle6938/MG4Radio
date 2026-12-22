@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -239,8 +240,8 @@ public final class DabFollow {
 
     private static final Round round = new Round(new Radio() {
         @Override public boolean playing() { return DabFallback.playing(); }
-        @Override public List<DabCodes.Code> codes() { return DabCodes.of(Follow.ctx(), favourite); }
-        @Override public List<DabCodes.Code> captured() { return Stations.captured(DabFallback.storage(), codes()); }
+        @Override public List<DabCodes.Code> codes() { return Stations.codes(DabFallback.storage(), favourite); }
+        @Override public List<DabCodes.Code> captured() { return Stations.captured(DabFallback.storage(), favourite); }
         @Override public long listAge(long now) { return listAt < 0 ? Long.MAX_VALUE : now - listAt; }
         @Override public boolean autoFm() { return DabFallback.watching(); }
         @Override public boolean tune(DabCodes.Code k) {
@@ -292,8 +293,9 @@ public final class DabFollow {
         round.stop();
         // Pendant une bascule DAB+ → FM, c'est elle qui essaie le DAB+
         if (!DabFallback.away()) {
-            favourite = Stations.dabFavourite(DabFallback.storage(), station);
-            if (favourite != null && DabCodes.of(Follow.ctx(), favourite).size() > 1) round.start(k, at);
+            Object storage = DabFallback.storage();
+            favourite = Stations.dabFavourite(storage, station);
+            if (favourite != null && Stations.codes(storage, favourite).size() > 1) round.start(k, at);
         }
         update();
     }
@@ -311,7 +313,7 @@ public final class DabFollow {
         if (DabFallback.away() || DabFallback.band(storage) != 4) return;
         Object cur = DabFallback.current(storage);
         favourite = Stations.dabFavourite(storage, cur);
-        if (favourite != null && DabCodes.of(Follow.ctx(), favourite).size() > 1) round.play(DabCodes.Code.of(cur), now);
+        if (favourite != null && Stations.codes(storage, favourite).size() > 1) round.play(DabCodes.Code.of(cur), now);
         update();
     }
 
@@ -332,6 +334,13 @@ public final class DabFollow {
     static boolean trying() { return round.state == TRYING; }
 
     static boolean following() { return round.state != IDLE; }
+
+    /** Code accordé en ce moment pour ce favori (son service), null s'il n'est pas suivi : c'est la station qu'il désigne. */
+    static String aimed(long sid) {
+        Map.Entry<Long, String> a = aimed;
+        return round.state == IDLE || a == null || a.getKey() != sid ? null : a.getValue();
+    }
+    private static volatile Map.Entry<Long, String> aimed;
 
     /** Fil de lecture du tuner : chaque mesure 0c. */
     static void frame(final int[] f, final long now) {
@@ -364,6 +373,8 @@ public final class DabFollow {
 
     /** Le journal du tuner n'est lu que pendant qu'un favori est suivi. */
     private static void update() {
+        aimed = favourite == null || round.cur == null ? null
+                : new AbstractMap.SimpleImmutableEntry<>(DabCodes.Code.of(favourite).sid, round.cur.key);
         Reception.following(round.state != IDLE);
         schedule();
     }
@@ -410,6 +421,7 @@ public final class DabFollow {
     static synchronized void reset() {
         round.stop();
         favourite = null;
+        aimed = null;
         expected = null;
         askedAt = Long.MIN_VALUE / 2;
         listAt = -1;

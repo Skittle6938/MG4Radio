@@ -27,8 +27,9 @@ import java.util.TreeSet;
  *
  * Favori d'une autre ville (MG4Radio #33) : la même station peut y avoir une autre fréquence FM (Follow), ou un autre code
  * DAB+ (triple j à Canberra et à Melbourne, DabCodes). Le favori désigne alors la station d'ici, partout (cases, étoile,
- * volant, pont) : en DAB+, celle de ses codes que le tuner capte, sinon celle du même nom ; en FM, la fréquence où son code
- * RDS a été reçu. Le favori enregistré n'est pas modifié : de retour chez soi, il reprend sa station.
+ * volant, pont) : en DAB+, celle de ses codes que le tuner capte, sinon celle du même nom, sinon sa version de la ville
+ * (« NRJ PARIS » pour « NRJ », LocalName) ; en FM, la fréquence où son code RDS a été reçu. Le favori enregistré n'est pas
+ * modifié : de retour chez soi, il reprend sa station.
  *
  * Appelé depuis l'activité et depuis le service radio (même processus) : accès par réflexion aux classes de l'appli.
  * Bandes : 4 = DAB+, 1 = FM, 0 = AM.
@@ -130,17 +131,23 @@ final class Stations {
         final boolean live;
         private final Map<String, Object> byKey = new HashMap<>();
         private final Map<Long, List<Object>> bySid = new HashMap<>();
-        private final String[] names, brands;
+        private final String[] names, brands, cores;
+        /** Marques de ces stations, et de leurs réseaux. */
+        final Set<String> known = new HashSet<>();
 
         DabList(List<Object> stations, boolean live) {
             this.stations = stations;
             this.live = live;
             names = new String[stations.size()];
             brands = new String[stations.size()];
+            cores = new String[stations.size()];
             for (int i = 0; i < names.length; i++) {
                 Object o = stations.get(i);
                 names[i] = serviceName(o);
                 brands[i] = FmLogo.brand(names[i]);
+                cores[i] = LocalName.core(names[i], multiplex(o));
+                known.add(brands[i]);
+                known.add(LocalName.network(names[i], multiplex(o)));
                 if (!byKey.containsKey(DabCodes.keyOf(o))) byKey.put(DabCodes.keyOf(o), o);
                 List<Object> same = bySid.get(sid(o));
                 if (same == null) bySid.put(sid(o), same = new ArrayList<>());
@@ -180,6 +187,21 @@ final class Stations {
                 if (named(i, name, brand) || DabCodes.has(codes, sid(stations.get(i)))) out.add(stations.get(i));
             return out;
         }
+
+        /** Les stations du même réseau sous un autre nom (LocalName.core) : « NRJ PARIS » pour « NRJ », et l'inverse. */
+        List<Object> sisters(String name, String core) {
+            String brand = FmLogo.brand(name);
+            List<Object> out = new ArrayList<>();
+            if (!core.isEmpty()) for (int i = 0; i < names.length; i++)
+                if (core.equals(cores[i]) && !named(i, name, brand)) out.add(stations.get(i));
+            return out;
+        }
+    }
+
+    private static boolean sameName(String a, String b) {
+        if (a.isEmpty() || a.equalsIgnoreCase(b)) return !a.isEmpty();
+        String brand = FmLogo.brand(a);
+        return !brand.isEmpty() && brand.equals(FmLogo.brand(b));
     }
 
     /**
@@ -208,7 +230,10 @@ final class Stations {
         return l;
     }
 
-    /** Ce que le tuner capte, pour retrouver une station sous son autre code. */
+    /**
+     * Ce que le tuner capte, pour retrouver une station sous son autre code, ou sous le nom d'une autre ville : cette dernière
+     * n'est pas tout à fait la même station, elle ne sert que faute de mieux, et jamais si elle a sa propre étoile.
+     */
     private static final class Received {
         private final DabList list;
         private final List<?> stored;
@@ -219,12 +244,59 @@ final class Stations {
             stored = storedFavorites(storage, 4);
         }
 
-        /** Station du favori captée ici : l'un de ses codes, le dernier qui a marché d'abord ; sinon le même service ailleurs, puis le même nom. */
+        /** Codes d'un favori, du plus récent au plus ancien, sans ceux des stations qui ont leur propre étoile. */
+        List<DabCodes.Code> codes(Object favourite) {
+            List<DabCodes.Code> all = DabCodes.of(c, favourite), own = own(favourite, all), out = new ArrayList<>();
+            for (DabCodes.Code k : all) if (own.contains(k) || !starred(k.sid, k.name)) out.add(k);
+            return out;
+        }
+
+        /** Parmi ces codes, ceux de la station elle-même : même nom, ou même service que l'un de ceux-là. */
+        List<DabCodes.Code> own(Object favourite, List<DabCodes.Code> codes) {
+            Set<Long> sids = new HashSet<>(Collections.singleton(sid(favourite)));
+            for (DabCodes.Code k : codes) if (sameName(serviceName(favourite), k.name)) sids.add(k.sid);
+            List<DabCodes.Code> out = new ArrayList<>();
+            for (DabCodes.Code k : codes) if (sids.contains(k.sid)) out.add(k);
+            return out;
+        }
+
+        private boolean starred(long sid, String name) {
+            if (stored != null) for (Object f : stored) if (sid(f) == sid || sameName(serviceName(f), name)) return true;
+            return false;
+        }
+
+        /** Stations captées qui peuvent remplacer celle-ci : ses versions d'autres villes, sans celles qui ont leur propre étoile. */
+        List<Object> sisters(Object station) {
+            List<Object> out = new ArrayList<>();
+            for (Object o : list.sisters(serviceName(station), LocalName.core(serviceName(station), multiplex(station))))
+                if (!starred(sid(o), serviceName(o))) out.add(o);
+            return out;
+        }
+
+        /**
+         * Station du favori captée ici : celle qu'on écoute déjà pour lui, sinon l'un de ses codes, le dernier qui a marché
+         * d'abord, sinon le même service ailleurs, puis le même nom, et enfin sa version d'une autre ville.
+         */
         Object received(Object favourite, List<DabCodes.Code> codes) {
             if (list.stations.isEmpty() || !list.live && codes.size() > 1) return null;   // liste d'avant : le dernier code qui a marché vaut mieux
-            for (DabCodes.Code k : codes) { Object o = list.at(k.key); if (o != null) return o; }
-            for (DabCodes.Code k : codes) { Object o = list.at(k.sid); if (o != null) return o; }
-            return list.named(serviceName(favourite));
+            Object o = list.at(DabFollow.aimed(sid(favourite)));
+            if (o != null) return o;
+            List<DabCodes.Code> own = own(favourite, codes);
+            for (DabCodes.Code k : own) if ((o = list.at(k.key)) != null) return o;
+            for (DabCodes.Code k : own) if ((o = list.at(k.sid)) != null) return o;
+            if ((o = list.named(serviceName(favourite))) != null) return o;
+            List<DabCodes.Code> others = announced(favourite, codes);
+            if (!others.isEmpty()) return list.at(others.get(0).key);
+            for (Object s : sisters(favourite)) if (!DabCodes.isSilent(s)) return s;
+            return null;
+        }
+
+        /** Codes du favori que le tuner capte, sans ceux restés sans son : d'abord ceux de la station elle-même. */
+        List<DabCodes.Code> announced(Object favourite, List<DabCodes.Code> codes) {
+            List<DabCodes.Code> own = own(favourite, codes), out = new ArrayList<>(), others = new ArrayList<>();
+            for (DabCodes.Code k : codes) if (list.at(k.key) != null) (own.contains(k) ? out : others).add(k);
+            out.addAll(others);
+            return out;
         }
 
         /**
@@ -232,7 +304,7 @@ final class Stations {
          * le dernier code qui a marché.
          */
         Object of(Object favourite) {
-            List<DabCodes.Code> codes = DabCodes.of(c, favourite);
+            List<DabCodes.Code> codes = codes(favourite);
             Object o = received(favourite, codes);
             if (o != null) {
                 DabCodes.received(c, favourite, o);
@@ -243,19 +315,24 @@ final class Stations {
             return st != null ? st : favourite;
         }
 
-        /** Favori dont cette station est un code : d'abord celui enregistré sous ce service ; null si aucun. */
+        /** Vrai si le favori est cette station : l'un de ses codes à elle, ou celle qu'il désigne ici. */
+        boolean is(Object favourite, long sid) {
+            return DabCodes.has(own(favourite, DabCodes.of(c, favourite)), sid) || sid(of(favourite)) == sid;
+        }
+
+        /** Favori qui est cette station : d'abord celui enregistré sous ce service ; null si aucun. */
         Object favourite(Object st) {
             if (stored == null || st == null) return null;
             long id = sid(st);
             for (Object f : stored) if (sid(f) == id) return f;
-            for (Object f : stored) if (DabCodes.has(DabCodes.of(c, f), id)) return f;
+            for (Object f : stored) if (is(f, id)) return f;
             return null;
         }
     }
 
     /**
-     * Station DAB+ à écouter pour celle-ci : elle-même si le tuner la capte, sinon celle captée ici sous un autre code du même
-     * favori, ou sous le même nom ; rien de capté : elle-même.
+     * Station DAB+ à écouter pour celle-ci : elle-même si le tuner la capte, sinon celle qui la remplace ici (Received) ; rien
+     * de capté : elle-même.
      */
     static Object here(Object storage, Object st) {
         if (storage == null || st == null) return st;
@@ -263,7 +340,7 @@ final class Stations {
         Object o = r.list.at(DabCodes.keyOf(st));
         if (o != null) return o;
         Object f = r.favourite(st);
-        List<DabCodes.Code> codes = f != null ? DabCodes.of(r.c, f) : Collections.singletonList(DabCodes.Code.of(st));
+        List<DabCodes.Code> codes = f != null ? r.codes(f) : Collections.singletonList(DabCodes.Code.of(st));
         o = r.received(f != null ? f : st, codes);
         return o != null ? o : st;
     }
@@ -276,15 +353,16 @@ final class Stations {
         return sid(f != null ? r.of(f) : st);
     }
 
-    /** Favori enregistré dont cette station DAB+ est un code, null si aucun. */
+    /** Favori enregistré qui est cette station DAB+, null si aucun. */
     static Object dabFavourite(Object storage, Object st) { return storage == null ? null : new Received(storage).favourite(st); }
 
-    /** Codes d'un favori DAB+ que le tuner capte (sans ceux restés sans son), le dernier qui a marché d'abord. */
-    static List<DabCodes.Code> captured(Object storage, List<DabCodes.Code> codes) {
-        DabList l = dabList(storage);
-        List<DabCodes.Code> out = new ArrayList<>();
-        if (l.live) for (DabCodes.Code k : codes) if (l.at(k.key) != null) out.add(k);
-        return out;
+    /** Codes sous lesquels écouter un favori DAB+, le dernier qui a marché d'abord. */
+    static List<DabCodes.Code> codes(Object storage, Object favourite) { return new Received(storage).codes(favourite); }
+
+    /** Ceux que le tuner capte. */
+    static List<DabCodes.Code> captured(Object storage, Object favourite) {
+        Received r = new Received(storage);
+        return r.list.live ? r.announced(favourite, r.codes(favourite)) : new ArrayList<DabCodes.Code>();
     }
 
     /** Un autre code du favori de cette station, chacun son tour (n) ; null si elle n'en a pas d'autre. */
@@ -292,7 +370,7 @@ final class Stations {
         Object f = dabFavourite(storage, st);
         if (f == null) return null;
         List<DabCodes.Code> others = new ArrayList<>();
-        for (DabCodes.Code k : DabCodes.of(Follow.ctx(), f)) if (!k.is(st)) others.add(k);
+        for (DabCodes.Code k : codes(storage, f)) if (!k.is(st)) others.add(k);
         return others.isEmpty() ? null : others.get(n % others.size()).station();
     }
 
@@ -306,8 +384,24 @@ final class Stations {
         Received r = new Received(storage);
         for (Object f : new ArrayList<Object>(stored)) {
             r.of(f);
-            for (Object o : r.list.all(serviceName(f), DabCodes.of(r.c, f))) DabCodes.also(r.c, f, o);
+            for (Object o : r.list.all(serviceName(f), r.own(f, DabCodes.of(r.c, f)))) DabCodes.also(r.c, f, o);
+            for (Object o : r.sisters(f)) DabCodes.also(r.c, f, o);
         }
+    }
+
+    /**
+     * Vrai si une station DAB+ (liste du tuner, favoris) porte ce nom, ou si c'est celui de son réseau. Le DAB+ n'abîme pas les
+     * noms : reçu en FM, un tel nom est sûr (FmLogo.nameAction).
+     */
+    static boolean dabNamed(String name) {
+        String brand = FmLogo.brand(name);
+        if (brand.isEmpty()) return false;
+        Object storage = DabFallback.storage();
+        if (dabList(storage).known.contains(brand)) return true;
+        List<?> stored = storedFavorites(storage, 4);
+        if (stored != null) for (Object f : stored)
+            if (brand.equals(FmLogo.brand(serviceName(f))) || brand.equals(LocalName.network(serviceName(f), multiplex(f)))) return true;
+        return false;
     }
 
     // ── Parcours ────────────────────────────────────────────────────────────
@@ -426,7 +520,7 @@ final class Stations {
             long id = serviceId(st);
             Received here = new Received(storage);
             for (Object o : f) if (serviceId(o) == id) out.add(o);
-            for (Object o : f) if (serviceId(o) != id && (sid(here.of(o)) == id || DabCodes.has(DabCodes.of(here.c, o), id))) out.add(o);
+            for (Object o : f) if (serviceId(o) != id && here.is(o, id)) out.add(o);
         } catch (Throwable ignored) {}
         return out;
     }
@@ -579,9 +673,17 @@ final class Stations {
     }
 
     /** Nom du service DAB+, vide s'il n'est pas connu (jamais celui du multiplex, commun à toutes ses stations). */
-    private static String serviceName(Object st) {
-        Object n = callQuiet(st, "getServiceName");
-        return n == null ? "" : n.toString().trim();
+    static String serviceName(Object st) { return text(callQuiet(st, "getServiceName")); }
+
+    /** Nom du multiplex d'une station DAB+, vide s'il n'est pas connu. */
+    static String multiplex(Object st) { return text(callQuiet(st, "getEnsembleName")); }
+
+    private static String text(Object s) { return s == null ? "" : s.toString().trim(); }
+
+    /** Le nom d'une station DAB+ affichée : c'est lui qui relie à la FM quand le code diffère. */
+    static void label(Object st) {
+        String name = serviceName(st);
+        if (!name.isEmpty()) FmLogo.label(sid(st), name, multiplex(st));
     }
 
     /** Code du service DAB+, -1 s'il ne se lit pas. */

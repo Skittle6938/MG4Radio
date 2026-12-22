@@ -123,7 +123,7 @@ public final class FmLogo {
             Object f = info.getClass().getMethod("getFrequency").invoke(info);
             Object pi = info.getClass().getMethod("getPiCode").invoke(info);
             if (f instanceof Number && pi instanceof Number && rds(c, ((Number) f).intValue(), ((Number) pi).intValue()))
-                named(c, ((Number) pi).intValue(), info);
+                named(c, khz(((Number) f).intValue()), ((Number) pi).intValue(), psOf(info));
         } catch (Throwable t) {
             if (!piMissingLogged) { piMissingLogged = true; Log.i(TAG, "logo FM : PI indisponible (" + t + ")"); }
         }
@@ -173,26 +173,23 @@ public final class FmLogo {
     }
 
     /** Nom RDS reçu dans le même message que le code PI : le seul nom sûr d'une station (voir « lien par le nom »). */
-    private static void named(final Context c, final int pi, Object info) {
-        try {
-            if (!validPi(pi)) return;
-            final String name = psOf(info);
-            if (brand(name).isEmpty()) return;
-            Run.main.post(new Runnable() {
-                @Override public void run() {
-                    try {
-                        String cc = country(c);
-                        if (cc != null) rememberName(c, cacheKey(cc, pi), name);
-                    } catch (Throwable t) { Log.w(TAG, "logo FM (nom) : " + t); }
-                }
-            });
-        } catch (Throwable ignored) { }
+    private static void named(final Context c, final int khz, final int pi, final String name) {
+        if (!validPi(pi) || name.isEmpty()) return;
+        Run.main.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    String cc = country(c);
+                    if (cc != null) rememberName(c, cacheKey(cc, pi), name, khz);
+                } catch (Throwable t) { Log.w(TAG, "logo FM (nom) : " + t); }
+            }
+        });
     }
     private static boolean piMissingLogged;
 
     /**
      * onProgramInfoChanged : RadioManager.ProgramInfo. Certaines stations (Radio Classique, nom RDS qui défile) ne
-     * donnent jamais de MainInfo ; leur code PI n'arrive que dans les métadonnées du programme (RDS_PI).
+     * donnent jamais de MainInfo ; leur code PI n'arrive que dans les métadonnées du programme (RDS_PI). Celles que le
+     * tuner relève de lui-même en DAB+ y donnent aussi leur nom (RDS_PS).
      */
     public static void program(Context c, Object info) {
         try {
@@ -204,7 +201,9 @@ public final class FmLogo {
             int f = ((Number) ch).intValue();
             if (!fmBand(khz(f))) return;
             Object pi = md.getClass().getMethod("getInt", String.class).invoke(md, "android.hardware.radio.metadata.RDS_PI");
-            if (pi instanceof Number) rds(c, f, ((Number) pi).intValue());
+            if (!(pi instanceof Number) || !rds(c, f, ((Number) pi).intValue())) return;
+            Object ps = md.getClass().getMethod("getString", String.class).invoke(md, "android.hardware.radio.metadata.RDS_PS");
+            if (ps != null) named(c, khz(f), ((Number) pi).intValue(), Rds.decode(ps.toString()).replace('\0', ' ').trim());
         } catch (Throwable ignored) { }
     }
 
@@ -461,7 +460,7 @@ public final class FmLogo {
             });
             return;
         }
-        if (miss.isFile() && System.currentTimeMillis() - miss.lastModified() < MISS_TTL) { note(c, khz, pi, "miss"); return; }
+        if (missed(c, miss)) { note(c, khz, pi, "miss"); return; }
         if (!online(c)) return;
         Run.net.execute(new Runnable() {
             @Override public void run() {
@@ -582,46 +581,126 @@ public final class FmLogo {
     // peut rester d'une autre station (favori 100.3 nommé « EUROPE 2 » avec le logo NRJ : EUROPE 2 en DAB+ prenait
     // le logo NRJ).
 
-    /** Noms des services DAB+ vus (liste des stations, station écoutée). */
-    private static final Map<Long, String> dabNames = new HashMap<>();
-    /** Liens déjà cherchés (SId → entrée du cache, "" = aucun) ; refaits quand le cache ou un nom change, et toutes les minutes. */
-    private static final Map<Long, String> links = new HashMap<>();
-    private static int linksStamp = -1;
-    private static long linksAt;
-    static final long LINK_TTL_MS = 60_000L;
+    /**
+     * Réseaux français dont le code FM a été relevé avec leur nom, sur la même voiture : leur logo est trouvé sans attendre
+     * qu'ils aient été écoutés en FM.
+     */
+    private static final Map<String, String> MEASURED = new HashMap<>();
+    static {
+        String[] m = {"F211", "RTL", "F215", "RTL2", "F216", "RMC", "F217", "FUN RADIO", "F21D", "OUI FM", "F220", "NRJ",
+                "F221", "RADIO CLASSIQUE", "F225", "M RADIO", "F2E2", "EUROPE 2"};
+        for (int i = 0; i < m.length; i += 2) MEASURED.put("FR_" + m[i], m[i + 1]);
+    }
 
-    /** La liste et le lecteur donnent le nom du service DAB+ : c'est lui qui relie à la FM quand le code diffère. */
-    static void label(long sid, String name) {
-        if (sid <= 0 || name == null) return;
-        synchronized (dabNames) {
-            if (name.equals(dabNames.get(sid))) return;
-            dabNames.put(sid, name);
-            links.remove(sid);
+    /** Une station DAB+ vue (liste des stations, station écoutée) : les marques qui la relient à la FM. */
+    private static final class Dab {
+        final String name, multiplex, brand;
+        /** Marques de son réseau si son nom porte celui d'une ville, la plus sûre d'abord (LocalName). */
+        final List<String> networks;
+        Dab(String name, String multiplex) {
+            this.name = name;
+            this.multiplex = multiplex;
+            brand = brand(name);
+            networks = LocalName.prefixes(name);
+            String network = LocalName.network(name, multiplex);
+            networks.remove(network);
+            if (!network.isEmpty()) networks.add(0, network);
         }
     }
 
+    private static final Map<Long, Dab> dabStations = new HashMap<>();
+
+    /** La liste et le lecteur donnent le nom du service DAB+ et de son multiplex : ce sont eux qui relient à la FM quand le code diffère. */
+    static void label(long sid, String name, String multiplex) {
+        if (sid <= 0 || name == null) return;
+        String mux = multiplex == null ? "" : multiplex;
+        synchronized (dabStations) {
+            Dab d = dabStations.get(sid);
+            if (d == null || !d.name.equals(name) || !d.multiplex.equals(mux)) dabStations.put(sid, new Dab(name, mux));
+        }
+    }
+
+    private static Dab dab(long sid) { synchronized (dabStations) { return dabStations.get(sid); } }
+
+    /** Logo de la station FM du même nom, null s'il n'est pas dans le cache. */
     private static String link(Context c, long sid) {
-        String name;
-        long now = android.os.SystemClock.elapsedRealtime();
-        synchronized (dabNames) {
-            name = dabNames.get(sid);
-            if (name == null) return null;
-            if (linksStamp != stamp || now - linksAt > LINK_TTL_MS || now < linksAt) { links.clear(); linksStamp = stamp; linksAt = now; }
-            String known = links.get(sid);
-            if (known != null) return known.isEmpty() ? null : known;
+        Dab d = dab(sid);
+        return d == null ? null : links(c).logo(c, d.brand);
+    }
+
+    /** Station qui porte le nom d'une ville : logo de la station FM de son réseau (« NRJ PARIS » : NRJ), null s'il n'est pas dans le cache. */
+    private static String networkLink(Context c, long sid) {
+        Dab d = dab(sid);
+        if (d != null) for (String b : d.networks) {
+            String key = links(c).logo(c, b);
+            if (key != null) return key;
         }
-        String found = null, b = brand(name);
-        if (!b.isEmpty()) {
-            Map<String, String> fm;
-            synchronized (FmLogo.class) { fm = new HashMap<>(names(c)); }
-            Map<String, Long> sizes = new HashMap<>();
-            for (Map.Entry<String, String> e : fm.entrySet()) {
-                if (b.equals(brand(e.getValue())) && onDisk(c, e.getKey())) sizes.put(e.getKey(), new File(dir(c), e.getKey() + ".png").length());
+        return null;
+    }
+
+    /** Logo du réseau d'une station DAB+, sans réseau mobile ; null s'il n'est pas là. */
+    static Bitmap forNetwork(Context c, long sid) {
+        try {
+            String key = country(c) == null ? null : networkLink(c, sid);
+            return key == null ? null : cached(c, key);
+        } catch (Throwable t) { return null; }
+    }
+
+    static boolean hasNetwork(Context c, long sid) {
+        try { return country(c) != null && networkLink(c, sid) != null; } catch (Throwable t) { return false; }
+    }
+
+    /** Stations FM dont le nom est connu, et leurs logos déjà cherchés par marque ; refait quand le cache ou un nom change, et toutes les minutes. */
+    private static final class Links {
+        final int of = stamp;
+        final long at = android.os.SystemClock.elapsedRealtime();
+        /** Entrée du cache → nom : celui que la voiture a reçu, sinon celui relevé (MEASURED). */
+        final Map<String, String> names;
+        private final Map<String, List<String>> byBrand = new HashMap<>();
+        /** Marque → entrée du cache qui a son logo, "" si aucune. */
+        private final Map<String, String> found = new HashMap<>();
+
+        Links(Context c) {
+            synchronized (FmLogo.class) { names = new HashMap<>(names(c)); }
+            String cc = country(c) + "_";
+            for (Map.Entry<String, String> e : MEASURED.entrySet()) {
+                String key = e.getKey(), had = names.get(key);
+                if (key.startsWith(cc) && (!Stations.dabNamed(had) || wrongName(key, had, MEASURED))) names.put(key, e.getValue());
             }
-            found = linkedKey(name, fm, sizes);
+            for (String key : new java.util.TreeSet<>(names.keySet())) {
+                String b = brand(names.get(key));
+                List<String> same = byBrand.get(b);
+                if (same == null) byBrand.put(b, same = new ArrayList<>());
+                same.add(key);
+            }
         }
-        synchronized (dabNames) { links.put(sid, found == null ? "" : found); }
-        return found;
+
+        /** Codes FM (entrées du cache) des stations de cette marque, dans l'ordre. */
+        List<String> codes(String brand) {
+            List<String> same = brand.isEmpty() ? null : byBrand.get(brand);
+            return same == null ? Collections.<String>emptyList() : same;
+        }
+
+        synchronized String logo(Context c, String brand) {
+            String known = found.get(brand);
+            if (known == null) {
+                Map<String, Long> sizes = new HashMap<>();
+                for (String key : codes(brand)) if (onDisk(c, key)) sizes.put(key, new File(dir(c), key + ".png").length());
+                String key = linkedKey(brand, names, sizes);
+                found.put(brand, known = key == null ? "" : key);
+            }
+            return known.isEmpty() ? null : known;
+        }
+    }
+
+    private static volatile Links links;
+    static final long LINK_TTL_MS = 60_000L;
+
+    private static Links links(Context c) {
+        Links l = links;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (l == null || l.of != stamp || now - l.at > LINK_TTL_MS || now < l.at) links = l = new Links(c);
+        return l;
     }
 
     /**
@@ -629,29 +708,37 @@ public final class FmLogo {
      * accents, espaces ni signes, sans « DAB » ou « DAB+ » final, sans « FM » final (« CHERIE FM » en DAB+,
      * « CHERIEFM » en RDS). "" si ce qui reste fait moins de 3 caractères : trop court pour relier sans risque.
      */
-    static String brand(String name) {
-        if (name == null) return "";
-        String s = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD).toUpperCase(Locale.ROOT);
-        List<String> tokens = new ArrayList<>();
+    static String brand(String name) { return brandOf(words(name)); }
+
+    static String brandOf(List<String> words) {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i <= s.length(); i++) {
-            char ch = i < s.length() ? s.charAt(i) : ' ';
-            if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) { sb.append(ch); continue; }
-            if (Character.getType(ch) == Character.NON_SPACING_MARK) continue;   // accent détaché de sa lettre
-            if (sb.length() > 0) { tokens.add(sb.toString()); sb.setLength(0); }
-        }
-        while (tokens.size() > 1 && tokens.get(tokens.size() - 1).equals("DAB")) tokens.remove(tokens.size() - 1);
-        for (String t : tokens) sb.append(t);
+        for (String w : words) sb.append(w);
         String out = sb.toString();
         if (out.endsWith("FM") && out.length() >= 5) out = out.substring(0, out.length() - 2);
         return out.length() >= 3 ? out : "";
     }
 
+    /** Mots d'un nom de station : majuscules et chiffres, sans accents ni signes, sans « DAB » ou « DAB+ » final. */
+    static List<String> words(String name) {
+        List<String> words = new ArrayList<>();
+        if (name == null) return words;
+        String s = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD).toUpperCase(Locale.ROOT);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i <= s.length(); i++) {
+            char ch = i < s.length() ? s.charAt(i) : ' ';
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) { sb.append(ch); continue; }
+            if (Character.getType(ch) == Character.NON_SPACING_MARK) continue;   // accent détaché de sa lettre
+            if (sb.length() > 0) { words.add(sb.toString()); sb.setLength(0); }
+        }
+        while (words.size() > 1 && words.get(words.size() - 1).equals("DAB")) words.remove(words.size() - 1);
+        return words;
+    }
+
     /**
-     * Entrée du cache de la station FM qui porte exactement le nom de ce service DAB+ (même marque, voir brand) et
-     * dont le logo est là (logoSizes : entrée → taille du fichier) ; null sinon. Seulement l'égalité, pas de début
-     * de nom. Si plusieurs stations FM portent ce nom avec des logos différents, aucune n'est prise : mieux vaut
-     * pas de logo que celui d'une autre station. Même logo sous plusieurs codes (antennes régionales) : le premier.
+     * Entrée du cache de la station FM qui porte exactement ce nom (même marque, voir brand) et dont le logo est là
+     * (logoSizes : entrée → taille du fichier) ; null sinon. Seulement l'égalité, pas de début de nom. Si plusieurs
+     * stations FM portent ce nom avec des logos différents, aucune n'est prise : mieux vaut pas de logo que celui d'une
+     * autre station. Même logo, ou antennes régionales de la même station (codes voisins) : le premier code.
      */
     static String linkedKey(String dabName, Map<String, String> fmNames, Map<String, Long> logoSizes) {
         String b = brand(dabName);
@@ -662,24 +749,27 @@ public final class FmLogo {
             Long len = logoSizes.get(key);
             if (len == null || !b.equals(brand(fmNames.get(key)))) continue;
             if (found == null) { found = key; size = len; }
-            else if (len != size) return null;
+            else if (len != size && Follow.match(piOf(found), piOf(key)) == Follow.OTHER) return null;
         }
         return found;
     }
 
     /**
      * Fréquence FM (kHz) de la même station qu'un service DAB+, pour la bascule DAB+ → FM (DabFallback) : même code,
-     * sinon même nom, parmi les fréquences déjà entendues avec leur code (index). 0 si aucune n'est connue.
+     * sinon même nom, sinon nom de son réseau si elle porte celui d'une ville (« NRJ PARIS » : NRJ), parmi les fréquences
+     * déjà entendues avec leur code (index). 0 si aucune n'est connue.
      */
-    static int fmKhz(Context c, long sid, String dabName, int preferKhz) {
+    static int fmKhz(Context c, long sid, String dabName, String multiplex, int preferKhz) {
         try {
             String cc = country(c);
             if (cc == null) return 0;
             Map<Integer, String> idx;
-            Map<String, String> fm;
-            synchronized (FmLogo.class) { idx = new HashMap<>(index(c)); fm = new HashMap<>(names(c)); }
+            synchronized (FmLogo.class) { idx = new HashMap<>(index(c)); }
+            Map<String, String> fm = links(c).names;
+            Map<Integer, Long> heard = heardMinutes(c);
             int code = sidCode(sid);
-            return DabFallback.fallbackKhz(code == 0 ? null : cacheKey(cc, code), brand(dabName), idx, fm, heardMinutes(c), preferKhz);
+            int khz = DabFallback.fallbackKhz(code == 0 ? null : cacheKey(cc, code), brand(dabName), idx, fm, heard, preferKhz);
+            return khz > 0 ? khz : DabFallback.fallbackKhz(null, LocalName.core(dabName, multiplex), idx, fm, heard, preferKhz);
         } catch (Throwable t) { return 0; }
     }
 
@@ -704,7 +794,7 @@ public final class FmLogo {
         } catch (Throwable t) { return true; }
     }
 
-    /** Nom RDS reçu avec ce code PI, vide s'il n'est pas connu (ou s'il défile). */
+    /** Nom RDS reçu avec ce code PI, vide s'il n'est pas connu. */
     static String nameOf(Context c, int pi) {
         try {
             String cc = country(c);
@@ -727,13 +817,24 @@ public final class FmLogo {
         return other;
     }
 
-    /** Entrée du cache → nom RDS reçu avec ce code PI ; "" = nom qui défile, à ne plus suivre. Fichier « names ». */
+    /** Entrée du cache → nom RDS reçu avec ce code PI ; "" : perdu par une version d'avant la 1.6.6. Fichier « names ». */
     private static Map<String, String> names;
-    /** Changements de nom par station depuis le démarrage : au-delà de NAME_CHANGES_MAX le nom défile. */
+    /** Noms qui n'ont pas encore duré assez pour être gardés (entrée du cache → nom). */
+    private static final Map<String, NewName> newNames = new HashMap<>();
+    /** Noms gardés puis remplacés, par station depuis le démarrage : au plus NAME_CHANGES_MAX. */
     private static final Map<String, Integer> nameChanges = new HashMap<>();
     static final int NAME_CHANGES_MAX = 3;
+    /** Temps au bout duquel un nom est sûr. */
+    static final long NAME_LASTS_MS = 30_000;
     /** Dernière station nommée : son nom renvoyé juste après sous un autre code est un reste, pas le nom de la suivante. */
     private static String prevKey, prevBrand;
+    private static boolean savingNames;
+
+    private static final class NewName {
+        final String name;
+        final long at;
+        NewName(String name, long at) { this.name = name; this.at = at; }
+    }
 
     private static synchronized Map<String, String> names(Context c) {
         if (names == null) names = parseNames(readText(new File(dir(c), "names")));
@@ -751,35 +852,73 @@ public final class FmLogo {
         return m;
     }
 
+    static final int IGNORE = 0, KEEP = 1, WAIT = 2;
+
     /**
-     * Que faire d'un nom reçu pour une station : 0 = rien, 1 = le garder, 2 = ne plus suivre cette station (nom qui
-     * défile). Rien si c'est le nom déjà gardé, si la station n'est plus suivie, ou si c'est le nom de la station
-     * écoutée juste avant qui revient sous un autre code (reste du tuner au changement de fréquence).
+     * Que faire d'un nom reçu pour une station. Quand la réception est mauvaise, le tuner en donne un abîmé, une seule fois
+     * tant qu'il ne change pas (relevé du 12/12/2026 sur NRJ : « HQJ » pendant 7 s, « J J » pendant 72 s). Le nom d'une
+     * station DAB+ (dab ; keptDab pour celui déjà gardé) est donc pris tout de suite, et un autre ne le remplace plus : le
+     * DAB+ n'abîme pas les noms. Tout autre nom doit durer : ni un nom abîmé, ni les mots d'un nom qui défile ne durent.
      */
-    static int nameAction(String key, String name, String kept, String prevKey, String prevBrand, int changes) {
+    static int nameAction(String name, String kept, boolean dab, boolean keptDab) {
         String b = brand(name);
-        if (b.isEmpty() || key == null) return 0;
-        if (kept != null && (kept.isEmpty() || kept.equals(name))) return 0;
-        if (prevKey != null && !prevKey.equals(key) && b.equals(prevBrand)) return 0;
-        return kept != null && changes >= NAME_CHANGES_MAX ? 2 : 1;
+        if (b.isEmpty() || b.equals(brand(kept)) || keptDab && !dab) return IGNORE;
+        return dab && !keptDab ? KEEP : WAIT;
     }
 
-    /** Une écriture par nouvelle station nommée ; au plus NAME_CHANGES_MAX de plus si son nom change, puis plus rien. */
-    private static synchronized void rememberName(Context c, String key, String name) {
-        Map<String, String> m = names(c);
-        Integer n = nameChanges.get(key);
-        int action = nameAction(key, name, m.get(key), prevKey, prevBrand, n == null ? 0 : n);
-        String b = brand(name);
-        if (!(prevKey != null && !prevKey.equals(key) && b.equals(prevBrand))) { prevKey = key; prevBrand = b; }
-        if (action == 0) return;
-        if (m.containsKey(key)) nameChanges.put(key, (n == null ? 0 : n) + 1);
-        m.put(key, action == 2 ? "" : name);
+    /** Nom reçu avec le code d'une station, sur la fréquence khz. */
+    private static synchronized void rememberName(final Context c, final String key, final String name, final int khz) {
+        String b = brand(name), kept = names(c).get(key);
+        boolean on = khz == currentKhz(c);
+        if (on && !b.isEmpty()) {
+            if (b.equals(prevBrand) && Follow.match(piOf(prevKey), piOf(key)) == Follow.OTHER) return;
+            prevKey = key;
+            prevBrand = b;
+        }
+        boolean keptDab = Stations.dabNamed(kept);
+        int action = nameAction(name, kept, Stations.dabNamed(name), keptDab);
+        if (action == KEEP) keepName(c, key, name);
+        if (action != WAIT) { newNames.remove(key); return; }
+        NewName had = newNames.get(key);
+        long now = android.os.SystemClock.elapsedRealtime();
+        final NewName n = had != null && b.equals(brand(had.name)) ? had : new NewName(name, now);
+        newNames.put(key, n);
+        long left = n.at + NAME_LASTS_MS - now;
+        if (left <= 0) lasted(c, key, n);
+        // Il ne sera pas redonné tant qu'il ne change pas. À la place de celui d'une station DAB+, il doit pourtant être reçu deux fois
+        else if (on && !keptDab) Run.main.postDelayed(new Runnable() {
+            @Override public void run() {
+                synchronized (FmLogo.class) { if (newNames.get(key) == n && khz == currentKhz(c)) lasted(c, key, n); }
+            }
+        }, left);
+    }
+
+    private static void lasted(Context c, String key, NewName n) {
+        newNames.remove(key);
+        if (!brand(names(c).get(key)).isEmpty()) {
+            Integer changes = nameChanges.get(key);
+            if (changes != null && changes >= NAME_CHANGES_MAX) return;
+            nameChanges.put(key, changes == null ? 1 : changes + 1);
+        }
+        keepName(c, key, n.name);
+    }
+
+    /** En DAB+, une quinzaine de noms arrivent ensemble : ils sont écrits en une fois. */
+    private static void keepName(final Context c, String key, String name) {
+        names(c).put(key, name);
+        stamp++;   // les liens DAB+ sont refaits
+        if (savingNames) return;
+        savingNames = true;
+        Run.main.postDelayed(new Runnable() { @Override public void run() { writeNames(c); } }, SETTLE_MS);
+    }
+
+    private static synchronized void writeNames(Context c) {
+        savingNames = false;
         StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> e : m.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
+        for (Map.Entry<String, String> e : names(c).entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
         try (FileOutputStream o = new FileOutputStream(new File(dir(c), "names"))) {
             o.write(sb.toString().getBytes(StandardCharsets.UTF_8));
         } catch (Throwable t) { Log.w(TAG, "logo FM (noms) : " + t); }
-        stamp++;   // les liens DAB+ sont refaits
     }
 
     /** Présence du fichier, retenue jusqu'au prochain changement du cache : pas d'accès disque à chaque rafraîchissement. */
@@ -803,44 +942,78 @@ public final class FmLogo {
     }
 
     /**
-     * Station DAB+ : cherche son logo dans la collection (il passe avant celui que la station diffuse), en tâche de
-     * fond, une station après l'autre. Rien si le téléchargement est coupé, si la station a déjà été cherchée sans succès (14 jours) ou si
-     * le logo est déjà là. À l'arrivée, la liste et la session média se mettent à jour.
+     * Station DAB+ : cherche son logo dans la collection, en tâche de fond, une station après l'autre : sous son propre
+     * code, sinon sous celui de la station FM du même nom ; et, si elle ne diffuse pas de logo non plus (network), sous
+     * celui de son réseau. Rien si le téléchargement est coupé, ou pour un code déjà cherché sans succès (missed). À
+     * l'arrivée, la liste et la session média se mettent à jour.
      */
-    static void wantSid(final Context ctx, final long sid) {
+    static void wantSid(final Context ctx, final long sid, boolean network) {
         try {
-            final int pi = sidCode(sid);
-            if (pi == 0 || ctx == null) return;
+            if (ctx == null || sid <= 0) return;
             final Context c = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
             init(c);
             final String cc = country(c);
             if (cc == null) return;
-            final String key = cacheKey(cc, pi);
+            final int pi = sidCode(sid);
+            final List<String> keys = new ArrayList<>();
             long now = android.os.SystemClock.elapsedRealtime();
             synchronized (askedSids) {
-                if (!askNow(askedSids.get(key), now)) return;
-                askedSids.put(key, now);
+                for (String key : wanted(c, cc, sid, network)) {
+                    if (!askNow(askedSids.get(key), now)) continue;
+                    askedSids.put(key, now);
+                    keys.add(key);
+                }
             }
+            if (keys.isEmpty()) return;
             Run.net.execute(new Runnable() {
                 @Override public void run() {
                     try {
-                        if (new File(dir(c), key + ".png").isFile()) return;
-                        File miss = new File(dir(c), key + ".nologo");
-                        if (miss.isFile() && System.currentTimeMillis() - miss.lastModified() < MISS_TTL) return;
-                        if (!online(c)) return;
-                        netError = false;
-                        byte[] png = find(c, cc, 0, pi);
-                        Bitmap bmp = png == null ? null : square(decode(png));
-                        if (bmp == null && netError) return;   // réseau raté : nouvel essai plus tard
-                        store(c, key, bmp, miss);
-                        if (bmp == null) return;
-                        Run.memory.put(key, bmp);
-                        stamp++;
-                        Run.main.post(new Runnable() { @Override public void run() { Art.logoArrived(sid); } });
+                        for (String key : keys) {
+                            if (onDisk(c, key)) return;
+                            boolean found = fetchLogo(c, key, pi != 0 && key.equals(cacheKey(cc, pi)));
+                            if (found) Run.main.post(new Runnable() { @Override public void run() { Art.logoArrived(sid); } });
+                            if (found || netError) return;   // réseau raté : nouvel essai plus tard
+                        }
                     } catch (Throwable t) { Log.w(TAG, "logo DAB+ : " + t); }
                 }
             });
         } catch (Throwable t) { Log.w(TAG, "logo DAB+ : " + t); }
+    }
+
+    /** Codes (entrées du cache) sous lesquels chercher le logo d'une station DAB+, dans l'ordre. */
+    static List<String> wanted(Context c, String cc, long sid, boolean network) {
+        List<String> keys = new ArrayList<>();
+        if (sidCode(sid) != 0) keys.add(cacheKey(cc, sidCode(sid)));
+        Dab d = dab(sid);
+        if (d == null) return keys;
+        List<String> brands = new ArrayList<>(Collections.singletonList(d.brand));
+        if (network) brands.addAll(d.networks);
+        for (String b : brands) for (String key : links(c).codes(b)) if (!keys.contains(key)) keys.add(key);
+        return keys;
+    }
+
+    /** Sur le fil réseau : le logo de ce code, pris dans la collection ; vrai s'il est arrivé. */
+    private static boolean fetchLogo(Context c, String key, boolean own) {
+        netError = false;
+        File none = new File(dir(c), key + ".nologo");
+        // Code d'une station FM : l'échec est noté à part, l'écouter en FM permet encore de le chercher par RadioDNS
+        File miss = own ? none : new File(dir(c), key + ".nodab");
+        if (missed(c, none) || missed(c, miss) || !online(c)) return false;
+        byte[] png = find(c, key.substring(0, 2), 0, piOf(key));
+        Bitmap bmp = png == null ? null : square(decode(png));
+        if (bmp == null && netError) return false;
+        store(c, key, bmp, miss);
+        if (bmp == null) return false;
+        Run.memory.put(key, bmp);
+        stamp++;
+        return true;
+    }
+
+    /** Vrai si ce logo a été cherché sans succès depuis moins de 14 jours, et depuis la dernière mise à jour de Radio Dash. */
+    private static boolean missed(Context c, File miss) {
+        long at = miss.lastModified();
+        if (at == 0 || System.currentTimeMillis() - at >= MISS_TTL) return false;
+        try { return at >= c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime; } catch (Throwable t) { return true; }
     }
 
     // ── Affichage dans Radio Dash ────────────────────────────────────────────
@@ -1269,9 +1442,12 @@ public final class FmLogo {
         heardAt = null;
         codes = null;
         nameChanges.clear();
-        dabNames.clear();
-        links.clear();
-        linksStamp = -1;
+        newNames.clear();
+        prevKey = prevBrand = null;
+        savingNames = false;
+        synchronized (dabStations) { dabStations.clear(); }
+        links = null;
+        synchronized (seen) { seen.clear(); }
         wantKhz = wantPi = heardKhz = 0;
         synchronized (livePi) { livePi.clear(); liveAt.clear(); }
         synchronized (heardNames) { heardNames.clear(); }

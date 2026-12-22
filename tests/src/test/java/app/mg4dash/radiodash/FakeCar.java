@@ -39,7 +39,8 @@ public final class FakeCar {
         final Map<Integer, Integer> fm = new TreeMap<>();
         final List<RadioDabStation> dab = new ArrayList<>();
         City fm(int khz, int pi) { fm.put(khz, pi); return this; }
-        City dab(String name, int sid, int eid, int index) { dab.add(new RadioDabStation(0, name, sid, "Mux " + Integer.toHexString(eid), eid, index, 0, index)); return this; }
+        City dab(String name, int sid, int eid, int index) { return dab(name, sid, eid, index, "Mux " + Integer.toHexString(eid)); }
+        City dab(String name, int sid, int eid, int index, String mux) { dab.add(new RadioDabStation(0, name, sid, mux, eid, index, 0, index)); return this; }
     }
 
     /** Hors de portée de tout émetteur. */
@@ -48,7 +49,9 @@ public final class FakeCar {
     final FakeContext app = new FakeContext();
     final Storage storage = new Storage();
     final Manager radio = new Manager();
+    /** Tenus ici : Radio Dash n'en garde que des références faibles, le ramasse-miettes les prendrait en plein essai. */
     private Service service;
+    private MediaSession session;
     /** Nom RDS de chaque code PI. */
     final Map<Integer, String> names = new HashMap<>();
     City here = NOWHERE;
@@ -139,11 +142,12 @@ public final class FakeCar {
     }
 
     public static final class ProgramInfo {
-        private final int khz, pi;
-        ProgramInfo(int khz, int pi) { this.khz = khz; this.pi = pi; }
+        private final int khz, pi; private final String name;
+        ProgramInfo(int khz, int pi, String name) { this.khz = khz; this.pi = pi; this.name = name; }
         public int getChannel() { return khz; }
         public ProgramInfo getMetadata() { return this; }
         public int getInt(String key) { return key.endsWith("RDS_PI") ? pi : 0; }
+        public String getString(String key) { return key.endsWith("RDS_PS") ? name : null; }
     }
 
     // ── Vie de la voiture ──
@@ -191,10 +195,11 @@ public final class FakeCar {
 
     private void start() {
         service = new Service(this);
+        session = session();
         measureAt = listAt = burstAt = SystemClock.now;
         listAt += 22_000;
         burstAt += 40_000;
-        DabFallback.attach(service, session());
+        DabFallback.attach(service, session);
         DabFallback.setEnabled(autoFm);
     }
 
@@ -243,10 +248,12 @@ public final class FakeCar {
 
     /** Le tuner donne le code et le nom de la fréquence FM écoutée. */
     void rds(int khz, int pi) {
-        MainInfo info = new MainInfo(khz, pi, names.containsKey(pi) ? names.get(pi) : "");
+        MainInfo info = new MainInfo(khz, pi, name(pi));
         FmLogo.heard(app, info);
         FmLogo.rds(app, info);
     }
+
+    private String name(int pi) { return names.containsKey(pi) ? names.get(pi) : ""; }
 
     /** Vrai si le tuner reçoit la station DAB+ accordée. */
     private boolean received() { return on != null && received(on); }
@@ -291,8 +298,9 @@ public final class FakeCar {
     private void burst() {
         burstAt = SystemClock.now + 60_000;
         for (Map.Entry<Integer, Integer> e : here.fm.entrySet())
-            if (e.getKey() != storage.channel) FmLogo.program(app, new ProgramInfo(e.getKey(), e.getValue()));
-        if (storage.channel > 0 && on != null) FmLogo.program(app, new ProgramInfo(storage.channel, (int) on.getServiceId() & 0xFFFF));
+            if (e.getKey() != storage.channel) FmLogo.program(app, new ProgramInfo(e.getKey(), e.getValue(), name(e.getValue())));
+        if (storage.channel > 0 && on != null)
+            FmLogo.program(app, new ProgramInfo(storage.channel, (int) on.getServiceId() & 0xFFFF, on.getServiceName()));
     }
 
     // ── L'utilisateur ──

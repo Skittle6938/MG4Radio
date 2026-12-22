@@ -305,18 +305,17 @@ public class FmLogoTest {
 
     /**
      * Lecteur, session et liste : logo de la collection (celui de la FM) d'abord, demandé s'il manque, sinon logo
-     * diffusé (SPI), et la marque « logo » pour MG4Dash ; l'empreinte des cases suit le même ordre.
+     * diffusé (SPI), sinon celui du réseau, et la marque « logo » pour MG4Dash ; l'empreinte des cases suit le même ordre.
      */
     @Test public void dabUsesTheDownloadedLogoWhenTheStationSendsNone() throws Exception {
         String art = new String(Files.readAllBytes(new File("../helper/src/app/mg4dash/radiodash/Art.java").toPath()), "UTF-8");
         int at = art.indexOf("static Bitmap stationLogo(");
         assertTrue(at > 0);
         String body = art.substring(at, art.indexOf("\n    }\n", at));
-        assertTrue(body.indexOf("FmLogo.forSid(c, sid)") < body.indexOf("FmLogo.wantSid(c, sid)"));
-        assertTrue(body.indexOf("FmLogo.wantSid(c, sid)") < body.indexOf("return logo(c, sid);"));
+        assertOrder(body, "FmLogo.forSid(c, sid)", "= logo(c, sid)", "FmLogo.wantSid(c, sid, l == null)", "FmLogo.forNetwork(c, sid)");
         int key = art.indexOf("static String tileKey(");
-        String keyBody = art.substring(key, art.indexOf("\n    }\n", key));
-        assertTrue(keyBody.indexOf("FmLogo.hasSid(c, sid)") < keyBody.indexOf("logoBean(c, sid)"));
+        assertOrder(art.substring(key, art.indexOf("\n    }\n", key)),
+                "FmLogo.hasSid(c, sid)", "logoBean(c, sid)", "FmLogo.hasNetwork(c, sid)", "file(c, sid)");
         assertEquals(2, art.split("stationLogo\\(c, sid\\)", -1).length);   // forTile (forPlayer passe par forTile)
         assertTrue(art.contains("putString(FmLogo.KIND_KEY"));
         String smali = new String(Files.readAllBytes(new File("../dash/smali/com/saicmotor/radio/service/RadioMBService.smali").toPath()), "UTF-8");
@@ -334,6 +333,15 @@ public class FmLogoTest {
         assertTrue(fm.indexOf("if (khz <= 0) return null;") < fm.indexOf("String host = radioDnsName(khz, pi, cc);"));
     }
 
+    private static void assertOrder(String text, String... parts) {
+        int at = -1;
+        for (String p : parts) {
+            int next = text.indexOf(p, at + 1);
+            assertTrue(p, next > at);
+            at = next;
+        }
+    }
+
     /** Nom ramené à la marque : ce qui permet de relier un service DAB+ à la station FM du même nom. */
     @Test public void brandOfAStationName() {
         assertEquals("EUROPE2", FmLogo.brand("EUROPE 2"));
@@ -344,7 +352,7 @@ public class FmLogoTest {
         assertEquals("CHERIE", FmLogo.brand("CHERIEFM"));
         assertEquals("CHERIE", FmLogo.brand("Chérie FM"));
         assertEquals("NRJ", FmLogo.brand("NRJ"));
-        assertEquals("NRJPARIS", FmLogo.brand("NRJ PARIS"));       // pas la même entrée que NRJ : elle garde son image
+        assertEquals("NRJPARIS", FmLogo.brand("NRJ PARIS"));       // pas la même entrée que NRJ (LocalName les relie)
         assertEquals("RFM", FmLogo.brand("RFM"));                  // « FM » fait partie du nom
         assertEquals("OUI", FmLogo.brand("OUI FM"));
         assertEquals("RIREETCHANSONS", FmLogo.brand("RIRE ET CHANSONS"));
@@ -379,7 +387,7 @@ public class FmLogoTest {
         assertNull(FmLogo.linkedKey("NOSTALGIE", names, logos));
         assertNull(FmLogo.linkedKey("EUROPE 2", null, logos));
         assertNull(FmLogo.linkedKey("EUROPE 2", names, null));
-        // Nom qui défile, plus suivi (valeur vide) : jamais relié
+        // Nom perdu (valeur vide des versions d'avant) : jamais relié
         names.put("FR_F221", ""); logos.put("FR_F221", 9000L);
         assertNull(FmLogo.linkedKey("", names, logos));
     }
@@ -400,27 +408,24 @@ public class FmLogoTest {
         // Même logo sous deux codes (antennes régionales de la même station) : pas d'ambiguïté, le premier
         names.put("FR_F221", "NRJ"); logos.put("FR_F221", 7000L);
         assertEquals("FR_F220", FmLogo.linkedKey("NRJ", names, logos));
+        // Version régionale du même code (seul le deuxième chiffre change), avec son propre logo : le premier aussi
+        names.remove("FR_F221");
+        names.put("FR_F420", "NRJ"); logos.put("FR_F420", 7500L);
+        assertEquals("FR_F220", FmLogo.linkedKey("NRJ", names, logos));
     }
 
-    /** Le nom gardé pour une station FM : celui reçu avec son code, pas le reste de la station d'avant. */
+    /** Le nom gardé pour une station FM : tout de suite s'il est celui d'une station DAB+, sinon quand il a duré. */
     @Test public void fmNameKeptForTheLink() {
-        // Premier nom d'une station : gardé
-        assertEquals(1, FmLogo.nameAction("FR_F2E2", "EUROPE 2", null, null, null, 0));
-        // Le même nom déjà gardé : rien à écrire
-        assertEquals(0, FmLogo.nameAction("FR_F2E2", "EUROPE 2", "EUROPE 2", "FR_F2E2", "EUROPE2", 0));
-        // Changement de fréquence : le nom d'EUROPE 2 revient avec le code de NRJ, c'est un reste
-        assertEquals(0, FmLogo.nameAction("FR_F220", "EUROPE 2", null, "FR_F2E2", "EUROPE2", 0));
-        assertEquals(0, FmLogo.nameAction("FR_F220", "EUROPE 2", "NRJ", "FR_F2E2", "EUROPE2", 0));
-        // Puis le vrai nom
-        assertEquals(1, FmLogo.nameAction("FR_F220", "NRJ", null, "FR_F2E2", "EUROPE2", 0));
-        // Nom trop court ou vide : rien
-        assertEquals(0, FmLogo.nameAction("FR_F220", "FG", null, null, null, 0));
-        assertEquals(0, FmLogo.nameAction("FR_F220", "  ", null, null, null, 0));
-        // Nom qui défile : quelques changements gardés, puis la station n'est plus suivie, et plus rien n'est écrit
-        assertEquals(1, FmLogo.nameAction("FR_F221", "CLASSIQUE", "RADIO", "FR_F221", "RADIO", 1));
-        assertEquals(1, FmLogo.nameAction("FR_F221", "MOZART", "CLASSIQUE", "FR_F221", "CLASSIQUE", FmLogo.NAME_CHANGES_MAX - 1));
-        assertEquals(2, FmLogo.nameAction("FR_F221", "CONCERTO", "MOZART", "FR_F221", "MOZART", FmLogo.NAME_CHANGES_MAX));
-        assertEquals(0, FmLogo.nameAction("FR_F221", "SYMPHONIE", "", "FR_F221", "CONCERTO", FmLogo.NAME_CHANGES_MAX + 1));
+        assertEquals(FmLogo.KEEP, FmLogo.nameAction("NRJ", null, true, false));
+        assertEquals("nom abîmé ou qui défile", FmLogo.WAIT, FmLogo.nameAction("HQJ", null, false, false));
+        assertEquals("le vrai nom chasse l'abîmé", FmLogo.KEEP, FmLogo.nameAction("NRJ", "HQJ", true, false));
+        assertEquals("et jamais l'inverse", FmLogo.IGNORE, FmLogo.nameAction("HQJ", "NRJ", false, true));
+        assertEquals(FmLogo.WAIT, FmLogo.nameAction("NOVA", "ANCIENNE", false, false));
+        assertEquals("deux stations DAB+ : à confirmer", FmLogo.WAIT, FmLogo.nameAction("NRJ", "EUROPE 2", true, true));
+        // Déjà gardé, trop court ou vide : rien
+        assertEquals(FmLogo.IGNORE, FmLogo.nameAction("Europe 2", "EUROPE 2", true, true));
+        assertEquals(FmLogo.IGNORE, FmLogo.nameAction("FG", null, false, false));
+        assertEquals(FmLogo.IGNORE, FmLogo.nameAction("  ", null, false, false));
         assertTrue(FmLogo.NAME_CHANGES_MAX <= 3);   // écritures bornées par station et par démarrage
     }
 
@@ -439,15 +444,16 @@ public class FmLogoTest {
         int own = src.indexOf("if (Run.memory.get(key) != null || onDisk(c, key)) return key;"), link = src.indexOf("return link(c, sid);");
         assertTrue(own > 0 && link > own);
         String art = new String(java.nio.file.Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Art.java").toPath()), "UTF-8");
-        assertTrue(art.contains("FmLogo.label(sid(station), Stations.dabLabel(station));"));
+        assertTrue(art.contains("Stations.label(station);"));
         String rd = new String(java.nio.file.Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
-        assertTrue(rd.contains("FmLogo.label(id, label);"));
-        assertTrue(rd.contains("FmLogo.label(((Number) id).longValue(), Stations.dabLabel(o));"));
+        assertTrue(rd.contains("Stations.label(st);"));
+        assertTrue(rd.contains("Stations.label(o);"));
         // Le nom FM vient du message RDS qui porte le code PI, pas du nom gardé par fréquence (peut rester d'une autre station)
-        assertTrue(src.contains("named(c, ((Number) pi).intValue(), info);"));
+        assertTrue(src.contains("named(c, khz(((Number) f).intValue()), ((Number) pi).intValue(), psOf(info));"));
         int from = src.indexOf("private static String link(Context c, long sid)"), to = src.indexOf("static String brand(String name)");
         assertTrue(from > 0 && to > from);
-        assertFalse(src.substring(from, to).contains("Stations."));
+        assertFalse(src.substring(from, to).contains("Stations.name("));
+        assertFalse(src.contains("NAME_KEY"));
         assertTrue(src.contains("index = new HashMap<>(); names = new HashMap<>();"));   // « Tout effacer » oublie aussi les noms
     }
 

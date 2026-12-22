@@ -2153,7 +2153,7 @@ public final class RadioDash {
                 selected = id == curDab;
                 label = Stations.dabLabel(st);
                 // Logo (celui de la FM, sinon celui que la station diffuse), sinon la dernière image du diaporama, sinon le nom seul
-                FmLogo.label(id, label);   // le nom relie la station à son logo FM quand son code DAB+ diffère
+                Stations.label(st);   // le nom relie la station à son logo FM quand son code DAB+ diffère
                 Bitmap b = Art.forTile(a, id);
                 if (b != null && Art.isLogo(b)) {
                     // Logo, téléchargé ou diffusé par la station : traité comme en FM, le logo entier sur son fond uni
@@ -2323,7 +2323,7 @@ public final class RadioDash {
         if (favs != null) for (Object o : favs) {
             Object id = callQuiet(o, "getServiceId");
             if (!(id instanceof Number)) continue;
-            FmLogo.label(((Number) id).longValue(), Stations.dabLabel(o));   // avant l'empreinte : le nom peut donner le logo
+            Stations.label(o);   // avant l'empreinte : le nom peut donner le logo
             sb.append(Art.tileKey(c, ((Number) id).longValue())).append(',');
         }
         return sb.toString();
