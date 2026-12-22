@@ -115,7 +115,7 @@ final class Immersive {
     /** Forme de chaque logo (plaque, points du bord), calculée une fois. */
     private static final java.util.Map<Bitmap, LogoBack.Shape> shapes = new java.util.WeakHashMap<>();
 
-    private static LogoBack.Shape shapeOf(Bitmap logo) {
+    static LogoBack.Shape shapeOf(Bitmap logo) {
         synchronized (shapes) {
             LogoBack.Shape s = shapes.get(logo);
             if (s != null) return s;

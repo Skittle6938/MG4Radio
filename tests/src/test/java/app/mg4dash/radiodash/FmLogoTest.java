@@ -335,7 +335,7 @@ public class FmLogoTest {
 
     /**
      * Lecteur, session et liste : logo de la collection (celui de la FM) d'abord, demandé s'il manque, sinon logo
-     * diffusé (SPI), sinon celui du réseau, et la marque « logo » pour MG4Dash ; l'empreinte des cases suit le même ordre.
+     * diffusé (SPI), sinon celui du réseau ; l'empreinte des cases suit le même ordre.
      */
     @Test public void dabUsesTheDownloadedLogoWhenTheStationSendsNone() throws Exception {
         String art = new String(Files.readAllBytes(new File("../helper/src/app/mg4dash/radiodash/Art.java").toPath()), "UTF-8");
@@ -347,17 +347,6 @@ public class FmLogoTest {
         assertOrder(art.substring(key, art.indexOf("\n    }\n", key)),
                 "FmLogo.hasSid(c, sid)", "logoBean(c, sid)", "FmLogo.hasNetwork(c, sid)", "file(c, sid)");
         assertEquals(2, art.split("stationLogo\\(c, sid\\)", -1).length);   // forTile (forPlayer passe par forTile)
-        assertTrue(art.contains("putString(FmLogo.KIND_KEY"));
-        String smali = new String(Files.readAllBytes(new File("../dash/smali/com/saicmotor/radio/service/RadioMBService.smali").toPath()), "UTF-8");
-        // Les deux méthodes qui publient une image DAB+ (image, puis titre) posent la marque juste avant build()
-        String call = "Lapp/mg4dash/radiodash/Art;->kind(Landroid/content/Context;Ljava/lang/Object;)V";
-        int hook = smali.indexOf(call);
-        assertTrue(hook > smali.indexOf(".method private toSetSessionMetadataDabBitmap(") && hook < smali.indexOf("MediaMetadata$Builder;->build()", hook));
-        assertTrue(hook < smali.indexOf(".method private toSetSessionMetadataDabTitle("));
-        int hook2 = smali.indexOf(call, hook + 1);
-        assertTrue(hook2 > smali.indexOf("Lapp/mg4dash/radiodash/Art;->current(") && hook2 < smali.indexOf("MediaMetadata$Builder;->build()", hook2));
-        assertTrue(hook2 < smali.indexOf(".method private toSetSessionMetadataTitle("));
-        assertEquals(-1, smali.indexOf(call, hook2 + 1));
         // Station DAB+ : aucune recherche RadioDNS par fréquence FM
         String fm = new String(Files.readAllBytes(new File("../helper/src/app/mg4dash/radiodash/FmLogo.java").toPath()), "UTF-8");
         assertTrue(fm.indexOf("if (khz <= 0) return null;") < fm.indexOf("String host = radioDnsName(khz, pi, cc);"));

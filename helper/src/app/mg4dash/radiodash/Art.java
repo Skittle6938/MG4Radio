@@ -1,11 +1,13 @@
 package app.mg4dash.radiodash;
 
 import android.content.Context;
+import android.database.ContentObserver;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 import android.util.LruCache;
 
@@ -16,6 +18,7 @@ import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Images DAB+ d'une station. Une station en envoie de deux sortes, par deux canaux distincts :
@@ -31,6 +34,8 @@ import java.util.Map;
  * propriétaire, 15/12/2026), sinon le nom seul.
  * Logo : celui de la collection de logos, la même base que la FM (FmLogo, en général le vrai logo de la station), avant
  * celui que la station diffuse (SPI), qui ne sert qu'en attendant ou à défaut (choix du propriétaire, 14/12/2026).
+ * MG4Dash reçoit ce logo comme une pochette, déjà posé sur son fond (cover), et non marqué « logo » comme en FM (demande
+ * du propriétaire, 22/12/2026).
  *
  * Branché dans le smali : DabTunerCallback.onDabSlideShowChanged → live() ; RadioMBService.toSetSessionMetadataDabBitmap
  * → session() ; RadioMBService.toSetSessionMetadataDabTitle → current().
@@ -74,11 +79,11 @@ public final class Art {
                     liveBitmap = incoming;
                 }
                 service = new WeakReference<Object>(svc);
+                logoOut = false;
                 main.removeCallbacks(expire);
                 main.postDelayed(expire, SLIDE_TTL + 1000);
                 return incoming;
             }
-            service = new WeakReference<Object>(svc);
             Bitmap b = current(svc, station);
             if (b != incoming) Log.i(TAG, "image DAB+ " + sid + " : " + (b == null ? "aucune" : b == liveBitmap ? "diaporama" : "logo ou diaporama en cache"));
             return b;
@@ -88,33 +93,89 @@ public final class Art {
         }
     }
 
-    /** Session média : voir forPlayer (la même règle que le lecteur de la radio). */
+    /** Session média (c est son service) : voir forPlayer, la même règle que le lecteur de la radio ; un logo par cover. */
     public static Bitmap current(Context c, Object station) {
         if (c == null || station == null) return null;
+        service = new WeakReference<Object>(c);
         try { Stations.label(station); } catch (Throwable ignored) { }
-        return forPlayer(c, sid(station));
+        Bitmap b = forPlayer(c, sid(station));
+        logoOut = isLogo(b);
+        if (!logoOut) return b;
+        watchTheme(c);
+        try { return cover(b, Palette.panel(c)); } catch (Throwable t) {
+            Log.w(TAG, "image DAB+ (logo) : " + t);
+            return b;
+        }
     }
 
     /** Cinq minutes après la dernière image du diaporama : la session repasse au logo, sinon garde cette image (forPlayer). */
     private static final Runnable expire = new Runnable() {
-        @Override public void run() {
-            Object svc = service.get();
-            if (svc == null) return;
-            try {
-                Field f = svc.getClass().getDeclaredField("mRadioDabStation");
-                f.setAccessible(true);
-                Object st = f.get(svc);
-                if (st == null) return;
-                Method m = svc.getClass().getDeclaredMethod("toSetSessionMetadataDabBitmap",
-                        Class.forName("com.android.car.radio.service.RadioDabStation"), Bitmap.class);
-                m.setAccessible(true);
-                Log.i(TAG, "diaporama DAB+ de plus de 5 min : image de la session remise à jour");
-                m.invoke(svc, st, null);
-            } catch (Throwable t) {
-                Log.w(TAG, "fin du diaporama DAB+ : " + t);
-            }
-        }
+        @Override public void run() { republish("diaporama de plus de 5 min"); }
     };
+
+    /** Station écoutée en DAB+ : l'image de la session est choisie de nouveau, sans attendre le prochain envoi de la radio. */
+    private static void republish(String why) {
+        Object svc = service.get();
+        if (svc == null) return;
+        try {
+            Field f = svc.getClass().getDeclaredField("mRadioDabStation");
+            f.setAccessible(true);
+            Object st = f.get(svc);
+            if (st == null) return;
+            Method m = svc.getClass().getDeclaredMethod("toSetSessionMetadataDabBitmap",
+                    Class.forName("com.android.car.radio.service.RadioDabStation"), Bitmap.class);
+            m.setAccessible(true);
+            Log.i(TAG, "image DAB+ de la session remise à jour : " + why);
+            m.invoke(svc, st, null);
+        } catch (Throwable t) {
+            Log.w(TAG, "image DAB+ (" + why + ") : " + t);
+        }
+    }
+
+    // ── Logo publié comme une pochette ───────────────────────────────────────
+
+    /**
+     * Logo d'une station DAB+ tel que la session le donne : posé sur son fond (LogoBack, comme dans le lecteur) et sans la
+     * marque « logo » de la FM. La carte média de MG4Dash le montre donc d'emblée en grand, puis l'image du diaporama à sa
+     * place (demande du propriétaire, 22/12/2026). Marqué comme en FM, il passait en petit en haut à droite à chaque
+     * changement de station, puis en grand : dès que le texte de la station arrive, la radio republie la même image, sans
+     * marque (RadioMBService$4.setSessionMetadataDabArtist, code d'origine). Un logo très large est centré dans un carré.
+     */
+    static Bitmap cover(Bitmap logo, int theme) {
+        synchronized (covers) {
+            Object[] known = covers.get(logo);
+            if (known != null && (Integer) known[0] == theme && !((Bitmap) known[1]).isRecycled()) return (Bitmap) known[1];
+        }
+        int w = logo.getWidth(), h = logo.getHeight(), height = LogoBack.coverHeight(w, h);
+        Bitmap out = Bitmap.createBitmap(w, height, Bitmap.Config.ARGB_8888);
+        out.eraseColor(LogoBack.backing(Immersive.shapeOf(logo), theme));
+        new android.graphics.Canvas(out).drawBitmap(logo, 0, (height - h) / 2, null);
+        int[] px = new int[w * height];
+        out.getPixels(px, 0, w, 0, 0, w, height);
+        LogoBack.asCover(px, w, height);
+        out.setPixels(px, 0, w, 0, 0, w, height);
+        synchronized (covers) { covers.put(logo, new Object[]{theme, out}); }
+        return out;
+    }
+    /** Une image publiée par logo en mémoire (clé faible : elle part avec le logo), avec le thème pour lequel elle est faite. */
+    private static final Map<Bitmap, Object[]> covers = new WeakHashMap<>();
+    /** La dernière image publiée en DAB+ est un logo : son fond suit le thème. */
+    private static volatile boolean logoOut;
+
+    /** Thème de MG4Dash changé (phares, réglage) : le fond du logo publié suit, même si l'écran de la radio est fermé. */
+    private static void watchTheme(Context c) {
+        if (themeWatched) return;
+        themeWatched = true;
+        try {
+            c.getApplicationContext().getContentResolver().registerContentObserver(
+                    Settings.Global.getUriFor("mg4dash_theme"), false, new ContentObserver(main) {
+                        @Override public void onChange(boolean selfChange) { themeChanged(); }
+                    });
+        } catch (Throwable t) { Log.w(TAG, "image DAB+ (thème) : " + t); }
+    }
+    private static boolean themeWatched;
+
+    static void themeChanged() { if (logoOut) refresh(); }
 
     // ── Choix de l'image ─────────────────────────────────────────────────────
 
@@ -153,27 +214,17 @@ public final class Art {
             Field f = svc.getClass().getDeclaredField("mRadioDabStation");
             f.setAccessible(true);
             if (sid(f.get(svc)) != sid) return;
-            main.removeCallbacks(refresh);
-            main.post(refresh);
+            refresh();
         } catch (Throwable t) { Log.w(TAG, "logo DAB+ arrivé : " + t); }
     }
-    private static final Runnable refresh = new Runnable() { @Override public void run() { expire.run(); } };
 
-    /**
-     * RadioMBService.toSetSessionMetadataDabBitmap, juste avant build() : dit à MG4Dash que l'image publiée est un logo
-     * (téléchargé ou diffusé par la station : à traiter comme en FM, voir isLogo), ou retire la marque pour une image du
-     * diaporama.
-     */
-    public static void kind(Context svc, Object builder) {
-        try {
-            if (!(builder instanceof android.media.MediaMetadata.Builder)) return;
-            Field f = svc.getClass().getDeclaredField("mBitmap");
-            f.setAccessible(true);
-            Object b = f.get(svc);
-            ((android.media.MediaMetadata.Builder) builder).putString(FmLogo.KIND_KEY,
-                    b instanceof Bitmap && isLogo((Bitmap) b) ? "logo" : null);
-        } catch (Throwable t) { Log.w(TAG, "image DAB+ (genre) : " + t); }
+    private static void refresh() {
+        main.removeCallbacks(refreshed);
+        main.post(refreshed);
     }
+    private static final Runnable refreshed = new Runnable() {
+        @Override public void run() { republish("logo arrivé ou thème changé"); }
+    };
 
     /**
      * Case de la liste : logo (stationLogo), sinon la dernière image du diaporama quel que soit son âge (beaucoup de
@@ -187,8 +238,8 @@ public final class Art {
 
     /**
      * Vrai si cette image est un logo, téléchargé (collection, comme en FM) ou diffusé par la station (SPI), et non une
-     * image du diaporama : le lecteur, les cases et MG4Dash (marque « logo ») le traitent comme un logo FM (le
-     * propriétaire, 15/12/2026 : « tout traité comme ce qui est fait par la FM »).
+     * image du diaporama : le lecteur et les cases le traitent comme un logo FM (le propriétaire, 15/12/2026 : « tout
+     * traité comme ce qui est fait par la FM »), et la session le publie sur son fond (cover).
      */
     static boolean isLogo(Bitmap b) {
         if (b == null) return false;

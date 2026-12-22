@@ -58,8 +58,9 @@ import java.util.regex.Pattern;
  *
  * Données 4G : seulement la station écoutée, une fois arrêté dessus ({@link #SETTLE_MS}), un logo de 200 Ko au plus,
  * gardé sur la mémoire (cache de 10 Mo au plus) ; un échec est gardé 14 jours pour ne pas réessayer à chaque passage.
- * Le logo va à MG4Dash par la session média (ALBUM_ART + « radiodash.art_kind » = « logo »), voir
- * /mnt/project-files/logos-fm/plan-commun.md. Une réponse arrivée après un changement de station est jetée.
+ * En FM, le logo va à MG4Dash par la session média (ALBUM_ART + « radiodash.art_kind » = « logo »), voir
+ * /mnt/project-files/logos-fm/plan-commun.md ; en DAB+, comme une pochette, sans cette marque (Art.cover). Une réponse
+ * arrivée après un changement de station est jetée.
  *
  * Branché dans le smali : RadioService$InternalRadioCallback.onRdsMainInfoChanged → rds() ;
  * RadioMBService.toSetSessionMetadataTitle → meta().

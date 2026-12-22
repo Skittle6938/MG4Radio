@@ -52,6 +52,44 @@ final class LogoBack {
         return meanRatio(s.edge, WHITE) >= meanRatio(s.edge, BLACK) ? WHITE : BLACK;
     }
 
+    // ── Logo publié à MG4Dash comme une pochette (DAB+, voir Art.cover) ───────
+
+    /** Hauteur de l'image publiée : un carré pour un logo plus large que 4/3 (bannière de 112 × 32), sinon la sienne. */
+    static int coverHeight(int w, int h) { return w * 3 > h * 4 ? w : h; }
+
+    /** Bleu posé sur un point presque noir : assez pour ne plus compter comme noir, trop peu pour se voir. */
+    static final int NOT_BLACK = 40;
+
+    /**
+     * Retouche invisible d'un logo posé sur son fond (points opaques rangés ligne par ligne), pour qu'il passe tel quel
+     * les contrôles que MG4Dash fait sur une pochette, dans toutes ses versions :
+     *  - bandes noires du haut et du bas retirées, l'image agrandie d'autant (MediaStyle.cropBars) : sur un fond presque
+     *    noir, un logo large remplirait la carte, derrière les textes. Première et dernière lignes un peu bleues ;
+     *  - image presque toute noire écartée (MediaStyle.isBlank) : la première ligne suffit aussi ;
+     *  - image d'une seule couleur à sept endroits écartée (MediaHub.blank, pour les vignettes vides du Bluetooth) : le
+     *    cas d'un logo large qui laisse voir son fond en son milieu. Un seul de ces points décalé.
+     */
+    static void asCover(int[] px, int w, int h) {
+        for (int x = 0, last = (h - 1) * w; x < w; x++) {
+            px[x] = notBlack(px[x]);
+            px[last + x] = notBlack(px[last + x]);
+        }
+        int centre = px[h / 2 * w + w / 2];
+        int[][] points = {{w / 4, h / 4}, {3 * w / 4, h / 4}, {w / 4, 3 * h / 4}, {3 * w / 4, 3 * h / 4}, {w / 2, h / 4}, {w / 2, 3 * h / 4}};
+        for (int[] p : points) if (!close(px[p[1] * w + p[0]], centre)) return;
+        int blue = centre & 0xFF;
+        px[h / 4 * w + w / 4] = (centre & 0xFFFFFF00) | (blue < 128 ? blue + 16 : blue - 16);
+    }
+
+    private static int notBlack(int c) {
+        return ((c >> 16) & 0xFF) > 28 || ((c >> 8) & 0xFF) > 28 || (c & 0xFF) > 28 ? c : (c & 0xFFFFFF00) | NOT_BLACK;
+    }
+
+    private static boolean close(int a, int b) {
+        return Math.abs(((a >> 16) & 0xFF) - ((b >> 16) & 0xFF)) < 8 && Math.abs(((a >> 8) & 0xFF) - ((b >> 8) & 0xFF)) < 8
+                && Math.abs((a & 0xFF) - (b & 0xFF)) < 8;
+    }
+
     /** Cadre des points visibles (alpha > 0) : {x0, y0, x1, y1} ; null s'il n'y en a aucun. */
     static int[] box(int[] px, int w, int h) {
         int x0 = w, y0 = h, x1 = -1, y1 = -1;

@@ -196,8 +196,8 @@ public class LogoBackTest {
      * Le propriétaire, 15/12/2026 : « soit l'image DAB, soit l'icône de la liste », « tout traité comme ce qui est fait
      * par la FM », et sans logo FM garder l'image DAB même de plus de 5 minutes. Le lecteur prend la même image que la
      * session (forPlayer, puis l'ordre de la case : logo FM, logo diffusé, dernière image même ancienne) ; un logo, qu'il
-     * vienne de la collection ou de la station, est posé sur son fond dans le lecteur, sur son fond uni dans les cases, et
-     * marqué « logo » pour MG4Dash.
+     * vienne de la collection ou de la station, est posé sur son fond dans le lecteur et sur son fond uni dans les cases ;
+     * pour MG4Dash, voir DabCoverTest.
      */
     @Test public void dabLogosAreTreatedAsFmLogos() throws Exception {
         String rd = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
@@ -218,7 +218,6 @@ public class LogoBackTest {
         String isLogo = art.substring(g, art.indexOf("\n    }\n", g));
         assertTrue(isLogo.contains("if (FmLogo.isLogo(b)) return true;"));
         assertTrue(isLogo.contains("logos.snapshot().values()"));   // logo diffusé (SPI), gardé par Art.logo
-        assertTrue(art.contains("b instanceof Bitmap && isLogo((Bitmap) b) ? \"logo\" : null);"));
         String imm = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Immersive.java").toPath()), "UTF-8");
         assertTrue(imm.contains("if (art != null && !fm && !onBacking(art) && isBlank(art)) art = null;"));
     }

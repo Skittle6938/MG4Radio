@@ -296,6 +296,24 @@ public final class Palette {
         return apply(v);
     }
 
+    /**
+     * Couleur de panneau du thème publié par MG4Dash en ce moment (celle que map donne à 0xFF12161F), pour le service de
+     * la radio : il en a besoin même quand l'écran n'a jamais été ouvert. Ne change rien aux couleurs de l'écran : c'est
+     * load qui doit voir la nouvelle valeur, pour le faire redessiner.
+     */
+    static int panel(Context c) {
+        String v = null;
+        try { v = Settings.Global.getString(c.getContentResolver(), "mg4dash_theme"); } catch (Throwable ignored) {}
+        return panelOf(v);
+    }
+
+    static int panelOf(String v) {
+        if (v == null) return 0xFF000000 | ORIG[3];
+        String[] p = v.split(",");
+        boolean light = p.length > 2 && "1".equals(p[2].trim());
+        return 0xFF000000 | (light ? BG_LIGHT : BG)[id(p, 0, BG.length, DEFAULT_BG)][3];
+    }
+
     /** Applique la valeur de mg4dash_theme ("fond,boutons,clair,…", null = thème d'origine) ; true si elle a changé. */
     static boolean apply(String v) {
         // Sans MG4Dash (réglage absent) : les couleurs d'origine de Radio Dash, rien n'est remplacé

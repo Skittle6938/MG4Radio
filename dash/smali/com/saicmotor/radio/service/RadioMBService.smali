@@ -1080,9 +1080,6 @@
 
     .line 621
     :goto_3
-    # Radio Dash : marque « radiodash.art_kind » = « logo » quand l'image publiée est un logo téléchargé (comme en FM)
-    invoke-static {p0, p2}, Lapp/mg4dash/radiodash/Art;->kind(Landroid/content/Context;Ljava/lang/Object;)V
-
     iget-object p1, p0, Lcom/saicmotor/radio/service/RadioMBService;->mSession:Landroid/media/session/MediaSession;
 
     if-eqz p1, :cond_6
@@ -1348,9 +1345,6 @@
     iput-object p1, p0, Lcom/saicmotor/radio/service/RadioMBService;->mBitmap:Landroid/graphics/Bitmap;
 
     invoke-virtual {v6, v0, p1}, Landroid/media/MediaMetadata$Builder;->putBitmap(Ljava/lang/String;Landroid/graphics/Bitmap;)Landroid/media/MediaMetadata$Builder;
-
-    # Radio Dash : marque « radiodash.art_kind » = « logo » quand cette image est un logo téléchargé (comme en FM)
-    invoke-static {p0, v6}, Lapp/mg4dash/radiodash/Art;->kind(Landroid/content/Context;Ljava/lang/Object;)V
 
     .line 688
     iget-object p1, p0, Lcom/saicmotor/radio/service/RadioMBService;->mSession:Landroid/media/session/MediaSession;
