@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
 public class TranslationsTest {
     /** Langues de MG4Dash (res/values-*) : le dock y est traduit, ailleurs il reste en anglais comme celui de MG4Dash. */
     private static final Set<String> DASH_LANGUAGES = new HashSet<>(Arrays.asList("en", "fr", "de", "es", "it", "nl", "cs", "tr"));
-    private static final int TEXTS = 59, DOCK = 6;
+    private static final int TEXTS = 61, DOCK = 6;
     /** Mêmes mots qu'en anglais, voulus : marque, mot de la langue, ou nom du bouton de la radio. */
     private static final Set<String> SAME_AS_ENGLISH = new HashSet<>(Arrays.asList(
             "it:0", "fr:9", "da:10", "nl:17", "cs:17", "hr:17", "hu:17", "lt:17", "lv:17", "pl:17", "sk:17", "sr:17",
@@ -80,9 +80,9 @@ public class TranslationsTest {
     }
 
     @Test public void theWordsOfTheHintsAreTheWordsOfTheButtons() {
-        // Les aides citent « Toutes les stations » (8) et « Scan » (9) : mêmes mots que les boutons, dans chaque langue
+        // Les aides citent « Toutes » (59) et « Scan » (9) : mêmes mots que les boutons, dans chaque langue
         for (String[] row : Texts.I18N) {
-            String all = row[8 + 1], scan = row[9 + 1];
+            String all = row[59 + 1], scan = row[9 + 1];
             assertTrue(row[0] + " aide 6", row[6 + 1].contains(all));
             assertTrue(row[0] + " aide 14", row[14 + 1].contains(scan));
             assertTrue(row[0] + " aide 15", row[15 + 1].contains(all) && row[15 + 1].contains(scan));

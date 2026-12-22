@@ -148,7 +148,7 @@ public final class Art {
         }
         int w = logo.getWidth(), h = logo.getHeight(), height = LogoBack.coverHeight(w, h);
         Bitmap out = Bitmap.createBitmap(w, height, Bitmap.Config.ARGB_8888);
-        out.eraseColor(LogoBack.backing(Immersive.shapeOf(logo), theme));
+        out.eraseColor(LogoBack.backing(Pixels.shapeOf(logo), theme));
         new android.graphics.Canvas(out).drawBitmap(logo, 0, (height - h) / 2, null);
         int[] px = new int[w * height];
         out.getPixels(px, 0, w, 0, 0, w, height);
@@ -188,7 +188,7 @@ public final class Art {
     static Bitmap forPlayer(Context c, long sid) {
         if (sid <= 0) return null;
         Bitmap s = slide(c, sid);
-        if (s != null && !Immersive.isBlank(s)) return s;
+        if (s != null && !Pixels.isBlank(s)) return s;
         return forTile(c, sid);
     }
 

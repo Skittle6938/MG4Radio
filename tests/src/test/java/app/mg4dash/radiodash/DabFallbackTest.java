@@ -363,14 +363,13 @@ public class DabFallbackTest {
     }
 
     /**
-     * L'interrupteur est dans la page de réglages de la radio (roue dentée, onglet DAB+), plus dans l'en-tête des
-     * stations (demande du propriétaire, 15/12/2026 : « au lieu de sur la page principale »).
+     * L'interrupteur est dans la page de réglages de la radio (onglet DAB+), pas sur l'écran principal
+     * (demande du propriétaire, 15/12/2026 : « au lieu de sur la page principale »).
      */
     @Test public void switchInTheSettingsPage() throws Exception {
         String dash = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
         assertFalse(dash.contains("fallbackSwitch"));
         assertFalse(dash.contains("DabFallback.setOn"));
-        assertTrue(dash.contains("box.addView(row, new FrameLayout.LayoutParams(-1, -1));"));
         String page = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RdsPage.java").toPath()), "UTF-8");
         assertTrue(page.contains("@Override public boolean on() { return DabFallback.isOn(a); }"));
         assertTrue(page.contains("@Override public void flip() { DabFallback.setOn(a, !DabFallback.isOn(a)); }"));

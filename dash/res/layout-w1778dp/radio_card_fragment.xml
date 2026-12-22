@@ -20,11 +20,10 @@
         </RelativeLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
 
-    <!-- Barre de favoris unique (stations en favori + images), 3 colonnes, remplie par RadioDash -->
-    <LinearLayout android:orientation="vertical" android:layout_width="fill_parent" android:layout_height="fill_parent">
-        <TextView android:textSize="17.0sp" android:textColor="#FF8A94A6" android:letterSpacing="0.12" android:fontFamily="sans-serif-medium" android:textAllCaps="true" android:tag="rd_favs_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18.0dip" android:layout_marginStart="22.0dip" android:layout_marginBottom="10.0dip" android:text="@string/radio_favorite_list_bar_title" />
-        <ScrollView android:scrollbars="none" android:overScrollMode="never" android:layout_width="fill_parent" android:layout_height="0.0dip" android:layout_weight="1.0" android:paddingStart="12.0dip" android:paddingEnd="12.0dip" android:clipToPadding="false">
+    <!-- Volet des stations (Favoris ou Toutes) : grille remplie par RadioDash.renderFavorites -->
+    <FrameLayout android:tag="rd_stations" android:layout_width="fill_parent" android:layout_height="fill_parent">
+        <ScrollView android:scrollbars="none" android:overScrollMode="never" android:layout_width="fill_parent" android:layout_height="fill_parent" android:padding="20.0dip">
             <LinearLayout android:orientation="vertical" android:tag="rd_favs_grid" android:layout_width="fill_parent" android:layout_height="wrap_content" />
         </ScrollView>
-    </LinearLayout>
+    </FrameLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

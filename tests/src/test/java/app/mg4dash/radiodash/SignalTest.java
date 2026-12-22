@@ -137,37 +137,28 @@ public class SignalTest {
         assertFalse(body.contains("state("));
         assertFalse(body.contains("Settings"));
         String dash = read("helper/src/app/mg4dash/radiodash/RadioDash.java");
-        assertTrue(dash.contains("boolean dab = shownBand(a) == 4;\n        Reception.viewing(dab && resumed);"));
+        assertTrue(dash.contains("Reception.viewing(shownBand(a) == 4 && resumed);"));
         assertTrue(dash.contains("Reception.viewing(false);"));
         // radio en arrière-plan : un rafraîchissement posté après onPause ne relance ni la boucle ni la lecture (m3)
         assertTrue(dash.contains("current = a;\n        resumed = true;"));
         assertTrue(dash.contains("resumed = false;\n        main.removeCallbacks(tick);"));
         assertTrue(dash.contains("if (a == null || !resumed) return;"));
-        // antenne, nom et « Non reçue » cherchés dans le lecteur, pas dans la liste DAB+ d'origine posée à côté (m4)
-        assertTrue(dash.contains("View icon = byName(player, a, \"iv_radio_dab_type\");"));
-        assertTrue(dash.contains("View name = byName(player, a, \"tv_dab_radio_ensemble_name\");"));
-        assertTrue(dash.contains("View lost = player.findViewWithTag(\"rd_signal_lost\");"));
-        assertTrue(dash.contains("dabInfo(a);\n                signal(a);"));
-        // « Non reçue » dans la langue de la voiture (Texts, texte 18)
+        // le multiplex est écrit avant que le lecteur et la rangée du bas soient mis à jour
+        String tick = dash.substring(dash.indexOf("private static final Runnable tick"), dash.indexOf("main.postDelayed(this, 2000);"));
+        int multiplex = tick.indexOf("dabInfo(a);"), reading = tick.indexOf("Reception.viewing("), shown = tick.indexOf("show(a, shownBand(a));");
+        assertTrue(multiplex > 0 && reading > multiplex && shown > reading);
+        // station perdue : « Non reçue » (Texts, texte 18) remplace son texte, en rouge, sur un volet comme sur une image
         assertEquals("Not received", Texts.tr(java.util.Locale.ENGLISH, 18));
         assertEquals("Non reçue", Texts.tr(java.util.Locale.FRENCH, 18));
         assertEquals("Kein Empfang", Texts.tr(java.util.Locale.GERMAN, 18));
-        assertTrue(dash.contains("tr(18)"));
-        // Dans les deux lecteurs DAB+ : le texte « Non reçue » après le multiplex, qui ne le pousse pas hors de l'écran
-        for (String f : new String[]{"radio_dab_fragment", "radio_dab_fragment_right"}) {
-            String xml = read("dash/res/layout-w1778dp/" + f + ".xml");
-            int name = xml.indexOf("@id/tv_dab_radio_ensemble_name"), lost = xml.indexOf("android:tag=\"rd_signal_lost\"");
-            assertTrue(f, name > 0 && lost > name);
-            String line = xml.substring(xml.lastIndexOf('\n', name), xml.indexOf('\n', name));
-            // à la taille de son texte avec un poids : en largeur 0, un nouveau texte (« · 6D ») restait coupé (M1)
-            assertTrue(f, line.contains("android:layout_width=\"wrap_content\" android:layout_weight=\"1.0\""));
-            assertFalse(f, line.contains("android:layout_width=\"0.0dip\""));
-            assertTrue(f, line.contains("android:ellipsize=\"end\""));
-            String row = xml.substring(xml.lastIndexOf("<LinearLayout", name), name);
-            assertTrue(f, row.contains("android:layout_width=\"wrap_content\""));
-        }
-        // Le blanc posé sur l'image (Immersive) laisse « Non reçue » en rouge
-        String imm = read("helper/src/app/mg4dash/radiodash/Immersive.java");
-        assertTrue(imm.contains("!\"rd_signal_lost\".equals(t.getTag())"));
+        assertTrue(dash.contains("boolean lost = known && air[0] == Signal.LOST;"));
+        assertTrue(dash.contains("lost ? tr(18) : known ? said(page, a, \"tv_dab_frequency_name\") : \"\", lost,"));
+        String player = read("helper/src/app/mg4dash/radiodash/Player.java");
+        assertTrue(player.contains("int color = !lost ? soft : cover ? 0xFFFF6B6B : Skin.lost;"));
+        // barres : dans la rangée du bas (« Favoris »), à côté du nom dans « Toutes » ; orange quand la réception faiblit,
+        // aucune barre tant que rien n'est mesuré
+        assertTrue(dash.contains("all && known && air[0] != Signal.UNKNOWN ? air[1] : -1, air[0] == Signal.WEAK ? Signal.WEAK_COLOR : 0"));
+        assertTrue(dash.contains("row.bars = air[0] == Signal.UNKNOWN ? -1 : air[1];"));
+        assertTrue(dash.contains("row.barsOn = air[0] == Signal.WEAK ? Signal.WEAK_COLOR : 0;"));
     }
 }

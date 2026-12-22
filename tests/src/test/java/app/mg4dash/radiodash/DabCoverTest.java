@@ -164,18 +164,29 @@ public class DabCoverTest {
 
     // ── Fond ──
 
-    /** Le service lit lui-même le thème : même couleur que le lecteur, et les couleurs de l'écran ne changent pas. */
+    /** Fond du thème choisi, calculé comme l'écran le fait (Palette) : le service, lui, le lit sans écran (Palette.panelOf). */
+    private static int themeBack() { return 0xFF000000 | Palette.map(0xFF12161F); }
+
+    /** Le logo sur son fond, sans la retouche que la carte de MG4Dash demande (Art.cover). */
+    private static Bitmap bare(Bitmap logo) {
+        int w = logo.getWidth(), back = LogoBack.backing(Pixels.shapeOf(logo), themeBack());
+        int[] px = logo.pixels().clone();
+        for (int i = 0; i < px.length; i++) if (px[i] >>> 24 == 0) px[i] = back;
+        return Bitmap.of(px, w);
+    }
+
+    /** Le service lit lui-même le thème : même couleur que l'écran, et les couleurs de l'écran ne changent pas. */
     @Test public void theBackgroundIsThePlayersEvenWithTheScreenClosed() {
         String[] themes = {null, "", "abc", "0,0", "1,23,1,0,1", "99,3,1"};
         List<String> all = new ArrayList<>(Arrays.asList(themes));
         for (int i = 0; i < 24; i++) { all.add(i + ",0,0,1"); all.add(i + ",0,1,1"); }
         for (String v : all) {
             Palette.apply("7,7,0");
-            int before = Immersive.themeBack();
+            int before = themeBack();
             int panel = Palette.panelOf(v);
-            assertEquals(before, Immersive.themeBack());
+            assertEquals(before, themeBack());
             Palette.apply(v);
-            assertEquals(v, Immersive.themeBack(), panel);
+            assertEquals(v, themeBack(), panel);
         }
         assertEquals(ORIGINAL, Palette.panel(car.app));   // réglage illisible : les couleurs d'origine
     }
@@ -237,8 +248,8 @@ public class DabCoverTest {
         int saved = 0;
         for (int i = 0; i < 24; i++) for (int light = 0; light < 2; light++) for (int k = 0; k < 6; k++) {
             Palette.apply(i + ",0," + light);
-            Bitmap logo = random(r), bare = Immersive.opaque(logo);
-            assertShownWhole("thème " + i + (light == 1 ? " clair" : "") + ", logo " + k, Art.cover(logo, Immersive.themeBack()));
+            Bitmap logo = random(r), bare = bare(logo);
+            assertShownWhole("thème " + i + (light == 1 ? " clair" : "") + ", logo " + k, Art.cover(logo, themeBack()));
             if (DashCard.dropped(bare) || DashCard.cropped(bare) > 0) saved++;
         }
         assertTrue("sans la retouche, la carte en écarterait ou en agrandirait : " + saved, saved > 20);
@@ -259,7 +270,7 @@ public class DabCoverTest {
         for (int k = 0; k < 200; k++) {
             Palette.apply(r.nextInt(24) + ",0," + r.nextInt(2));
             Bitmap logo = random(r);
-            int[] shown = Art.cover(logo, Immersive.themeBack()).pixels(), bare = Immersive.opaque(logo).pixels();
+            int[] shown = Art.cover(logo, themeBack()).pixels(), bare = bare(logo).pixels();
             int inside = 0;
             for (int i = 0; i < shown.length; i++) {
                 if (shown[i] == bare[i]) continue;

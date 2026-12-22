@@ -56,7 +56,7 @@ public class PaletteTest {
         assertEquals("bouton appuyé : action assombrie à 70 %", 0xFFA02725, Palette.map(0xFF1A5CCC));
         assertEquals("textes blancs en mode sombre", WHITE, Palette.map(WHITE));
         assertEquals("couleur inconnue inchangée", 0xFF123456, Palette.map(0xFF123456));
-        assertEquals(0xFFE53935, Palette.starColor());
+        assertEquals(0xFFE53935, Palette.accent());
     }
 
     @Test public void alphaIsKept() {

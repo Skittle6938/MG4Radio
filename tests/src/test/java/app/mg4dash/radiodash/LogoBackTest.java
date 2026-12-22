@@ -1,8 +1,8 @@
 package app.mg4dash.radiodash;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -140,85 +140,84 @@ public class LogoBackTest {
         assertEquals(0, LogoBack.along(3, 2).length);
     }
 
+    /** Cadre des points visibles : un logo entouré de vide se dessine aussi grand que les autres, dans les cases et le lecteur. */
+    @Test public void theVisibleFrameIsKept() throws Exception {
+        int[] px = canvas();
+        rect(px, 30, 45, 89, 70, RED);
+        assertArrayEquals(new int[]{30, 45, 89, 70}, shape(px).box);
+        assertNull(shape(canvas()).box);
+        assertTrue(read("Tile").contains("if (s.box != null) from.set(s.box[0], s.box[1], s.box[2] + 1, s.box[3] + 1);"));
+        assertTrue(read("Player").contains("if (s.box != null) logoFrom.set(s.box[0], s.box[1], s.box[2] + 1, s.box[3] + 1);"));
+    }
+
+    private static String read(String type) throws Exception {
+        return new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/" + type + ".java").toPath()), "UTF-8");
+    }
+
+    /** Corps d'une méthode, de sa signature à son accolade fermante. */
+    private static String body(String src, String signature) {
+        int at = src.indexOf(signature);
+        assertTrue(signature, at >= 0);
+        return src.substring(at, src.indexOf("\n    }\n", at));
+    }
+
     /** Branchements : le lecteur pose ses logos avec LogoBack et le thème de Dash, et ne garde plus de vieille pochette. */
     @Test public void playerUsesTheRule() throws Exception {
-        String imm = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Immersive.java").toPath()), "UTF-8");
-        assertTrue(imm.contains("int bg = LogoBack.backing(shapeOf(logo), theme);"));
-        assertTrue(imm.contains("return 0xFF000000 | Palette.map(0xFF12161F);"));
-        assertEquals(2, imm.split("edgeOf\\(art, ", -1).length - 1);   // image posée et prolongement recalculé
-        assertFalse(imm.contains("DARK_LOGO"));
-        String art = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Art.java").toPath()), "UTF-8");
-        int at = art.indexOf("static Bitmap forPlayer(");
-        String player = art.substring(at, art.indexOf("\n    }\n", at));
+        String logo = body(read("Player"), "private void logo(int w) {");
+        assertTrue(logo.contains("LogoBack.Shape s = Pixels.shapeOf(art);"));
+        assertTrue(logo.contains("cardColor = LogoBack.backing(s, dark == Pixels.CARD_DARK ? Skin.darkBack : Skin.lightBack);"));
         // Image du diaporama de moins de 5 min (pas toute noire), sinon l'image de la case (15/12/2026)
-        assertTrue(player.indexOf("Bitmap s = slide(c, sid);") < player.indexOf("if (s != null && !Immersive.isBlank(s)) return s;"));
-        assertTrue(player.indexOf("if (s != null && !Immersive.isBlank(s)) return s;") < player.indexOf("return forTile(c, sid);"));
+        String player = body(read("Art"), "static Bitmap forPlayer(");
+        int slide = player.indexOf("Bitmap s = slide(c, sid);"), fresh = player.indexOf("if (s != null && !Pixels.isBlank(s)) return s;");
+        assertTrue(slide >= 0 && slide < fresh && fresh < player.indexOf("return forTile(c, sid);"));
     }
 
     /**
-     * Un logo continue à gauche dans la couleur de son fond : aucun fondu ne voile sa gauche (15/12/2026, bande sombre
-     * qui partait du bord du logo sur les logos qui ne sont pas des plaques). Une pochette plus étroite que le panneau
-     * garde son fondu.
+     * Un logo n'est jamais voilé ni fondu (15/12/2026, bande sombre qui partait du bord du logo) : il est dessiné tel quel
+     * sur sa carte. Le voile et le fondu ne servent que dans l'image de la station.
      */
     @Test public void noFadeOverALogo() throws Exception {
-        assertFalse(Immersive.fadeShown(true, 400, 1000));
-        assertFalse(Immersive.fadeShown(true, 1000, 1000));
-        assertTrue(Immersive.fadeShown(false, 400, 1000));
-        assertFalse(Immersive.fadeShown(false, 1000, 1000));
-        String imm = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Immersive.java").toPath()), "UTF-8");
-        assertTrue(imm.contains("fade.setVisibility(fadeShown(onBacking(art), imgW, w) ? View.VISIBLE : View.GONE);"));
-        assertFalse(imm.contains("fade.setVisibility(View.VISIBLE"));   // aucun autre endroit n'allume le fondu
-        assertFalse(imm.contains("fade.setVisibility(imgW"));
-        assertTrue(imm.contains("return backOf.containsKey(art);"));
+        String player = read("Player");
+        assertTrue(player.contains("if (kind == LOGO) c.drawBitmap(art, logoFrom, logoAt, pic);"));
+        String render = body(player, "private static Bitmap render(");
+        assertEquals(player.split("new LinearGradient\\(", -1).length, render.split("new LinearGradient\\(", -1).length);
+        assertEquals(player.split("render\\(art, ", -1).length, body(player, "private void cover(").split("render\\(art, ", -1).length);
+        assertTrue(player.contains("if (kind == COVER) cover(w, h);\n        else if (kind == LOGO) logo(w);"));
+        assertFalse(read("Tile").contains("Gradient("));
     }
 
     /**
-     * Thème clair avec le fond Noir (panneau blanc) : la recoloration du thème passe le blanc pur en foncé. Elle ne touche
-     * plus l'image du lecteur (fond et fondu de la couleur du fond du logo : bande sombre sur la gauche des logos qui ne
-     * sont pas des plaques, 15/12/2026), ni le bord des boutons en verre.
+     * Les couleurs du nouvel écran sont celles du thème : la recoloration de la radio d'origine n'y touche pas. Elle passait
+     * le blanc du fond d'un logo en foncé dans le thème clair (bande sombre à gauche des logos, 15/12/2026).
      */
     @Test public void themePassLeavesThePlayerImage() throws Exception {
-        String pal = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Palette.java").toPath()), "UTF-8");
-        int at = pal.indexOf("public static void recolor(View v) {");
-        assertTrue(at >= 0);
-        String head = pal.substring(at, pal.indexOf("try {", at));
-        assertTrue(head.contains("if (Immersive.TAG_HOLDER.equals(v.getTag())) return;"));
-        String imm = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Immersive.java").toPath()), "UTF-8");
-        assertTrue(imm.contains("holder.setTag(TAG_HOLDER);"));
-        assertTrue(imm.contains("container.findViewWithTag(TAG_HOLDER)"));
-        assertEquals(0x33, Immersive.GLASS_EDGE >>> 24);
-        assertNotEquals(0xFFFFFF, Immersive.GLASS_EDGE & 0xFFFFFF);
-        assertFalse(imm.contains("setStroke(1, 0x33FFFFFF)"));
-        assertFalse(imm.contains("star : 0x33FFFFFF"));
+        String pal = read("Palette");
+        String head = pal.substring(pal.indexOf("public static void recolor(View v) {"), pal.indexOf("try {", pal.indexOf("public static void recolor(View v) {")));
+        assertTrue(head.contains("if (Boolean.TRUE.equals(v.getTag(SKIP_RECOLOR_TAG))) return;"));
+        assertTrue(read("Player").contains("page.setTag(Palette.SKIP_RECOLOR_TAG, Boolean.TRUE);"));
+        assertTrue(read("BottomRow").contains("setTag(Palette.SKIP_RECOLOR_TAG, Boolean.TRUE);"));
+        assertTrue(body(read("RadioDash"), "private static boolean stationsPane(Activity a) {").contains("setTag(Palette.SKIP_RECOLOR_TAG, Boolean.TRUE);"));
     }
 
     /**
      * Le propriétaire, 15/12/2026 : « soit l'image DAB, soit l'icône de la liste », « tout traité comme ce qui est fait
      * par la FM », et sans logo FM garder l'image DAB même de plus de 5 minutes. Le lecteur prend la même image que la
      * session (forPlayer, puis l'ordre de la case : logo FM, logo diffusé, dernière image même ancienne) ; un logo, qu'il
-     * vienne de la collection ou de la station, est posé sur son fond dans le lecteur et sur son fond uni dans les cases ;
-     * pour MG4Dash, voir DabCoverTest.
+     * vienne de la collection ou de la station, est posé sur son fond dans le lecteur et dans les cases ; pour MG4Dash,
+     * voir DabCoverTest.
      */
     @Test public void dabLogosAreTreatedAsFmLogos() throws Exception {
-        String rd = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
-        int at = rd.indexOf("private static Bitmap playerArt(Activity a) {");
-        assertTrue(at > 0);
-        String body = rd.substring(at, rd.indexOf("\n    }\n", at));
-        assertTrue(body.contains("Bitmap b = Art.forPlayer(a, currentDabServiceId(a));"));
-        assertTrue(body.contains("return b != null && Art.isLogo(b) ? Immersive.opaque(b) : b;"));
-        assertFalse(rd.contains("private static Bitmap art;"));
-        assertTrue(rd.contains("if (b != null && Art.isLogo(b)) {"));   // case DAB+ : logo sur son fond uni, comme en FM
+        String rd = read("RadioDash"), art = body(rd, "private static void readArt(Activity a, int band, long station) {");
+        assertTrue(art.contains("Bitmap b = band == 4 ? Art.forPlayer(a, station) : band == 1 ? FmLogo.shown(a) : null;"));
+        assertTrue(art.contains("band != 4 || Art.isLogo(b) ? Player.LOGO : Pixels.isBlank(b) ? Player.NONE : Player.COVER;"));
+        assertTrue(rd.contains("image = Art.forTile(a, id);"));
+        assertTrue(rd.contains("logo = image != null && Art.isLogo(image);"));   // case DAB+ : logo sur son fond uni, comme en FM
         assertFalse(rd.contains("FmLogo.isLogo("));
-        String art = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Art.java").toPath()), "UTF-8");
-        int t = art.indexOf("static Bitmap forTile(");
-        String tile = art.substring(t, art.indexOf("\n    }\n", t));
+        String src = read("Art"), tile = body(src, "static Bitmap forTile(");
         assertTrue(tile.contains("Bitmap l = stationLogo(c, sid);"));
         assertTrue(tile.contains("return l != null ? l : lastSlide(c, sid);"));
-        int g = art.indexOf("static boolean isLogo(Bitmap b) {");
-        String isLogo = art.substring(g, art.indexOf("\n    }\n", g));
+        String isLogo = body(src, "static boolean isLogo(Bitmap b) {");
         assertTrue(isLogo.contains("if (FmLogo.isLogo(b)) return true;"));
         assertTrue(isLogo.contains("logos.snapshot().values()"));   // logo diffusé (SPI), gardé par Art.logo
-        String imm = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/Immersive.java").toPath()), "UTF-8");
-        assertTrue(imm.contains("if (art != null && !fm && !onBacking(art) && isBlank(art)) art = null;"));
     }
 }

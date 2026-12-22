@@ -107,60 +107,6 @@ public final class Palette {
     };
     private static final int TEXT_DARK = 0x141922;
 
-    // Style doux (Soft) de MG4Dash (themes_soft.xml) : {mgPanel, mgButtonPressed}, 24 fonds, sombre puis clair.
-    private static final int[][] SOFT = {
-            {0x131725, 0x2B3758},   // 0 Night
-            {0x15181C, 0x323943},   // 1 Black
-            {0x12181F, 0x2C394A},   // 2 Charcoal
-            {0x0D1A16, 0x1E3E32},   // 3 Forest
-            {0x251216, 0x572A36},   // 4 Burgundy
-            {0x0E191E, 0x233B49},   // 5 Slate
-            {0x0E191E, 0x233B46},   // 6 Petrol
-            {0x0C1A18, 0x1F3D3B},   // 7 Teal
-            {0x0E1A12, 0x203E2A},   // 8 Emerald
-            {0x111A0C, 0x273E1D},   // 9 Moss
-            {0x15190D, 0x373A1E},   // 10 Olive
-            {0x1B170F, 0x433622},   // 11 Sand
-            {0x1B170F, 0x433622},   // 12 Bronze
-            {0x1E160F, 0x4A3324},   // 13 Brown
-            {0x201511, 0x4E3126},   // 14 Rust
-            {0x261211, 0x562C2A},   // 15 DeepRed
-            {0x25111D, 0x552945},   // 16 Wine
-            {0x231124, 0x532851},   // 17 Plum
-            {0x1E1326, 0x472D5A},   // 18 Purple
-            {0x16152B, 0x373165},   // 19 Indigo
-            {0x121726, 0x2D365B},   // 20 Midnight
-            {0x0E191E, 0x233B48},   // 21 Steel
-            {0x15181C, 0x323943},   // 22 Graphite
-            {0x1B1710, 0x423628},   // 23 WarmGrey
-    };
-    private static final int[][] SOFT_LIGHT = {
-            {0xF8F8FB, 0xD0D6E7},   // 0 Night
-            {0xF9FAFB, 0xD3D8DF},   // 1 Black
-            {0xF8F8FB, 0xCED7E3},   // 2 Charcoal
-            {0xF6F9F7, 0xBEDDD2},   // 3 Forest
-            {0xFCF7F9, 0xE6D1D6},   // 4 Burgundy
-            {0xF5F9FA, 0xCAD8E4},   // 5 Slate
-            {0xF5F9FA, 0xC7D9E1},   // 6 Petrol
-            {0xF5F9FA, 0xBFDCD9},   // 7 Teal
-            {0xF6F9F7, 0xC1DDC9},   // 8 Emerald
-            {0xF7F9F4, 0xC8DCC0},   // 9 Moss
-            {0xF7F9F4, 0xD5D9B9},   // 10 Olive
-            {0xFAF8F5, 0xDFD5C4},   // 11 Sand
-            {0xFAF8F5, 0xDFD5C4},   // 12 Bronze
-            {0xFAF8F5, 0xE1D4C8},   // 13 Brown
-            {0xF9F8F8, 0xE3D3CC},   // 14 Rust
-            {0xFCF7F9, 0xE7D1D2},   // 15 DeepRed
-            {0xFCF7F9, 0xE6D0DF},   // 16 Wine
-            {0xFBF7FC, 0xE4D0E5},   // 17 Plum
-            {0xFBF7FC, 0xDED2E5},   // 18 Purple
-            {0xF8F8FB, 0xD6D4E9},   // 19 Indigo
-            {0xF8F8FB, 0xD3D5E8},   // 20 Midnight
-            {0xF5F9FA, 0xC7D9E2},   // 21 Steel
-            {0xF9FAFB, 0xD3D8DF},   // 22 Graphite
-            {0xFAF8F5, 0xE1D4C8},   // 23 WarmGrey
-    };
-
     private static final Map<Integer, Integer> MAP = new HashMap<>();
     private static int bgIndex = 0;
     private static boolean lightMode = false;
@@ -181,7 +127,7 @@ public final class Palette {
 
     /** Fond de la barre verticale (opaque en style doux, translucide en classique). */
     public static int dockPanelColor() {
-        if (softStyle) return 0xFF000000 | (lightMode ? SOFT_LIGHT : SOFT)[bgIndex][0];
+        if (softStyle) return 0xFF000000 | (lightMode ? Skin.SOFT_LIGHT : Skin.SOFT)[bgIndex][1];
         int rgb = identity ? ORIG[3] : (lightMode ? BG_LIGHT : BG)[bgIndex][3];
         return (lightMode ? 0xE6000000 : 0xD9000000) | rgb;
     }
@@ -194,7 +140,7 @@ public final class Palette {
 
     /** Fond d'un bouton de la barre verticale au toucher (mgButtonPressed). */
     public static int dockPressedColor() {
-        if (softStyle) return 0xFF000000 | (lightMode ? SOFT_LIGHT : SOFT)[bgIndex][1];
+        if (softStyle) return 0xFF000000 | (lightMode ? Skin.SOFT_LIGHT : Skin.SOFT)[bgIndex][3];
         return 0xFF000000 | (identity ? ORIG[6] : (lightMode ? BG_LIGHT : BG)[bgIndex][6]);
     }
 
@@ -368,6 +314,7 @@ public final class Palette {
         MAP.put(0x123A8C, shade(act, 0.45f));
         MAP.put(0x0D2A66, shade(act, 0.32f));
         MAP.put(0x4A8CFF, light(act, 0.18f));
+        Skin.apply(none, softStyle, lm, b, a, none ? ORIG : n, act);
         Log.i(TAG, "thème " + v);
         return true;
     }
@@ -379,90 +326,20 @@ public final class Palette {
         return n == null ? color : (color & 0xFF000000) | n;
     }
 
-    /** Lecteur DAB+ immersif (carré, image en fond) : toujours, le choix Immersif / Classique ne vaut que pour MG4Dash. */
-    public static boolean immersiveDab() { return true; }
-
     /** Couleur d'action du thème (bouton lecture), quand l'image n'en donne pas. */
     public static int accent() { return map(0xFF2979FF); }
 
-    /** Couleur des étoiles de favoris : le bouton d'action du thème MG4Dash choisi. */
-    public static int starColor() {
-        return map(0xFF2979FF);
-    }
-
-    /** Favourite badge colours (15/11): not in favourites, a dark square with a border and a light hollow star. */
-    public static final int STAR_OFF_FILL = 0xFF202838, STAR_OFF_BORDER = 0xFF4A5670, STAR_OFF = 0xFFC9D1DD;
-    /** White of the favourite star: almost white, so the light theme's recolouring (pure white → dark) leaves it. */
-    public static final int STAR_ON = 0xFFFEFEFE;
-
-    /**
-     * Favourite badge, the same on the station tiles and on the player's star button, in every band: a neutral dark
-     * rounded square with a 2 dp border; only the star says it (filled ★ in favourites, hollow ☆ otherwise). Owner,
-     * 19/12: the theme colour made the tiles and the player look different.
-     */
-    public static android.graphics.drawable.GradientDrawable starBadge(android.content.Context c, boolean on) {
-        float d = c.getResources().getDisplayMetrics().density;
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setCornerRadius(12 * d);
-        g.setColor(STAR_OFF_FILL);
-        g.setStroke(Math.round(2 * d), STAR_OFF_BORDER);
-        return g;
-    }
-
-    private static android.graphics.drawable.Drawable.ConstantState starOnState;
-
-    /** The player's star button shows the favourite star (the stock radio swaps radio_btn_collection / _uncollection). */
-    private static boolean starOn(ImageView v) {
-        try {
-            if (starOnState == null) {
-                int res = v.getResources().getIdentifier("radio_btn_collection", "drawable", v.getContext().getPackageName());
-                if (res != 0) starOnState = v.getContext().getDrawable(res).getConstantState();
-            }
-            Drawable d = v.getDrawable();
-            return d != null && starOnState != null && d.getConstantState() == starOnState;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    /**
-     * Teinte les étoiles de favoris à la couleur du thème : le bouton étoile de la radio (ib_favorite,
-     * ib_dab_favorite) et l'étoile des listes de stations (fond de img_radio_list_item_favorite).
-     * Ne dépend pas du mode clair : appelé à chaque rafraîchissement.
-     */
-    private static final int STAR_TAG = 0x7f7a0010;
-    private static final int STAR_BADGE_TAG = 0x7f7a0011;
     /** Vue (et ses enfants) déjà colorée aux couleurs exactes du thème (ex. barre verticale) : ignorée par recolor(). */
     public static final int SKIP_RECOLOR_TAG = 0x7f7a0012;
 
+    /** Étoile des listes de stations d'origine (img_radio_list_item_favorite) à la couleur du thème ; appelé à chaque rafraîchissement. */
     public static void tintStars(View v) {
         if (v == null) return;
         try {
             if (v instanceof ImageView && v.getId() != View.NO_ID) {
                 String name = name(v);
-                if (name.equals("ib_favorite") || name.equals("ib_dab_favorite")) {
-                    // The player's star button: the badge, 60 dp, star of its own colour (white or light grey)
-                    ImageView iv = (ImageView) v;
-                    iv.setImageTintList(null);
-                    boolean on = starOn(iv);
-                    // Le fond peut être remplacé après la pose du badge (première ouverture en FM, thème clair :
-                    // carré gris clair et étoile blanche illisible) : reposer le badge dès qu'il n'est plus là.
-                    Object badge = iv.getTag(STAR_BADGE_TAG);
-                    if (!Boolean.valueOf(on).equals(iv.getTag(STAR_TAG)) || badge == null || iv.getBackground() != badge) {
-                        android.graphics.drawable.GradientDrawable g = starBadge(iv.getContext(), on);
-                        iv.setBackground(g);
-                        iv.setTag(STAR_TAG, on);
-                        iv.setTag(STAR_BADGE_TAG, g);
-                    }
-                    float d = iv.getResources().getDisplayMetrics().density;
-                    android.view.ViewGroup.LayoutParams lp = iv.getLayoutParams();
-                    int side = Math.round(60 * d);
-                    if (lp != null && lp.width != side) { lp.width = side; lp.height = side; iv.setLayoutParams(lp); }
-                    int pad = Math.round(13 * d);
-                    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    if (iv.getPaddingLeft() != pad) iv.setPadding(pad, pad, pad, pad);
-                } else if (name.equals("img_radio_list_item_favorite")) {
-                    ColorStateList tint = ColorStateList.valueOf(starColor());
+                if (name.equals("img_radio_list_item_favorite")) {
+                    ColorStateList tint = ColorStateList.valueOf(accent());
                     v.setBackgroundTintList(tint);
                     ((ImageView) v).setImageTintList(tint);
                 }
@@ -479,10 +356,6 @@ public final class Palette {
     /** Recolore une vue et ses enfants (déjà traités : ignorés). */
     public static void recolor(View v) {
         if (identity || v == null) return;
-        // Image du lecteur (Immersive) : son fond et son fondu sont la couleur du fond du logo ou du bord de l'image, déjà
-        // dans le thème. Recolorés, le blanc du fond d'un logo passait en foncé dans le thème clair (fond Noir) : bande
-        // sombre sur la gauche des logos qui ne sont pas des plaques (15/12/2026).
-        if (Immersive.TAG_HOLDER.equals(v.getTag())) return;
         if (Boolean.TRUE.equals(v.getTag(SKIP_RECOLOR_TAG))) return;
         try {
             Drawable bg = v.getBackground();

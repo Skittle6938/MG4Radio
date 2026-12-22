@@ -29,17 +29,20 @@ final class LogoBack {
     /** Points pris le long d'un côté. */
     private static final int SAMPLES = 48;
 
-    /** Ce qu'il faut savoir d'un logo, calculé une fois : couleur de plaque (null si ce n'en est pas une) et bord. */
+    /**
+     * Ce qu'il faut savoir d'un logo, calculé une fois : couleur de plaque (null si ce n'en est pas une), bord, et cadre
+     * de ses points visibles (null s'il n'y en a aucun) : un logo entouré de vide se dessine aussi grand que les autres.
+     */
     static final class Shape {
         final Integer plate;
-        final int[] edge;
-        Shape(Integer plate, int[] edge) { this.plate = plate; this.edge = edge; }
+        final int[] edge, box;
+        Shape(Integer plate, int[] edge, int[] box) { this.plate = plate; this.edge = edge; this.box = box; }
     }
 
     static Shape shape(int[] px, int w, int h) {
         int[] box = box(px, w, h);
-        if (box == null) return new Shape(null, new int[0]);
-        return new Shape(plate(px, w, box), edge(px, w, box));
+        if (box == null) return new Shape(null, new int[0], null);
+        return new Shape(plate(px, w, box), edge(px, w, box), box);
     }
 
     /** Fond du logo sur un thème dont le fond est theme (opaque). */

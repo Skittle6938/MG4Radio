@@ -19,13 +19,13 @@ MG4Radio restyles the stock SAIC radio app to match **[MG4Dash](https://github.c
 - If the stock radio is another app that MG4Radio does not recognise, MG4Radio installs **next to it**, and MG4Dash turns it off in maintenance mode.
 - MG4Dash keeps its own list of validated firmwares, updated with its releases. On a firmware missing from that list it still offers MG4Radio, after a warning (*Not validated on this firmware*, *Install anyway*).
 
-![MG4Radio, DAB+, favourites with station logos and Auto FM on](screenshots/radio-dash-logos-sim.png)
+![MG4Radio in DAB+: the player, favourites with their logos, the clock and the reception](screenshots/radio-dash-logos-sim.png)
 
-![MG4Radio, FM, favourites with station logos](screenshots/radio-dash-fm-logo-sim.png)
+![MG4Radio in FM: favourites with their logos and the tuning ruler](screenshots/radio-dash-fm-logo-sim.png)
 
-![MG4Radio, light mode, all DAB+ stations with Scan](screenshots/radio-dash-light-all-sim.png)
+![MG4Radio in light mode: every DAB+ station with its star, and Scan](screenshots/radio-dash-light-all-sim.png)
 
-*Simulated images of 1.6.5 beta 8, with fictional stations and logos. Top: DAB+ favourites, the station playing filled in blue, **Auto FM** turned on (filled blue) at the right of the header. Middle: FM, with the frequency before each name, the play button in the colour of the logo and the dial at the bottom. Bottom: light mode, *All stations* chosen, with *Scan*.*
+*The screens of 1.6.6 beta 4, drawn on a computer with fictional stations and logos. Top: DAB+ favourites, with the clock and the reception at the bottom. Middle: FM favourites, with the play button in the colour of the logo and the tuning ruler at the bottom. Bottom: light mode, every station with its star, and Scan at the bottom.*
 
 ### Installing and updating
 
@@ -47,13 +47,23 @@ MG4Radio restyles the stock SAIC radio app to match **[MG4Dash](https://github.c
 
 MG4Radio works on its own, but several features need MG4Dash: its colours and light mode, the country used for FM logos, the logo settings and the data counter.
 
-### ★ Favourites and all stations, in the box on the right
+### The screen
 
-The **★ Favourites | All stations** switch in the header of the box on the right toggles the box, and every station control, between two lists (tap the side you want):
-- **★ Favourites** (default): the box shows your favourites of the current band only, and the steering wheel, the home screen, the MG4Dash media card, the ◀ ▶ buttons of the player and a swipe on the player all go from one favourite to the next.
-- **All stations**: the box shows every station the radio knows for the band (DAB+ in alphabetical order, FM by frequency), and all those controls go through every station.
+Since 1.6.6 beta 4, the radio looks like MG4Dash's *Simple* home: large rounded panels, and what is on filled with the theme's colour. It follows MG4Dash's style too: no outlines with *Soft*, thin outlines with *Classic*.
+- **On the left, the player**: the picture or logo of the station, its name, its text, ◀, play / pause and ▶, and the star that adds it to the favourites.
+- **On the right, the stations** of the current band, as large tiles.
+- **At the bottom, one row for the rest**:
+  - on the left, the bands: DAB+ and FM, and AM when it is turned on;
+  - in the middle, with *Favourites*: the clock and the DAB+ reception, or in FM and AM a ruler to tune by hand (slide it, or press − and +; its dots are your favourites). With *All*: the clock and *Scan*;
+  - on the right, *Favourites*, *All* and *Settings*.
 
-In both lists, a tap on a station tunes it and a tap on its star adds or removes it from the favourites (the same favourites as the star of the player). Favourites stay in the list even when they are out of range. When the station changes, the box scrolls to show it.
+### ★ Favourites and all stations
+
+**Favourites** and **All**, at the bottom right, choose what the tiles show, and which stations every control goes through:
+- **Favourites** (default): the tiles show your favourites of the current band only, and the steering wheel, the home screen, the MG4Dash media card, the ◀ ▶ buttons of the player and a swipe on the player all go from one favourite to the next.
+- **All**: the tiles show every station the radio knows for the band (DAB+ in alphabetical order, FM by frequency), and all those controls go through every station.
+
+A tap on a tile tunes the station. The star adds it to the favourites or removes it: the star of the player for the station playing, or in *All* the one on each tile. The area that reacts around a tile's star is larger than the star but stays in its corner, so choosing a station never changes your favourites. The tiles of *Favourites* have no star. Favourites stay in the list even when they are out of range. When the station changes, the list scrolls to show it.
 
 **Favourites follow their station from one city to another** (since 1.6.6 beta 2). The same station often has another DAB+ code or another FM frequency there:
 - **DAB+**: a favourite remembers every code its station was received under: the same service on another multiplex, or a station of the same name. When one is not received, MG4Radio tries the others by itself, without a scan.
@@ -64,7 +74,9 @@ In both lists, a tap on a station tunes it and a tap on its star adds or removes
 
 The AM band is hidden by default (there are hardly any AM stations left); MG4Dash can show it (see *Settings in MG4Dash*).
 
-**Scan**, next to the switch, only appears with All stations. On FM it steps through the band with seek from the bottom: it moves on as soon as the RDS name is known, or after the listening time set in the box header (*Listen ◀ 5 s ▶*, 1 to 15 s). The frequency and the number of stations found are shown in the header above the stations, which appear as they are found, and the dial at the bottom follows the scan. The scan starts moving at once from the bottom of the band. After a complete scan, a station that was not found again is removed from the list, unless it is a favourite. **Stop** ends the scan without removing anything, and the radio goes back to the station playing before. On DAB+, Scan asks the tuner for its latest station list.
+**Scan**, at the bottom in the middle, only appears with *All*. On FM it steps through the band with seek, from the bottom: it moves on as soon as the RDS name is known, or after 5 seconds. Meanwhile, the frequency, the number of stations found and the progress show in place of the clock, and the stations appear as they are found. After a complete scan, a station that was not found again is removed from the list, unless it is a favourite. **Stop**, in the same place, ends the scan without removing anything, and the radio goes back to the station playing before. On AM, the tuner scans the band by itself in 20 seconds. On DAB+, Scan asks the tuner for its latest station list.
+
+![An FM scan: the frequency, the number of stations found, and Stop](screenshots/radio-dash-scan-sim.png)
 
 On the player, **◀ ▶** go to the previous / next station of the list; a **long press** searches for the next station received, like the stock buttons. With an empty list, ◀ ▶ search as well.
 
@@ -77,11 +89,11 @@ On the player, **◀ ▶** go to the previous / next station of the list; a **lo
 
 The country comes from MG4Dash (found from the car's position, or chosen by hand in the settings of the media card). Without MG4Dash, MG4Radio tries the country of the mobile network, which the head unit often does not give: FM logos then mostly need MG4Dash.
 
-Nothing is looked up while you go through stations quickly: only once you stay on one. A station without a logo shows its name and frequency, as before.
+Nothing is looked up while you go through stations quickly: only once you stay on one. A station without a logo shows its initials, and one whose name is not known yet shows its frequency.
 
 **DAB+** stations send their own pictures (slideshow, logo). They also get the same logo as in FM, which is usually the real logo of the station: the one with the same code (the DAB+ code of a station often matches its FM code), or else the one of the FM station of the same name. You often do not have to listen in FM first: MG4Radio knows the FM code of ten French networks (NRJ, RTL, RMC…), and the tuner reports others with their name while you listen to DAB+. This logo comes **before the one the station sends**, which only shows while the FM logo is not there yet, or when there is none. A city version without any logo of its own (*NRJ PARIS*) shows the logo of its network (NRJ). On the station tiles, the logo comes first, then the last slideshow picture. On the player and on MG4Dash's media card, a slideshow picture received less than 5 minutes ago comes first, then the same picture as on the station's tile: an older cover no longer matches what is on air, so it only stays when the station has no logo.
 
-**Where logos show**: on the station tiles, in the player, and on MG4Dash's media card. On that card, an FM logo follows MG4Dash's setting (*On the right* or *As a watermark*). In DAB+, the logo shows large as soon as you change station, like the station's own picture, which then takes its place when it arrives. On the station tiles, every downloaded logo sits on a plain card, so a white logo stays visible in light mode. In the player, a logo that is a plain square or rectangle (straight edges, one colour all around) extends in its own colour; any other logo sits on the theme's background, or on white or black when its edge would be lost on it.
+**Where logos show**: on the station tiles, in the player, and on MG4Dash's media card. On that card, an FM logo follows MG4Dash's setting (*On the right* or *As a watermark*). In DAB+, the logo shows large as soon as you change station, like the station's own picture, which then takes its place when it arrives. On the tiles and in the player, a logo that is a plain square or rectangle (straight edges, one colour all around) extends in its own colour; any other logo sits on a light or a dark background, the one it stands out on.
 
 **Settings, in MG4Dash** (long press on the media card, *FM station logos*): turn the download off, see how many logos are kept and their size, and clear them all. The cache holds at most 10 MB. Logo downloads are counted on their own line in MG4Dash's data counter.
 
@@ -91,7 +103,7 @@ Nothing is looked up while you go through stations quickly: only once you stay o
 
 DAB+ cuts out at once when the signal gets too weak (tunnels, covered car parks, some valleys), where FM only gets noisy. **Auto FM** switches to the FM frequency of the same station for you, then goes back to DAB+ when it can.
 
-- **Turning it on**: *Switch to FM when DAB+ drops out*, in the DAB+ tab of the radio settings (the ⚙ of the player; in French: *Passer en FM quand le DAB+ ne passe plus*). It is **off by default** and stays as you leave it.
+- **Turning it on**: *Switch to FM when DAB+ drops out*, in the DAB+ tab of the radio settings (*Settings*, at the bottom right; in French: *Passer en FM quand le DAB+ ne passe plus*). It is **off by default** and stays as you leave it.
 - **When it switches**: the station is lost for 4 seconds while the radio plays. Losses in the first 8 seconds after a station change do not count (the tuner always needs a moment). With the radio paused, nothing happens.
 - **DAB+ first**: if the station is received under another code where you are (another city), the switch goes to that DAB+ station instead of FM (since 1.6.6 beta 1).
 - **Which FM frequency**: only a frequency MG4Radio has **already heard in FM** for that station, with the same RDS code or the same name (NRJ for *NRJ PARIS*). For a national station, the frequency heard most recently comes first, so the one of the region you drive in. When no FM frequency is known, it stays on DAB+.
@@ -103,17 +115,17 @@ Why not let the tuner do it? The head unit has a *service following* option, but
 
 ### Easier to read while driving
 
-Larger and bolder station names under the pictures, the tile of the station playing filled with the accent colour, and a darker veil under the player's text so it stays readable on any picture ([#16](https://github.com/Skittle6938/MG4Radio/issues/16) to [#19](https://github.com/Skittle6938/MG4Radio/issues/19)). The play / pause pill and the ◀ ▶ buttons have the size and place of MG4Dash's media widget: the pill on the left under the text, the arrows on the right ([#25](https://github.com/Skittle6938/MG4Radio/issues/25)). With 1 to 8 stations, the grid shows 2 rows of 4 bigger tiles ([#21](https://github.com/Skittle6938/MG4Radio/issues/21)).
+Large station names, the tile of the station playing filled with the theme's colour, and no text over a logo ([#16](https://github.com/Skittle6938/MG4Radio/issues/16) to [#19](https://github.com/Skittle6938/MG4Radio/issues/19)). Many stations send their name all in capitals: it is written normally on the screen (*Nova Wave* for *NOVA WAVE*). The play / pause pill takes the colour of the station's logo. With 1 to 8 stations, the grid shows 2 rows of 4 bigger tiles ([#21](https://github.com/Skittle6938/MG4Radio/issues/21)).
 
-In DAB+, 4 bars in front of the ensemble name show the reception quality: amber when it gets worse, all off with *Not received* when the station is lost ([#22](https://github.com/Skittle6938/MG4Radio/issues/22)). The antenna stays for a few seconds after a station change, until the tuner gives a real measurement.
+In DAB+, 4 bars show the reception quality, next to the multiplex name at the bottom with *Favourites*, or next to the station's name with *All*: orange when it gets worse, all off with *Not received* when the station is lost ([#22](https://github.com/Skittle6938/MG4Radio/issues/22)). They appear a few seconds after a station change, once the tuner gives a real measurement.
 
 ### Settings in MG4Dash
 
-The ⚙ of the player opens MG4Radio's settings page, in MG4Dash's style (since 1.6.5): DAB+ (automatic switch to FM, service following, DAB+ announcements), FM (the RDS options of the stock radio) and, on SWI68, SWI133 and SWI165 R11, Stock radio (*Replace the stock radio*, on by default). MG4Radio is designed to run with MG4Dash. The rest is set in MG4Dash:
+*Settings*, at the bottom right, opens MG4Radio's settings page, in MG4Dash's style (since 1.6.5): DAB+ (automatic switch to FM, service following, DAB+ announcements), FM (the RDS options of the stock radio) and, on SWI68, SWI133 and SWI165 R11, Stock radio (*Replace the stock radio*, on by default). MG4Radio is designed to run with MG4Dash. The rest is set in MG4Dash:
 - **Colours and light mode**: MG4Radio follows MG4Dash's background and button colours and its light / dark / Auto mode, the next time it opens.
 - **Long press on MG4Dash's media card**: source and playback at startup (as when the car was switched off, always paused or always playing), *MG4Radio: DAB and FM as two sources* (the source button and the media card then treat them apart), *MG4Radio: AM band*, and the *FM station logos* settings described above.
 
-MG4Radio's own texts follow the car's language, in every language of the original radio: Arabic, Bulgarian, Chinese (simplified and traditional), Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hebrew, Hungarian, Italian, Latvian, Lithuanian, Norwegian, Polish, Portuguese (Portugal and Brazil), Romanian, Russian, Serbian, Slovak, Slovenian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese. The bottom bar is translated like the one of MG4Dash (Czech, Dutch, English, French, German, Italian, Spanish and Turkish) and stays in English in the other languages, like MG4Dash.
+MG4Radio's own texts follow the car's language, in every language of the original radio: Arabic, Bulgarian, Chinese (simplified and traditional), Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hebrew, Hungarian, Italian, Latvian, Lithuanian, Norwegian, Polish, Portuguese (Portugal and Brazil), Romanian, Russian, Serbian, Slovak, Slovenian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese. The MG4Dash bar is translated as in MG4Dash (Czech, Dutch, English, French, German, Italian, Spanish and Turkish) and stays in English in the other languages, like MG4Dash.
 
 ### What's new
 
@@ -284,7 +296,7 @@ MG4Radio's own texts follow the car's language, in every language of the origina
 
 The redesign is applied on top of `apk/Radio_patched_signed.apk`:
 - `dash/` — modified layouts (all original view IDs kept), drawables, colours and a few smali files (`RadioService$6` for favourites skipping, `RadioMainActivity` for the lifecycle hooks, `RadioMBService` for the direct band command, and others for the RDS text);
-- `helper/src/` — a Java module compiled to smali and added to the app: the screen (`RadioDash`, `Immersive`, `Palette`, `FmDial`), stations and favourites (`Stations`, `Favorites`, `Bands`; `Follow`, `DabFollow`, `DabCodes` and `LocalName` for favourites from one city to another), logos (`FmLogo`, `Art`, `Svg`), Auto FM (`DabFallback`, `Reception`), and a few helpers;
+- `helper/src/` — a Java module compiled to smali and added to the app: the screen (`RadioDash`, `Panes`, `Player`, `Tile`, `BottomRow`, `Tuner`, `Skin`, `Palette`), stations and favourites (`Stations`, `Favorites`, `Bands`; `Follow`, `DabFollow`, `DabCodes` and `LocalName` for favourites from one city to another), logos (`FmLogo`, `Art`, `Svg`), Auto FM (`DabFallback`, `Reception`), and a few helpers;
 - `build.ps1` — compiles the module, decodes the base APK, applies `dash/`, rebuilds and signs with the AOSP platform test key (`keys/`, the public test key of Android, the same one the car's system apps are signed with).
 - `scripts/build.sh` — the same build on Linux (apktool 2.10.0, Android build-tools), used by GitHub Actions; `scripts/verify_apk.sh` checks the result (alignment, package, version, signature).
 - GitHub Actions: **CI** runs the unit tests, the lint checks and a full APK build on every push; **Publish release** (run by hand from main) tests, builds, signs and publishes a beta (`1.6.5-beta.1`) or an official release (`1.6.5`) from `VERSION` and `release-notes/`.
@@ -294,7 +306,7 @@ Install as described in *Installing and updating* above, then **reboot the head 
 **Good to know**
 - On SWI69 (and every firmware whose stock radio is `com.saicmotor.radio`), MG4Radio **replaces** the stock radio app: while it is installed, the stock radio cannot be opened separately. Uninstalling MG4Radio brings the factory radio back. On SWI68, SWI133 and SWI165 R11, the bridge takes the place of the stock radio; turning off *Replace the stock radio* brings the factory radio back.
 - Favourites and the station list are stored by the radio app itself, so **uninstalling MG4Radio also removes them**. Updating MG4Radio keeps them.
-- **At first start the station lists are empty** until the tuner has found stations. The box on the right then says so: choose **All stations** in the header of the box and press **Scan** to search for them (band scan on FM and AM, refreshed list on DAB+).
+- **At first start the station lists are empty** until the tuner has found stations. The screen then says so: choose **All**, then press **Scan**, both at the bottom, to search for them (band scan on FM and AM, refreshed list on DAB+).
 - **MG4Dash's maintenance mode** (stock SAIC home screen put back for a workshop visit) also turns MG4Radio's additions off until it ends.
 - **Logos need a connection the first time** only (the head unit's 4G or a hotspot). Without one, a station shows its name until its logo can be downloaded.
 

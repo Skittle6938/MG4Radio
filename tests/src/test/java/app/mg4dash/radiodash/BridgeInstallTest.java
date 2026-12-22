@@ -198,7 +198,7 @@ public class BridgeInstallTest {
         assertTrue(s.contains("if (bridge >= 0) e.putBoolean(REBOOT, true).putBoolean(REBOOT_SHOWN, false);"));
         assertTrue(s.contains("if (bridge >= 0 && !p.getBoolean(BLOCKED, false)) p.edit().putBoolean(BLOCKED, true).apply();"));
         assertEquals("rd_bridge_blocked", BridgeInstall.BLOCKED);
-        assertTrue(Texts.tr(java.util.Locale.FRENCH, BridgeInstall.T_BLOCKED).startsWith("En attente : MG4Dash a coupé"));
+        assertTrue(Texts.tr(java.util.Locale.FRENCH, BridgeInstall.T_BLOCKED).startsWith("En attente\u00A0: MG4Dash a coupé"));
     }
 
     /** Le pont est le seul réglage de la radio d'origine : plus de reprise de la main (retirée en 1.6.5 bêta 20). */
