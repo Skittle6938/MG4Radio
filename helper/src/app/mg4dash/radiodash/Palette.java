@@ -151,6 +151,16 @@ public final class Palette {
         return bigDisplay ? 0xFFD3DAE4 : 0xFFA0AEC0;
     }
 
+    /** Texte principal de la barre du bas (heure) : celui du style doux de MG4Dash, ou la couleur du thème classique. */
+    public static int dockTextColor() {
+        return softStyle ? Skin.text : map(0xFFFFFFFF);
+    }
+
+    /** Texte secondaire de la barre du bas (date, noms des boutons) : celui du style doux de MG4Dash, ou du thème classique. */
+    public static int dockSubColor() {
+        return softStyle ? Skin.second : map(0xFFA0AEC0);
+    }
+
     /** Rayon des coins de la barre verticale, en dp. */
     public static int dockBarRadiusDp() {
         if (softStyle) return simpleHome ? 36 : 48;

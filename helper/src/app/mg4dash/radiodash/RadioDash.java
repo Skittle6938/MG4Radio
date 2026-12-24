@@ -39,7 +39,7 @@ import java.util.Locale;
  *
  * Appelé depuis RadioMainActivity (onCreate / onResume / onPause) par trois lignes smali.
  * - plein écran (barres SAIC masquées, glisser depuis le bord pour les revoir), fenêtres de la radio comprises ;
- * - dock MG4Dash en bas (heure + Accueil, Véhicule, Clim, Énergie, Android Auto, Paramètres) ;
+ * - dock MG4Dash en bas (heure + Accueil, Véhicule, Énergie, Clim, Téléphone, Android Auto / CarPlay, Paramètres : l'ordre de la barre verticale) ;
  * - deux volets et une rangée en bas, dans le style de l'accueil Épuré de MG4Dash (22/12/2026) : le lecteur (Player), les
  *   stations (Tile, dans le conteneur android:tag="rd_favs_grid"), et en bas les bandes, l'heure, la molette de fréquence
  *   ou le scan, puis Favoris, Toutes et Réglages (BottomRow). Places : Panes ; couleurs : Skin.
@@ -56,11 +56,6 @@ public final class RadioDash {
     }
 
     private static final String DASH = "app.mg4dash";
-
-    // Charte MG4Dash
-    private static final int PANEL = 0xD912161F, BORDER = 0xFF2A3142;
-    private static final int TEXT = 0xFFFFFFFF, SUB = 0xFFA0AEC0;
-    private static final int ACTION = 0xFF2979FF;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static Activity current;
@@ -332,7 +327,9 @@ public final class RadioDash {
         LinearLayout dock = new LinearLayout(a);
         dock.setTag("rd_dock");
         dock.setOrientation(LinearLayout.HORIZONTAL);
-        dock.setBackground(panel(a, PANEL, 20));
+        dock.setTag(Palette.SKIP_RECOLOR_TAG, Boolean.TRUE);
+        // Même fond, mêmes coins et même bordure que la barre verticale (style doux ou classique, clair ou sombre)
+        dock.setBackground(panel(a, Palette.dockPanelColor(), Palette.dockBarRadiusDp(), Palette.dockBorderColor()));
         dock.setPadding(dp(a, 8), dp(a, 6), dp(a, 8), dp(a, 6));
         dock.setElevation(dp(a, 6));
 
@@ -340,20 +337,22 @@ public final class RadioDash {
         clockCell.setOrientation(LinearLayout.VERTICAL);
         clockCell.setGravity(Gravity.CENTER);
         clockCell.setPadding(dp(a, 12), 0, dp(a, 20), 0);
-        clock = text(a, "", 28, TEXT);
+        clock = text(a, "", 28, Palette.dockTextColor());
         clock.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         clock.setIncludeFontPadding(false);
-        date = text(a, "", 16, SUB);
+        date = text(a, "", 16, Palette.dockSubColor());
         clockCell.addView(clock);
         clockCell.addView(date);
         dock.addView(clockCell, new LinearLayout.LayoutParams(-2, -1));
 
+        // Les mêmes boutons que la barre verticale, dans le même ordre (de bas en haut là-bas, de gauche à droite ici), #34
         String[][] items = {
                 {"rd_ic_home", tr(0), "home"},
                 {"rd_ic_car", tr(1), DASH + "/.pages.VehicleActivity"},
-                {"rd_ic_snow", tr(2), DASH + "/.pages.ClimateActivity"},
                 {"rd_ic_bolt", tr(3), DASH + "/.pages.EnergyActivity"},
-                {"rd_ic_navigation", projectionLabel(a), Palette.projectionTarget()},
+                {"rd_ic_fan", tr(2), DASH + "/.pages.ClimateActivity"},
+                {"rd_ic_phone", tr(61), DASH + "/.pages.PhoneActivity"},
+                {"rd_ic_projection", projectionLabel(a), Palette.projectionTarget()},
                 {"rd_ic_settings", tr(5), "com.saicmotor.settings/.ui.MainActivity"},
         };
         for (final String[] it : items) {
@@ -362,18 +361,19 @@ public final class RadioDash {
             cell.setGravity(Gravity.CENTER);
             cell.setClickable(true);
             cell.setFocusable(true);
-            cell.setBackground(panel(a, Color.TRANSPARENT, 16));
+            cell.setBackground(dockCellBg(a));
             ImageView icon = new ImageView(a);
             int res = a.getResources().getIdentifier(it[0], "drawable", a.getPackageName());
-            boolean accent = it[0].equals("rd_ic_navigation");
-            android.graphics.drawable.Drawable own = accent ? projectionIcon(a) : null;
+            android.graphics.drawable.Drawable own = it[0].equals("rd_ic_projection") ? projectionIcon(a) : null;
             if (own != null) icon.setImageDrawable(own);
             else {
                 if (res != 0) icon.setImageResource(res);
-                icon.setColorFilter(Palette.map(accent ? ACTION : SUB));
+                icon.setColorFilter(Palette.dockIconTint());
             }
             cell.addView(icon, new LinearLayout.LayoutParams(dp(a, 30), dp(a, 30)));
-            TextView label = text(a, it[1], 19, accent ? TEXT : SUB);
+            TextView label = text(a, it[1], 19, Palette.dockSubColor());
+            label.setMaxLines(1);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setPadding(dp(a, 12), 0, 0, 0);
             cell.addView(label);
             final boolean isSettings = it[0].equals("rd_ic_settings");
@@ -2073,10 +2073,6 @@ public final class RadioDash {
 
     private static Object callQuiet(Object target, String name) {
         try { return call(target, name); } catch (Throwable t) { return null; }
-    }
-
-    private static GradientDrawable panel(Context c, int fill, int radiusDp) {
-        return panel(c, fill, radiusDp, fill == Color.TRANSPARENT ? Color.TRANSPARENT : BORDER);
     }
 
     private static GradientDrawable panel(Context c, int fill, int radiusDp, int stroke) {

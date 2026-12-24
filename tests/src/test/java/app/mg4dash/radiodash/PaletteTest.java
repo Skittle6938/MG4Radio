@@ -178,6 +178,51 @@ public class PaletteTest {
         assertEquals(45, Palette.barIconDp("rd_ic_settings"));
     }
 
+    /** #34 : la barre du bas a les mêmes boutons que la barre verticale, dans le même ordre, et son habillage. */
+    @Test public void horizontalDockMatchesVerticalOrderAndProjectionIcon() {
+        String src = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java"));
+        int h = src.indexOf("private static void installDock("), v = src.indexOf("private static void installVerticalDock(");
+        assertTrue(h > 0 && v > h);
+        String bottom = src.substring(h, src.indexOf("\n    }", h)), vertical = src.substring(v, src.indexOf("\n    }", v));
+        java.util.List<String> up = icons(vertical), across = icons(bottom);
+        assertEquals(7, up.size());
+        java.util.Collections.reverse(up);
+        assertEquals("même ordre que la barre verticale, de bas en haut", up, across);
+        assertEquals(java.util.Arrays.asList("rd_ic_home", "rd_ic_car", "rd_ic_bolt", "rd_ic_fan", "rd_ic_phone", "rd_ic_projection", "rd_ic_settings"), across);
+        assertFalse(bottom.contains("rd_ic_navigation"));
+        assertFalse(bottom.contains("rd_ic_snow"));
+        for (String s : new String[]{"Palette.SKIP_RECOLOR_TAG", "Palette.dockPanelColor()", "Palette.dockBarRadiusDp()", "Palette.dockBorderColor()",
+                "Palette.dockIconTint()", "dockCellBg(a)", "tr(61)", "Palette.dockTextColor()", "Palette.dockSubColor()"})
+            assertTrue(s, bottom.contains(s));
+        assertFalse("textes de la barre du bas : Palette.dockTextColor et dockSubColor, pas map", bottom.contains("Palette.map("));
+    }
+
+    /** #34 : les textes de la barre du bas ont les couleurs de MG4Dash dans les 5 modes (doux : celles de Skin). */
+    @Test public void dockTextsFollowMg4DashInEveryMode() {
+        Palette.apply("1,23,0,1,0,0,0,0,0,0,,0,0,0");   // classique sombre
+        assertEquals(0xFFFFFFFF, Palette.dockTextColor());
+        assertEquals(0xFFA0AEC0, Palette.dockSubColor());
+        Palette.apply("0,23,1,1,0,0,0,0,0,0,,0,0,0");   // classique clair
+        assertEquals(0xFF141922, Palette.dockTextColor());
+        assertEquals(0xFF4A5466, Palette.dockSubColor());
+        Palette.apply("0,23,0,1,0,0,0,0,0,0,,0,1,0");   // doux sombre
+        assertEquals(0xFFE9ECEF, Palette.dockTextColor());
+        assertEquals(0xFFB4BBC5, Palette.dockSubColor());
+        Palette.apply("1,23,1,1,0,0,0,0,0,0,,0,1,0");   // doux clair
+        assertEquals(0xFF1D2229, Palette.dockTextColor());
+        assertEquals(0xFF4D5663, Palette.dockSubColor());
+        Palette.apply(null);                             // sans MG4Dash
+        assertEquals(0xFFFFFFFF, Palette.dockTextColor());
+        assertEquals(0xFFA0AEC0, Palette.dockSubColor());
+    }
+
+    private static java.util.List<String> icons(String body) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\{\"(rd_ic_[a-z]+)\",").matcher(body);
+        while (m.find()) out.add(m.group(1));
+        return out;
+    }
+
     @Test public void layoutOptionsFollowTheirFields() {
         Palette.apply("0,0,0,1,1,1,1");
         assertTrue(Palette.verticalDock);

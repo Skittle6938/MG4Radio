@@ -27,8 +27,8 @@ import java.util.regex.Pattern;
  */
 public class TranslationsTest {
     /** Langues de MG4Dash (res/values-*) : le dock y est traduit, ailleurs il reste en anglais comme celui de MG4Dash. */
-    private static final Set<String> DASH_LANGUAGES = new HashSet<>(Arrays.asList("en", "fr", "de", "es", "it", "nl", "cs", "tr"));
-    private static final int TEXTS = 61, DOCK = 6;
+    private static final Set<String> DASH_LANGUAGES = new HashSet<>(Arrays.asList("en", "fr", "de", "es", "it", "nl", "cs", "tr", "el"));
+    private static final int TEXTS = 62, DOCK = 6, PHONE = 61;
     /** Mêmes mots qu'en anglais, voulus : marque, mot de la langue, ou nom du bouton de la radio. */
     private static final Set<String> SAME_AS_ENGLISH = new HashSet<>(Arrays.asList(
             "it:0", "fr:9", "da:10", "nl:17", "cs:17", "hr:17", "hu:17", "lt:17", "lv:17", "pl:17", "sk:17", "sr:17",
@@ -53,7 +53,7 @@ public class TranslationsTest {
             assertEquals(lang, TEXTS + 1, row.length);
             for (int i = 0; i < TEXTS; i++) {
                 String s = row[i + 1];
-                if (i < DOCK && !DASH_LANGUAGES.contains(lang)) {
+                if ((i < DOCK || i == PHONE) && !DASH_LANGUAGES.contains(lang)) {
                     assertEquals("dock en anglais hors des langues de MG4Dash : " + lang + " " + i, null, s);
                     continue;
                 }
@@ -104,6 +104,12 @@ public class TranslationsTest {
         // Dock : comme MG4Dash (traduit en tchèque, anglais en polonais) ; le reste dans la langue de la radio
         assertEquals("Domů", Texts.tr(new Locale("cs"), 0));
         assertEquals("Home", Texts.tr(new Locale("pl"), 0));
+        // Bouton Téléphone de la barre du bas (#34) : comme le dock de MG4Dash
+        assertEquals("Téléphone", Texts.tr(Locale.FRANCE, PHONE));
+        assertEquals("Telefono", Texts.tr(Locale.ITALY, PHONE));
+        assertEquals("Τηλέφωνο", Texts.tr(new Locale("el"), PHONE));
+        assertEquals("Αρχική", Texts.tr(new Locale("el"), 0));
+        assertEquals("Phone", Texts.tr(new Locale("pl"), PHONE));
         assertEquals("Ulubione", Texts.tr(new Locale("pl"), 7));
         assertEquals("Favoris", Texts.tr(Locale.FRANCE, 7));
         // Langue sans traduction de la radio : anglais
