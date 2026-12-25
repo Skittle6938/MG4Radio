@@ -140,8 +140,8 @@ public final class RadioDash {
 
     public static void onPause(Activity a) {
         resumed = false;
-        draggingFav = false;
         main.removeCallbacks(tick);
+        draggingFav = false;
         if (scan != null) scan.stop(true, "radio en arrière-plan");
         dabScanGen++;
         dabRefreshUntil = 0;

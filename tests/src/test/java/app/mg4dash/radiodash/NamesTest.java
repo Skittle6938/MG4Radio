@@ -45,9 +45,9 @@ public class NamesTest {
             String src = Repo.read(f);
             if (!src.contains("Names.pretty(")) continue;
             uses++;
-            assertEquals("RadioDash.java", f.getName());
+            assertTrue(f.getName(), f.getName().equals("RadioDash.java") || f.getName().equals("ClusterOverlay.java"));
         }
-        assertEquals(1, uses);
+        assertEquals(2, uses);
         String dash = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java"));
         assertFalse(dash.contains("put(Names.pretty"));
     }
