@@ -51,10 +51,10 @@ public class RdsPageTest {
         int tab = s.indexOf("FrameLayout tab = new TabBox(c);");
         int text = s.indexOf("tab.addView(tt, tlp);", tab), mark = s.indexOf("tab.addView(mark, mlp);", tab);
         assertTrue(text > tab && mark > text);
-        // Le bouton Fermer garde sa place fixe au bout de l'en-tête, après un espace qui prend le reste
-        int spacer = s.indexOf("head.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1f));");
+        // Le bouton Fermer garde sa place fixe au bout de l'en-tête, après le bandeau d'onglets défilant (weight 1)
+        int scroll = s.indexOf("android.widget.HorizontalScrollView tabScroll = new android.widget.HorizontalScrollView(c);");
         int close = s.indexOf("head.addView(closeB, new LinearLayout.LayoutParams(dp(c, 56), dp(c, 56)));");
-        assertTrue(spacer > 0 && close > spacer);
+        assertTrue(scroll > 0 && s.contains("new LinearLayout.LayoutParams(0, -1, 1f);") && close > scroll);
     }
 
     /** L'appel vient après le placement de la fenêtre par la radio (setDialogWindow), à chaque retour sur la fenêtre. */
@@ -187,6 +187,26 @@ public class RdsPageTest {
             assertNotNull(Texts.tr(Locale.GERMAN, i));
             assertNotEquals("texte " + i, Texts.tr(Locale.ENGLISH, i), Texts.tr(Locale.FRENCH, i));
         }
+    }
+
+    /** #36 : onglet Apparence avec choix Auto / Simple / Complet et Auto / Doux / Classique. */
+    @Test public void appearanceTabControlsLayoutAndStyleOverrides() {
+        String src = Repo.read(Repo.file(PAGE));
+        assertTrue(src.contains("static final int TAB_DAB = 0, TAB_FM = 1, TAB_STOCK = 2, TAB_CLUSTER = 3, TAB_APPEARANCE = 4;"));
+        assertTrue(src.contains("Palette.layoutOverride(a)"));
+        assertTrue(src.contains("Palette.setLayoutOverride(a, i)"));
+        assertTrue(src.contains("Palette.styleOverride(a)"));
+        assertTrue(src.contains("Palette.setStyleOverride(a, i)"));
+        assertTrue(src.contains("applyAppearance(a, dialog,"));
+        assertTrue(src.contains("dismissAllowingStateLoss();"));
+        assertTrue(src.contains("a.recreate();"));
+        assertTrue(src.contains("layoutPanel.info = tr(82);"));
+        assertTrue(src.contains("stylePanel.info = tr(89);"));
+        assertTrue(src.contains("Palette.softStyle"));
+        assertTrue(src.contains("Palette.simpleLayout()"));
+        assertFalse(src.contains("pendingTab"));
+        assertEquals("Apparence", Texts.tr(Locale.FRENCH, 80));
+        assertEquals("Appearance", Texts.tr(Locale.ENGLISH, 80));
     }
 
     // ── Outils ───────────────────────────────────────────────────────────────

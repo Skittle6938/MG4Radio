@@ -35,7 +35,7 @@ public class ReadabilityTest {
         assertTrue(big.name > small.name);
         assertTrue(big.star > small.star);
         String src = read("helper/src/app/mg4dash/radiodash/Tile.java");
-        assertTrue(src.contains("int ink = playing ? Skin.onLit : unnamed ? Skin.second : Skin.text;"));
+        assertTrue(src.contains("int ink = playing ? Skin.litInk : unnamed ? Skin.second : Skin.text;"));
         assertTrue(src.contains("text = Fit.paint(Fit.MEDIUM, look.name * d, ink);"));
         assertTrue(src.contains("line = Fit.line(text, under, look.name * d, look.nameMin * d, right - left - waves);"));
     }
@@ -60,7 +60,10 @@ public class ReadabilityTest {
     /** #17 : la case de la station écoutée est remplie de la couleur allumée du thème (contrastes : SkinTest). */
     @Test public void playingTileIsFilled() throws Exception {
         String src = read("helper/src/app/mg4dash/radiodash/Tile.java");
-        assertTrue(src.contains("setBackground(Skin.button(c, playing ? Skin.lit : Skin.button, playing ? Skin.down(Skin.lit) : Skin.pressed, look.radius));"));
+        assertTrue(src.contains("setBackground(Skin.tileButton(c, playing, look.radius));"));
+        String skin = read("helper/src/app/mg4dash/radiodash/Skin.java");
+        assertTrue(skin.contains("if (flat) return button(c, lit, down(lit), radiusDp);"));
+        assertTrue(skin.contains("outlined(c, litFill, radiusDp, litLine, strokeDp)"));
     }
 
     private static int[] grid(int cols, int rows, int... rgbOrMinus1) {

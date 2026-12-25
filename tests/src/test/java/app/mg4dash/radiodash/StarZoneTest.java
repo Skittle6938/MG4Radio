@@ -65,7 +65,7 @@ public class StarZoneTest {
     /** L'étoile est neutre partout, pleine quand la station est en favori (le propriétaire, 19/12/2026). */
     @Test public void theStarIsNeutral() {
         assertTrue(read("Tile").contains("star = Skin.icon(getContext(), favorite ? \"radio_btn_collection\" : \"radio_btn_uncollection\", "
-                + "playing ? Skin.onLit : Skin.second);"));
+                + "playing ? Skin.litInk : Skin.second);"));
         String player = read("Player");
         int at = player.indexOf("for (String n : new String[]{\"ib_dab_favorite\", \"ib_favorite\"}) {");
         String star = player.substring(at, player.indexOf("\n        }\n", at));

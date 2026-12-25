@@ -885,10 +885,16 @@ public final class RadioDash {
         View app = content.getChildAt(0);
         if (app == null || !(app.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return false;
         ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) app.getLayoutParams();
+        boolean simple = Palette.simpleLayout();
+        boolean dialBar = !simple && shownBand(a) != 4 && Stations.favOnly(a);
+        boolean fogTopLeft = !Palette.fogHidden && (!Palette.verticalDock || Palette.rightBar);
+        boolean hasGear = offered(a, "btn_dab_rds_setting");
         Panes p = Panes.of(c.getWidth(), c.getHeight(), a.getResources().getDisplayMetrics().density,
-                Palette.verticalDock ? barDp() : 0, Palette.rightBar);
+                Palette.verticalDock ? barDp() : 0, Palette.rightBar, simple, dialBar, fogTopLeft, hasGear);
         boolean moved = put(byName(a, "fragment_container"), p.player, m);
-        moved |= put(byName(a, "fragment_container_card"), p.stations, m);
+        boolean stMoved = put(byName(a, "fragment_container_card"), p.stations, m);
+        if (stMoved) favsDirty = true;
+        moved |= stMoved;
         moved |= stationsPane(a);
         return moved | BottomRow.of(a, content, ACTIONS).place(p);
     }
@@ -919,8 +925,8 @@ public final class RadioDash {
             pane.setForeground(new ScrollMark(a.getResources().getDisplayMetrics().density, Skin.line));
         }
         if (pane.getForeground() instanceof ScrollMark) ((ScrollMark) pane.getForeground()).follow((ScrollView) list);
-        // Barre à droite : MG4Dash pose son bouton antibrouillards dans le coin haut gauche de l'écran, sur ce volet
-        int left = dp(a, Palette.verticalDock && Palette.rightBar && !Palette.fogHidden ? 84 : 20);
+        // Barre à droite en mode Simple : MG4Dash pose son bouton antibrouillards dans le coin haut gauche de l'écran, sur ce volet
+        int left = dp(a, Palette.simpleLayout() && Palette.verticalDock && Palette.rightBar && !Palette.fogHidden ? 84 : 20);
         if (list.getPaddingLeft() == left) return false;
         list.setPadding(left, list.getPaddingTop(), list.getPaddingRight(), list.getPaddingBottom());
         favsDirty = true;
@@ -1083,9 +1089,9 @@ public final class RadioDash {
             android.graphics.drawable.Drawable ic = Skin.icon(a, "rd_ic_info", ink);
             android.graphics.drawable.LayerDrawable ld = ic != null
                     ? new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                            Skin.button(a, back, Skin.down(back), 28), ic})
+                            Skin.button(a, back, Skin.down(back), 56, artKind != Player.COVER), ic})
                     : new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                            Skin.button(a, back, Skin.down(back), 28)});
+                            Skin.button(a, back, Skin.down(back), 56, artKind != Player.COVER)});
             ld.setLayerSize(0, dp(a, 56), dp(a, 56));
             ld.setLayerGravity(0, Gravity.CENTER);
             if (ic != null) {
@@ -1097,15 +1103,13 @@ public final class RadioDash {
     }
 
     private static TextView dialogButton(final android.app.Dialog d, Activity a, String label, boolean primary, final Runnable action) {
-        TextView b = text(a, label, 24, primary ? Skin.onLit : Skin.text);
+        TextView b = text(a, label, 24, primary ? Skin.litInk : Skin.text);
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
         b.setMinWidth(dp(a, 140));
         b.setPadding(dp(a, 24), 0, dp(a, 24), 0);
         if (primary) b.setTypeface(Typeface.DEFAULT_BOLD);
-        int fill = primary ? Skin.lit : Skin.button;
-        int down = primary ? Skin.down(Skin.lit) : Skin.pressed;
-        b.setBackground(Skin.button(a, fill, down, 16));
+        b.setBackground(primary ? Skin.activeButton(a, 28, 1.5f) : Skin.button(a, Skin.button, Skin.pressed, 28, true));
         b.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (action != null) action.run();
@@ -2037,8 +2041,12 @@ public final class RadioDash {
         if (grid.getWidth() <= 0) { main.postDelayed(tick, 250); return; }   // pas encore mis en page
         // Volet pas encore à sa place (Panes) : on attend sa largeur finale, sinon les colonnes changeraient aussitôt
         View favCard = byName(a, "fragment_container_card");
-        if (favCard != null && favCard.getLayoutParams() != null && favCard.getLayoutParams().width > 0
-                && favCard.getWidth() != favCard.getLayoutParams().width) { main.postDelayed(tick, 50); return; }
+        if (favCard != null && favCard.getLayoutParams() != null
+                && ((favCard.getLayoutParams().width > 0 && favCard.getWidth() != favCard.getLayoutParams().width)
+                || (favCard.getLayoutParams().height > 0 && favCard.getHeight() != favCard.getLayoutParams().height))) {
+            main.postDelayed(tick, 50);
+            return;
+        }
         final Object storage = storage(a);
         if (storage == null) return;
         int shown = shownBand(a);
@@ -2079,9 +2087,9 @@ public final class RadioDash {
         }
         java.util.Set<String> favKeys = new java.util.HashSet<>();
         if (favs != null) for (Object f : favs) favKeys.add(String.valueOf(callQuiet(f, dab ? "getServiceId" : "getChannelNumber")));
-        // 3 rangées visibles avant de faire défiler, 2 dans les grandes cases ; elles remplissent la hauteur du volet
+        // 3 rangées visibles (min 136 dp) ou 2 grandes cases (min 150 dp) ; elles remplissent la hauteur du volet
         int gap = dp(a, 12), columns = shape[0], rows = shape[1];
-        int tileH = Math.max(dp(a, 100), (visible - (rows - 1) * gap) / rows);
+        int tileH = Math.max(dp(a, rows == 2 ? 150 : 136), (visible - (rows - 1) * gap) / rows);
         Tile.Look look = rows == 2 ? Tile.Look.BIG : Tile.Look.SMALL;
         LinearLayout line = null;
         View selectedRow = null;

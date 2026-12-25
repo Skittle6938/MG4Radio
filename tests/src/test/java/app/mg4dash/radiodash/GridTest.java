@@ -61,7 +61,7 @@ public class GridTest {
         String src = new String(Files.readAllBytes(Repo.file("helper/src/app/mg4dash/radiodash/RadioDash.java").toPath()), "UTF-8");
         assertTrue(src.contains("int[] shape = Grid.shape(grid.getWidth(), dp(a, Grid.TILE_DP), list.size());"));
         assertTrue(src.contains("int gap = dp(a, 12), columns = shape[0], rows = shape[1];"));
-        assertTrue(src.contains("int tileH = Math.max(dp(a, 100), (visible - (rows - 1) * gap) / rows);"));
+        assertTrue(src.contains("int tileH = Math.max(dp(a, rows == 2 ? 150 : 136), (visible - (rows - 1) * gap) / rows);"));
         assertTrue(src.contains("Tile.Look look = rows == 2 ? Tile.Look.BIG : Tile.Look.SMALL;"));
         assertTrue(!src.contains("dp(a, 215)"));
     }

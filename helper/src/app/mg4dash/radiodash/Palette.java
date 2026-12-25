@@ -124,6 +124,54 @@ public final class Palette {
     public static boolean softStyle = false;
     /** Accueil simple de MG4Dash (14e champ) : coins de la barre et de ses boutons alignés sur les cartes. */
     public static boolean simpleHome = false;
+    /** Disposition de la radio choisie dans MG4Dash (15e champ, comme Clim/Téléphone/Énergie/Véhicule) : 0 suit l'accueil, 1 simple, 2 complet. */
+    public static int radioLayout = 0;
+    static final String LAYOUT_KEY = "radiodash_layout", STYLE_KEY = "radiodash_style";
+    /** Réglage local de disposition dans Radio Dash : 0 auto (suit MG4Dash), 1 simple, 2 complet. */
+    public static int layoutOverride = 0;
+    /** Réglage local de style dans Radio Dash : 0 auto (suit MG4Dash), 1 doux (Soft), 2 classique. */
+    public static int styleOverride = 0;
+
+    static int overrideChoice(String v) {
+        if (v == null) return 0;
+        try {
+            int n = Integer.parseInt(v.trim());
+            return n >= 0 && n <= 2 ? n : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    public static int layoutOverride(Context c) {
+        try { return overrideChoice(Settings.Global.getString(c.getContentResolver(), LAYOUT_KEY)); }
+        catch (Throwable ignored) { return 0; }
+    }
+
+    public static void setLayoutOverride(Context c, int v) {
+        int clamped = v >= 0 && v <= 2 ? v : 0;
+        try { Settings.Global.putString(c.getContentResolver(), LAYOUT_KEY, String.valueOf(clamped)); }
+        catch (Throwable t) { Log.w(TAG, "setLayoutOverride : " + t); }
+    }
+
+    public static int styleOverride(Context c) {
+        try { return overrideChoice(Settings.Global.getString(c.getContentResolver(), STYLE_KEY)); }
+        catch (Throwable ignored) { return 0; }
+    }
+
+    public static void setStyleOverride(Context c, int v) {
+        int clamped = v >= 0 && v <= 2 ? v : 0;
+        try { Settings.Global.putString(c.getContentResolver(), STYLE_KEY, String.valueOf(clamped)); }
+        catch (Throwable t) { Log.w(TAG, "setStyleOverride : " + t); }
+    }
+
+    /** Vrai pour la disposition Simple (bêta 4+), faux pour la disposition Complet (pré-bêta 4). */
+    public static boolean simpleLayout() {
+        if (layoutOverride == 1) return true;
+        if (layoutOverride == 2) return false;
+        if (radioLayout == 1) return true;
+        if (radioLayout == 2) return false;
+        return identity || simpleHome;
+    }
 
     /** Fond de la barre verticale (opaque en style doux, translucide en classique). */
     public static int dockPanelColor() {
@@ -163,14 +211,16 @@ public final class Palette {
 
     /** Rayon des coins de la barre verticale, en dp. */
     public static int dockBarRadiusDp() {
-        if (softStyle) return simpleHome ? 36 : 48;
-        return simpleHome ? 14 : 20;
+        boolean simpleDock = layoutOverride == 1 || (layoutOverride == 0 && (identity || simpleHome || radioLayout == 1));
+        if (softStyle) return simpleDock ? 36 : 48;
+        return simpleDock ? 14 : 20;
     }
 
     /** Rayon des coins des boutons de la barre verticale, en dp. */
     public static int dockCellRadiusDp() {
-        if (softStyle) return simpleHome ? 36 : 32;
-        return simpleHome ? 14 : 16;
+        boolean simpleDock = layoutOverride == 1 || (layoutOverride == 0 && (identity || simpleHome || radioLayout == 1));
+        if (softStyle) return simpleDock ? 36 : 32;
+        return simpleDock ? 14 : 16;
     }
 
     /**
@@ -249,7 +299,7 @@ public final class Palette {
     public static boolean load(Context c) {
         String v = null;
         try { v = Settings.Global.getString(c.getContentResolver(), "mg4dash_theme"); } catch (Throwable ignored) {}
-        return apply(v);
+        return apply(v, layoutOverride(c), styleOverride(c));
     }
 
     /**
@@ -272,15 +322,25 @@ public final class Palette {
 
     /** Applique la valeur de mg4dash_theme ("fond,boutons,clair,…", null = thème d'origine) ; true si elle a changé. */
     static boolean apply(String v) {
+        return apply(v, 0, 0);
+    }
+
+    static boolean apply(String v, int layoutOv, int styleOv) {
         // Sans MG4Dash (réglage absent) : les couleurs d'origine de Radio Dash, rien n'est remplacé
         boolean none = v == null;
         if (none) v = "";
-        if (v.equals(loaded)) return false;
-        loaded = v;
+        layoutOv = layoutOv >= 0 && layoutOv <= 2 ? layoutOv : 0;
+        styleOv = styleOv >= 0 && styleOv <= 2 ? styleOv : 0;
+        String key = v + "|" + layoutOv + "|" + styleOv;
+        if (key.equals(loaded)) return false;
+        loaded = key;
         int b = 0, a = 0;
-        boolean lm = false;
+        boolean lm = false, dashSoft = false;
         softStyle = false;
         simpleHome = false;
+        radioLayout = 0;
+        layoutOverride = layoutOv;
+        styleOverride = styleOv;
         try {
             String[] p = (none ? "0,0" : v).split(",");
             b = id(p, 0, BG.length, DEFAULT_BG);
@@ -291,8 +351,9 @@ public final class Palette {
             wideBar = p.length > 5 && "1".equals(p[5].trim());
             rightBar = p.length > 6 && "1".equals(p[6].trim());
             bigDisplay = p.length > 11 && "1".equals(p[11].trim());
-            softStyle = p.length > 12 && "1".equals(p[12].trim());
+            dashSoft = p.length > 12 && "1".equals(p[12].trim());
             simpleHome = p.length > 13 && "1".equals(p[13].trim());
+            radioLayout = id(p, 14, 3, 0);
             fogHidden = p.length > 8 && "1".equals(p[8].trim());
             aaChoice = -1; aaApp = null;
             if (p.length > 9) aaChoice = Math.max(0, Math.min(2, Integer.parseInt(p[9].trim())));
@@ -301,6 +362,8 @@ public final class Palette {
         bgIndex = b;
         lightMode = lm;
         identity = none;
+        boolean effectiveSoft = styleOv == 1 ? true : styleOv == 2 ? false : (dashSoft && !none);
+        softStyle = effectiveSoft;
         MAP.clear();
         done.clear();
         iconDone.clear();
@@ -324,8 +387,8 @@ public final class Palette {
         MAP.put(0x123A8C, shade(act, 0.45f));
         MAP.put(0x0D2A66, shade(act, 0.32f));
         MAP.put(0x4A8CFF, light(act, 0.18f));
-        Skin.apply(none, softStyle, lm, b, a, none ? ORIG : n, act);
-        Log.i(TAG, "thème " + v);
+        Skin.apply(none, effectiveSoft, lm, b, a, none ? ORIG : n, act, none ? 0x00D2FF : sel);
+        Log.i(TAG, "thème " + key);
         return true;
     }
 

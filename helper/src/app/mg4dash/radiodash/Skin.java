@@ -90,19 +90,25 @@ final class Skin {
     static int panel, border, button, pressed, track;
     /** Textes, textes secondaires, icônes ; bouton allumé, ce qui est écrit dessus, traits d'accent (réception, aiguille). */
     static int text, second, icon, lit, onLit, accent;
+    /** Bouton/case allumé selon le style : plein en Doux, teinté #26 + contour coloré en Classique (MG4Dash styles.xml). */
+    static int litFill, litFillDown, litLine, litInk;
     /** Graduations et barre de défilement ; fonds clair et sombre d'un logo ; station perdue. */
     static int line, lightBack, darkBack, lost;
 
     static { apply(true, false, false, 0, 0, new int[] {
-            0x0B0F17, 0x141B29, 0x0E1420, 0x12161F, 0x2A3142, 0x1C2231, 0x283048, 0x262D3D }, 0x2979FF); }
+            0x0B0F17, 0x141B29, 0x0E1420, 0x12161F, 0x2A3142, 0x1C2231, 0x283048, 0x262D3D }, 0x2979FF, 0x00D2FF); }
 
     /**
      * Pose les couleurs du thème. [none] : MG4Dash absent ; [classic] : les 8 tons du fond choisi (Palette.BG, BG_LIGHT ou
      * ORIG : haut, bas, fin, panneau, bordure, bouton, appuyé, jauge éteinte) ; [action] : la couleur de boutons choisie.
      */
     static void apply(boolean none, boolean soft, boolean lightTheme, int bg, int acc, int[] classic, int action) {
+        apply(none, soft, lightTheme, bg, acc, classic, action, action);
+    }
+
+    static void apply(boolean none, boolean soft, boolean lightTheme, int bg, int acc, int[] classic, int action, int selectRgb) {
         light = lightTheme;
-        flat = soft && !none;
+        flat = soft;
         if (flat) {
             int[] s = (light ? SOFT_LIGHT : SOFT)[bg];
             page = pageBottom = pageEnd = 0xFF000000 | s[0];
@@ -132,6 +138,70 @@ final class Skin {
         lightBack = light ? 0xFFFFFFFF : 0xFFECEEF1;
         darkBack = light ? 0xFF15181C : 0xFF0C0E11;
         lost = light ? 0xFFC62828 : 0xFFFF6B6B;
+        if (flat) {
+            litFill = lit;
+            litFillDown = down(lit);
+            litLine = 0;
+            litInk = onLit;
+        } else {
+            int sel = 0xFF000000 | (selectRgb & 0xFFFFFF);
+            litLine = sel;
+            litFill = 0x26000000 | (selectRgb & 0xFFFFFF);
+            litFillDown = 0x40000000 | (selectRgb & 0xFFFFFF);
+            int overPanel = over(litFill, panel);
+            int overPage = over(litFill, page);
+            int overBottom = over(litFill, pageBottom);
+            litInk = LogoBack.ratio(sel, overPanel) >= 4.5
+                    && LogoBack.ratio(sel, overPage) >= 4.5
+                    && LogoBack.ratio(sel, overBottom) >= 4.5 ? sel : text;
+        }
+    }
+
+    /** Superpose une couleur translucide [fg] sur un fond opaque [bg]. */
+    static int over(int fg, int bg) {
+        int a = (fg >>> 24) & 0xFF;
+        if (a >= 255) return fg;
+        if (a <= 0) return bg | 0xFF000000;
+        int inv = 255 - a;
+        int r = (((fg >> 16) & 0xFF) * a + ((bg >> 16) & 0xFF) * inv + 127) / 255;
+        int g = (((fg >> 8) & 0xFF) * a + ((bg >> 8) & 0xFF) * inv + 127) / 255;
+        int b = ((fg & 0xFF) * a + (bg & 0xFF) * inv + 127) / 255;
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** Rayon des coins en dp : arrondis doux (Soft), coins exacts MG4Dash en Classique (disques/pilules >= 40 dp intacts). */
+    static float corner(float softDp) {
+        if (flat || softDp >= 40f) return softDp;
+        if (softDp >= 34f) return 20f;
+        if (softDp >= 26f) return 16f;
+        if (softDp >= 22f) return 14f;
+        if (softDp >= 19f) return 12f;
+        return Math.max(8f, Math.round(softDp * 0.6f));
+    }
+
+    /** Fond uni aux coins arrondis, avec contour explicite. */
+    static GradientDrawable outlined(Context c, int color, float radiusDp, int strokeColor, float strokeDp) {
+        float d = c.getResources().getDisplayMetrics().density;
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(corner(radiusDp) * d);
+        if (strokeColor != 0) g.setStroke(Math.max(1, Math.round(strokeDp * d)), strokeColor);
+        return g;
+    }
+
+    /** Bouton actif : plein sans contour en Doux, teinté #26 + contour coloré en Classique (MG4Dash bg_chip.xml). */
+    static Drawable activeButton(Context c, float radiusDp, float strokeDp) {
+        if (flat) return button(c, lit, down(lit), radiusDp);
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[] { android.R.attr.state_pressed }, outlined(c, litFillDown, radiusDp, litLine, strokeDp));
+        s.addState(new int[0], outlined(c, litFill, radiusDp, litLine, strokeDp));
+        s.setExitFadeDuration(120);
+        return s;
+    }
+
+    /** Fond d'une tuile station : active (plein en Doux, teinté+contour en Classique) ou inactive (bordée en Classique). */
+    static Drawable tileButton(Context c, boolean playing, float radiusDp) {
+        return playing ? activeButton(c, radiusDp, 2f) : button(c, button, pressed, radiusDp, true);
     }
 
     /** Fond uni aux coins arrondis, avec la bordure des volets en style classique ([edge]). */
@@ -139,7 +209,7 @@ final class Skin {
         float d = c.getResources().getDisplayMetrics().density;
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
-        g.setCornerRadius(radiusDp * d);
+        g.setCornerRadius(corner(radiusDp) * d);
         if (edge && border != 0) g.setStroke(Math.max(1, Math.round(d)), border);
         return g;
     }
@@ -153,7 +223,7 @@ final class Skin {
     /** Le même, avec la bordure des volets en style classique ([edge]) : les boutons de la rangée du bas. */
     static Drawable button(Context c, int color, int down, float radiusDp, boolean edge) {
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[] { android.R.attr.state_pressed }, fill(c, down, radiusDp, edge));
+        s.addState(new int[] { android.R.attr.state_pressed }, edge && litLine != 0 ? outlined(c, down, radiusDp, litLine, 1f) : fill(c, down, radiusDp, edge));
         s.addState(new int[0], fill(c, color, radiusDp, edge));
         s.setExitFadeDuration(120);
         return s;

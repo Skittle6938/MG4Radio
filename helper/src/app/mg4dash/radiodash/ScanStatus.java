@@ -49,23 +49,25 @@ final class ScanStatus extends View {
             p = Math.max(0, Math.min(1, (now - from) / (float) (to - from)));
             if (now < to) postInvalidateDelayed(200);
         }
+        boolean compact = h < 80 * d;
         if (p < 0) {
             // Résultat : une ligne, ou deux dans les langues longues
-            main.setTextSize(30 * d);
+            main.setTextSize((compact ? 24 : 30) * d);
             StaticLayout t = Fit.block(main, left, w, 2);
-            if (t.getLineCount() > 1) { main.setTextSize(26 * d); t = Fit.block(main, left, w, 2); }
+            if (t.getLineCount() > 1) { main.setTextSize((compact ? 20 : 26) * d); t = Fit.block(main, left, w, 2); }
             c.save();
             c.translate(0, (h - t.getHeight()) / 2);
             t.draw(c);
             c.restore();
             return;
         }
+        side.setTextSize((compact ? 22 : 26) * d);
         float rightW = right.isEmpty() ? 0 : side.measureText(right) + 16 * d;
-        String s = Fit.line(main, left, 34 * d, 24 * d, w - rightW);
-        float base = h / 2 + 2 * d;
+        String s = Fit.line(main, left, (compact ? 26 : 34) * d, (compact ? 20 : 24) * d, w - rightW);
+        float base = h / 2 + (compact ? 1 : 2) * d;
         c.drawText(s, 0, base, main);
         if (!right.isEmpty()) c.drawText(right, w - rightW + 16 * d, base, side);
-        bar.set(0, base + 17 * d, w, base + 25 * d);
+        bar.set(0, base + (compact ? 12 : 17) * d, w, base + (compact ? 19 : 25) * d);
         fill.setColor(Skin.track);
         c.drawRoundRect(bar, 4 * d, 4 * d, fill);
         bar.right = Math.max(8 * d, w * Math.min(1, p));

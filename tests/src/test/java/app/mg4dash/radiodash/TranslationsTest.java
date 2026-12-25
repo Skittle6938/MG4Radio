@@ -28,12 +28,13 @@ import java.util.regex.Pattern;
 public class TranslationsTest {
     /** Langues de MG4Dash (res/values-*) : le dock y est traduit, ailleurs il reste en anglais comme celui de MG4Dash. */
     private static final Set<String> DASH_LANGUAGES = new HashSet<>(Arrays.asList("en", "fr", "de", "es", "it", "nl", "cs", "tr", "el"));
-    private static final int TEXTS = 80, DOCK = 6, PHONE = 61;
+    private static final int TEXTS = 90, DOCK = 6, PHONE = 61;
     /** Mêmes mots qu'en anglais, voulus : marque, mot de la langue, ou nom du bouton de la radio. */
     private static final Set<String> SAME_AS_ENGLISH = new HashSet<>(Arrays.asList(
             "it:0", "fr:9", "da:10", "nl:17", "cs:17", "hr:17", "hu:17", "lt:17", "lv:17", "pl:17", "sk:17", "sr:17",
             "da:53", "et:53", "nb:53", "pl:53", "ro:53", "sv:53",
-            "fr:70", "fr:72", "de:70", "de:72", "de:73", "it:70", "nl:70", "da:72", "hr:72", "nb:72", "ro:70", "sl:72", "sr:72", "sv:70", "sv:72", "vi:70", "pt:70", "pt-BR:70", "cs:70", "hu:70", "sk:70", "cs:73", "ro:73", "sk:73", "sv:73"));
+            "fr:70", "fr:72", "de:70", "de:72", "de:73", "it:70", "nl:70", "da:72", "hr:72", "nb:72", "ro:70", "sl:72", "sr:72", "sv:70", "sv:72", "vi:70", "pt:70", "pt-BR:70", "cs:70", "hu:70", "sk:70", "cs:73", "ro:73", "sk:73", "sv:73",
+            "fr:83", "fr:84", "fr:86", "de:81", "de:83", "es:83", "es:84", "it:83", "nl:83", "cs:83", "da:81", "da:83", "fi:83", "hu:83", "lt:83", "lv:83", "nb:83", "nb:85", "pl:83", "pt:83", "pt-BR:81", "pt-BR:83", "ro:83", "sk:83", "sr:83", "sv:81", "sv:83", "sv:85"));
     /** Phrases et titres de la radio d'origine qui ne peuvent pas rester en anglais dans une langue traduite. */
     private static final List<String> SENTENCES = Arrays.asList(
             "radio_dialog_searching", "radio_dialog_scanning", "radio_dialog_scan_hint", "radio_favorite_clear_dialog_title",

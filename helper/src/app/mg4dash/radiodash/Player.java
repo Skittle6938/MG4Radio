@@ -141,10 +141,10 @@ final class Player extends View {
         if (dirty || laidW != w || laidH != h) layOut(w, h);
         if (kind == COVER) {
             pane.set(0, 0, w, h);
-            c.drawRoundRect(pane, 36 * d, 36 * d, coverPaint);
+            c.drawRoundRect(pane, Skin.corner(36) * d, Skin.corner(36) * d, coverPaint);
         } else {
             fill.setColor(cardColor);
-            c.drawRoundRect(card, 28 * d, 28 * d, fill);
+            c.drawRoundRect(card, Skin.corner(28) * d, Skin.corner(28) * d, fill);
             if (kind == LOGO) c.drawBitmap(art, logoFrom, logoAt, pic);
             else drawInitials(c);
         }
@@ -381,8 +381,8 @@ final class Player extends View {
             glyph = glyphOn(pill);
         }
         int pillDown = kind == COVER ? 0x59FFFFFF : Skin.down(pill);
-        for (String n : new String[]{"btn_dab_previous", "btn_previous"}) skip(a, page, n, "rd_ic_prev", disc, discDown, ink);
-        for (String n : new String[]{"btn_dab_next", "btn_next"}) skip(a, page, n, "rd_ic_next", disc, discDown, ink);
+        for (String n : new String[]{"btn_dab_previous", "btn_previous"}) skip(a, page, n, "rd_ic_prev", disc, discDown, ink, kind != COVER);
+        for (String n : new String[]{"btn_dab_next", "btn_next"}) skip(a, page, n, "rd_ic_next", disc, discDown, ink, kind != COVER);
         for (String n : new String[]{"ib_dab_play_pause", "btn_play_pause"}) {
             View v = RadioDash.byName(page, a, n);
             int key = 31 * pill + glyph;
@@ -397,7 +397,7 @@ final class Player extends View {
             int key = 31 * disc + ink;
             if (!(v instanceof ImageView) || dressed(v, key)) continue;
             // Disque de 84 dp au milieu de la zone de 124 dp qui réagit
-            LayerDrawable back = new LayerDrawable(new Drawable[]{Skin.button(a, disc, discDown, 42)});
+            LayerDrawable back = new LayerDrawable(new Drawable[]{Skin.button(a, disc, discDown, 42, kind != COVER)});
             back.setLayerSize(0, Math.round(84 * d), Math.round(84 * d));
             back.setLayerGravity(0, Gravity.CENTER);
             int pad = v.getPaddingLeft();
@@ -407,13 +407,13 @@ final class Player extends View {
         }
     }
 
-    private void skip(Activity a, View page, String button, String icon, int disc, int down, int ink) {
+    private void skip(Activity a, View page, String button, String icon, int disc, int down, int ink, boolean edge) {
         View v = RadioDash.byName(page, a, button);
-        int key = 31 * disc + ink;
+        int key = 31 * (31 * disc + ink) + (edge ? 1 : 0);
         if (v == null || dressed(v, key)) return;
         Drawable ic = Skin.icon(a, icon, ink);
         if (ic == null) return;
-        LayerDrawable back = new LayerDrawable(new Drawable[]{Skin.button(a, disc, down, 59), ic});
+        LayerDrawable back = new LayerDrawable(new Drawable[]{Skin.button(a, disc, down, 59, edge), ic});
         back.setLayerSize(1, Math.round(52 * d), Math.round(52 * d));
         back.setLayerGravity(1, Gravity.CENTER);
         dress(v, key, back);

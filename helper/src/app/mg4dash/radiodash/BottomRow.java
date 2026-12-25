@@ -16,13 +16,11 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * Rangée du bas, aux mêmes places que celle de l'accueil Épuré de MG4Dash (choix du propriétaire, 22/12/2026) :
- *  - les bandes DAB+ / FM / AM (celles que la voiture a, l'AM avec l'option de MG4Dash) ;
- *  - la carte du centre : l'heure et la réception en DAB+, la molette de fréquence en FM et AM ; dans « Toutes », l'heure
- *    et le bouton Scan, puis l'avancement de la recherche à la place de l'heure ;
- *  - Favoris, Toutes et Réglages.
- * Les vues sont posées sur le contenu de l'écran, dans le repère de {@link Panes}. Tout se met à jour avant chaque image :
- * une vue n'est touchée que si sa valeur change, sinon l'écran se redessinerait sans fin.
+ * Barre de commandes de la radio, aux places de {@link Panes} :
+ *  - Mode Simple (bêta 4+) : rangée du bas en trois blocs égaux (bandes, heure/réception/molette/scan, modes/réglages).
+ *  - Mode Complet (pré-bêta 4) : bandes + roue dentée au-dessus du lecteur, modes + horloge/réception/scan au-dessus
+ *    des stations, et molette pleine largeur sous les stations en FM/AM Favoris.
+ * Tout se met à jour avant chaque image : une vue n'est touchée que si sa valeur change, sinon l'écran se redessinerait sans fin.
  */
 final class BottomRow {
     /** Ce que font les boutons (RadioDash). */
@@ -52,12 +50,15 @@ final class BottomRow {
         List<Integer> favorites;
     }
 
-    static final String TAG_BANDS = "rd_bands", TAG_CENTRE = "rd_centre", TAG_MODES = "rd_modes";
+    static final String TAG_BANDS = "rd_bands", TAG_CENTRE = "rd_centre", TAG_MODES = "rd_modes",
+            TAG_GEAR = "rd_gear", TAG_DIAL = "rd_dial";
 
     private final Activity a;
     private final float d;
+    private final boolean simple = Palette.simpleLayout();
+    private final float btnRadius = simple ? 36f : 24f;
     private final Row bands, modes;
-    private final FrameLayout centre;
+    private final FrameLayout centre, gearBtn, dialPane;
     private final TextView dab, fm, am;
     private final Mode favorites, all, settings;
     private final TextView clock, multiplex;
@@ -87,13 +88,24 @@ final class BottomRow {
         fm = band("FM", 1, act);
         am = band("AM", 0, act);
 
+        // Bouton Réglages séparé (en mode Complet, à côté des bandes au-dessus du lecteur)
+        gearBtn = new FrameLayout(a);
+        gearBtn.setBackground(Skin.button(a, Skin.panel, Skin.pressed, 24, true));
+        ImageView gearIcon = new ImageView(a);
+        gearIcon.setImageDrawable(Skin.icon(a, "rd_ic_settings", Skin.icon));
+        gearBtn.addView(gearIcon, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+        gearBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { act.settings(); }
+        });
+        gearBtn.setVisibility(View.GONE);
+
         centre = new FrameLayout(a);
-        centre.setBackground(Skin.pane(a));
+        centre.setBackground(simple ? Skin.pane(a) : Skin.fill(a, Skin.panel, 24, true));
         centre.setClickable(true);   // un appui à côté des boutons ne traverse pas
-        clock = label(72, Fit.LIGHT, Skin.text);
-        clock.setLetterSpacing(-1 / 72f);
+        clock = label(simple ? 72 : 40, Fit.LIGHT, Skin.text);
+        clock.setLetterSpacing(-1 / (simple ? 72f : 40f));
         clock.setFontFeatureSettings("tnum");
-        place(clock, -2, -1, Gravity.LEFT, 24, 0);
+        place(clock, -2, -1, Gravity.LEFT, simple ? 24 : 20, 0);
         clock.setGravity(Gravity.CENTER_VERTICAL);
 
         // Réception DAB+ : les barres, puis le nom du multiplex ; à droite de l'heure, ou au milieu sans elle
@@ -105,43 +117,55 @@ final class BottomRow {
         });
         barsView = new ImageView(a);
         barsView.setBackground(bars);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(42), dp(36));
-        blp.rightMargin = dp(16);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(simple ? 42 : 36), dp(simple ? 36 : 30));
+        blp.rightMargin = dp(simple ? 16 : 12);
         reception.addView(barsView, blp);
-        multiplex = label(28, Fit.MEDIUM, Skin.second);
+        multiplex = label(simple ? 28 : 24, Fit.MEDIUM, Skin.second);
         multiplex.setEllipsize(TextUtils.TruncateAt.END);
         reception.addView(multiplex, new LinearLayout.LayoutParams(-2, -2));
-        place(reception, -1, -1, Gravity.RIGHT, 0, 28);
+        place(reception, -1, -1, Gravity.RIGHT, 0, simple ? 28 : 20);
 
-        // Molette de fréquence entre − et +
+        // Molette de fréquence entre − et + (dans centre en mode Simple, dans dialPane en mode Complet)
+        dialPane = new FrameLayout(a);
+        dialPane.setBackground(Skin.pane(a));
+        dialPane.setClickable(true);
+        dialPane.setVisibility(View.GONE);
         dial = new LinearLayout(a);
         dial.setGravity(Gravity.CENTER_VERTICAL);
         tuner = new Tuner(a);
         tuner.setOnTune(new Tuner.OnTune() {
             @Override public void tune(int khz) { act.tune(khz, tunerAm); }
         });
-        dial.addView(nudge("rd_ic_minus", -1), new LinearLayout.LayoutParams(dp(104), dp(74)));
-        dial.addView(tuner, new LinearLayout.LayoutParams(0, dp(96), 1f));
-        dial.addView(nudge("rd_ic_plus", 1), new LinearLayout.LayoutParams(dp(104), dp(74)));
-        place(dial, -1, -1, Gravity.LEFT, 12, 12);
+        int nudgeW = dp(simple ? 104 : 92), nudgeH = dp(simple ? 74 : 64);
+        dial.addView(nudge("rd_ic_minus", -1), new LinearLayout.LayoutParams(nudgeW, nudgeH));
+        dial.addView(tuner, new LinearLayout.LayoutParams(0, -1, 1f));
+        dial.addView(nudge("rd_ic_plus", 1), new LinearLayout.LayoutParams(nudgeW, nudgeH));
+        if (simple) {
+            place(dial, -1, -1, Gravity.LEFT, 12, 12);
+        } else {
+            FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER_VERTICAL);
+            dlp.leftMargin = dp(12);
+            dlp.rightMargin = dp(12);
+            dialPane.addView(dial, dlp);
+        }
 
         // Scan : à côté de l'heure ; pendant une recherche, son avancement prend la place de l'heure
         status = new ScanStatus(a);
         centre.addView(status, new FrameLayout.LayoutParams(-1, -1));
         scan = new LinearLayout(a);
         scan.setGravity(Gravity.CENTER);
-        scan.setPadding(dp(28), 0, dp(28), 0);
-        scan.setBackground(Skin.button(a, Skin.button, Skin.pressed, 28));
+        scan.setPadding(dp(simple ? 28 : 22), 0, dp(simple ? 28 : 22), 0);
+        scan.setBackground(Skin.button(a, Skin.button, Skin.pressed, simple ? 28 : 20, true));
         scanIcon = new ImageView(a);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(38), dp(38));
-        ilp.rightMargin = dp(14);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(simple ? 38 : 30), dp(simple ? 38 : 30));
+        ilp.rightMargin = dp(simple ? 14 : 10);
         scan.addView(scanIcon, ilp);
-        scanText = label(28, Fit.MEDIUM, Skin.text);
+        scanText = label(simple ? 28 : 24, Fit.MEDIUM, Skin.text);
         scan.addView(scanText, new LinearLayout.LayoutParams(-2, -2));
         scan.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { act.scan(); }
         });
-        place(scan, -2, dp(74), Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 12);
+        place(scan, -2, dp(simple ? 74 : 56), Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, simple ? 12 : 8);
 
         modes = new Row(a, dp(Panes.GAP));
         favorites = new Mode("radio_btn_collection", new View.OnClickListener() {
@@ -157,8 +181,10 @@ final class BottomRow {
         bands.setTag(TAG_BANDS);
         centre.setTag(TAG_CENTRE);
         modes.setTag(TAG_MODES);
+        gearBtn.setTag(TAG_GEAR);
+        dialPane.setTag(TAG_DIAL);
         centre.setTag(ROW_TAG, this);
-        for (View v : new View[]{bands, centre, modes}) {
+        for (View v : new View[]{bands, centre, modes, gearBtn, dialPane}) {
             v.setTag(Palette.SKIP_RECOLOR_TAG, Boolean.TRUE);
             content.addView(v, new FrameLayout.LayoutParams(1, 1));
         }
@@ -167,7 +193,7 @@ final class BottomRow {
     // ── Construction ─────────────────────────────────────────────────────────
 
     private TextView band(String name, final int band, final Actions act) {
-        TextView t = label(34, Fit.MEDIUM, Skin.text);
+        TextView t = label(simple ? 34 : 28, Fit.MEDIUM, Skin.text);
         t.setText(name);
         t.setGravity(Gravity.CENTER);
         t.setOnClickListener(new View.OnClickListener() {
@@ -198,9 +224,9 @@ final class BottomRow {
     private View nudge(String icon, final int dir) {
         final ImageView v = new ImageView(a);
         v.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        v.setPadding(dp(32), dp(17), dp(32), dp(17));
+        v.setPadding(dp(simple ? 32 : 26), dp(simple ? 17 : 14), dp(simple ? 32 : 26), dp(simple ? 17 : 14));
         v.setImageDrawable(Skin.icon(a, icon, Skin.text));
-        v.setBackground(Skin.button(a, Skin.button, Skin.pressed, 28));
+        v.setBackground(Skin.button(a, Skin.button, Skin.pressed, simple ? 28 : 24, true));
         final Runnable repeat = new Runnable() {
             @Override public void run() {
                 tuner.step(dir);
@@ -232,22 +258,26 @@ final class BottomRow {
         return v;
     }
 
-    /** Favoris, Toutes, Réglages : l'icône au-dessus du mot. */
+    /** Favoris, Toutes, Réglages : icône au-dessus du mot en mode Simple, côte à côte en mode Complet. */
     private final class Mode {
         final LinearLayout box = new LinearLayout(a);
-        final TextView text = label(28, Fit.MEDIUM, Skin.text);
+        final TextView text = label(simple ? 28 : 24, Fit.MEDIUM, Skin.text);
         private final ImageView image = new ImageView(a);
         private final String icon;
 
         Mode(String icon, View.OnClickListener click) {
             this.icon = icon;
-            box.setOrientation(LinearLayout.VERTICAL);
+            box.setOrientation(simple ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
             box.setGravity(Gravity.CENTER);
-            box.addView(image, new LinearLayout.LayoutParams(dp(38), dp(38)));
+            if (!simple) box.setPadding(dp(8), 0, dp(8), 0);
+            int iconDp = simple ? 38 : 30;
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp));
+            if (!simple) ilp.rightMargin = dp(10);
+            box.addView(image, ilp);
             text.setGravity(Gravity.CENTER);
             text.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = dp(3);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(simple ? -1 : -2, -2);
+            if (simple) lp.topMargin = dp(3);
             box.addView(text, lp);
             box.setOnClickListener(click);
             modes.addView(box);
@@ -255,19 +285,20 @@ final class BottomRow {
 
         void paint(boolean on) {
             if (!select(box, on)) return;
-            image.setImageDrawable(Skin.icon(a, icon, on ? Skin.onLit : Skin.icon));
-            text.setTextColor(on ? Skin.onLit : Skin.text);
+            image.setImageDrawable(Skin.icon(a, icon, on ? Skin.litInk : Skin.icon));
+            text.setTextColor(on ? Skin.litInk : Skin.text);
         }
 
-        /** Mot à la plus grande taille qui tient dans la largeur du bouton, de 28 à 20 dp. */
+        /** Mot à la plus grande taille qui tient dans la largeur du bouton, jusqu'à 20 dp. */
         void name(String s) {
-            float room = box.getWidth() - 16 * d;
-            if (room <= 0) room = 160 * d;
+            float maxSp = simple ? 28 : 24;
+            float room = box.getWidth() - dp(simple ? 16 : 56);
+            if (room <= 0) room = (simple ? 160 : 120) * d;
             String key = s + "|" + Math.round(room);
             if (key.equals(text.getTag())) return;
             text.setTag(key);
             android.text.TextPaint p = new android.text.TextPaint(text.getPaint());
-            text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Fit.size(p, s, 28 * d, 20 * d, room));
+            text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Fit.size(p, s, maxSp * d, 20 * d, room));
             text.setText(s);
         }
     }
@@ -276,7 +307,8 @@ final class BottomRow {
     private boolean select(View v, boolean on) {
         if (Boolean.valueOf(on).equals(v.getTag(ON_TAG))) return false;
         v.setTag(ON_TAG, on);
-        v.setBackground(on ? Skin.button(a, Skin.lit, Skin.down(Skin.lit), 36) : Skin.button(a, Skin.panel, Skin.pressed, 36, true));
+        v.setBackground(on ? Skin.activeButton(a, btnRadius, 1.5f)
+                : Skin.button(a, Skin.panel, Skin.pressed, btnRadius, true));
         return true;
     }
 
@@ -293,11 +325,13 @@ final class BottomRow {
 
     // ── Mise à jour ──────────────────────────────────────────────────────────
 
-    /** Place des trois blocs ; vrai si la mise en page change. */
+    /** Place des blocs ; vrai si la mise en page change. */
     boolean place(Panes p) {
         boolean moved = put(bands, p.bands);
         moved |= put(centre, p.centre);
         moved |= put(modes, p.modes);
+        if (p.gear != null) moved |= put(gearBtn, p.gear);
+        if (p.dial != null) moved |= put(dialPane, p.dial);
         return moved;
     }
 
@@ -315,9 +349,19 @@ final class BottomRow {
 
     void show(State s, String favorite, String every, String options, String scanWord, String stopWord) {
         visible(bands, s.shown);
-        visible(centre, s.shown);
         visible(modes, s.shown);
-        if (!s.shown) return;
+        visible(gearBtn, s.shown && !simple && s.settings);
+        if (!s.shown) {
+            visible(centre, false);
+            visible(dialPane, false);
+            return;
+        }
+        boolean isDab = s.band == 4, wheel = !isDab && s.favOnly, message = !s.scanLeft.isEmpty();
+        boolean air = isDab && s.favOnly && (s.bars >= 0 || !s.multiplex.isEmpty());
+        boolean showCentre = simple || !s.favOnly || air || !s.clock.isEmpty();
+        visible(centre, showCentre);
+        visible(dialPane, !simple && wheel);
+
         visible(dab, s.dab);
         visible(fm, s.fm);
         visible(am, s.am);
@@ -331,9 +375,8 @@ final class BottomRow {
         favorites.name(favorite);
         all.name(every);
         settings.name(options);
-        visible(settings.box, s.settings);
+        visible(settings.box, simple && s.settings);
 
-        boolean isDab = s.band == 4, wheel = !isDab && s.favOnly, message = !s.scanLeft.isEmpty();
         visible(dial, wheel);
         if (wheel) {
             tunerAm = s.band == 0;
@@ -354,7 +397,7 @@ final class BottomRow {
             int side = Gravity.CENTER_VERTICAL | (alone ? Gravity.CENTER_HORIZONTAL : Gravity.RIGHT);
             if (at.gravity != side) {
                 at.gravity = side;
-                at.rightMargin = alone ? 0 : dp(12);
+                at.rightMargin = alone ? 0 : dp(simple ? 12 : 8);
                 scan.setLayoutParams(at);
             }
             float alpha = s.scanning && !s.stop ? 0.45f : 1;
@@ -364,19 +407,19 @@ final class BottomRow {
         visible(status, !s.favOnly && message);
         if (!s.favOnly && message) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) status.getLayoutParams();
-            int right = scan.getWidth() + dp(12 + 24);
-            if (lp.leftMargin != dp(24) || lp.rightMargin != right) {
-                lp.leftMargin = dp(24);
+            int right = scan.getWidth() + dp(simple ? 36 : 28);
+            if (lp.leftMargin != dp(simple ? 24 : 20) || lp.rightMargin != right) {
+                lp.leftMargin = dp(simple ? 24 : 20);
                 lp.rightMargin = right;
                 status.setLayoutParams(lp);
             }
             status.show(s.scanLeft, s.scanRight, s.progress, s.from, s.to);
         }
-        visible(clock, !wheel && !(message && !s.favOnly) && !s.clock.isEmpty());
+        boolean showClock = (simple ? !wheel : true) && !(message && !s.favOnly) && !s.clock.isEmpty();
+        visible(clock, showClock);
         text(clock, s.clock);
 
         // Réception : seulement dans les favoris DAB+, sinon le lecteur la montre à côté du nom
-        boolean air = isDab && s.favOnly && (s.bars >= 0 || !s.multiplex.isEmpty());
         visible(reception, air);
         if (!air) return;
         visible(barsView, s.bars >= 0);
@@ -385,29 +428,33 @@ final class BottomRow {
             bars.set(s.bars, on, (on & 0x00FFFFFF) | 0x47000000);
         }
         // Le multiplex rapetisse un peu, puis se coupe, plutôt que de passer sous l'heure
-        int start = s.clock.isEmpty() ? dp(24) : dp(24) + clock.getWidth() + dp(20);
+        int start = s.clock.isEmpty() ? dp(simple ? 24 : 20) : dp(simple ? 24 : 20) + clock.getWidth() + dp(simple ? 20 : 16);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) reception.getLayoutParams();
         if (lp.leftMargin != start) { lp.leftMargin = start; reception.setLayoutParams(lp); }
         int side = Gravity.CENTER_VERTICAL | (s.clock.isEmpty() ? Gravity.CENTER_HORIZONTAL : Gravity.RIGHT);
         if (reception.getGravity() != side) reception.setGravity(side);
-        float room = centre.getWidth() - start - dp(28) - (s.bars >= 0 ? dp(58) : 0);
+        float room = centre.getWidth() - start - dp(simple ? 28 : 20) - (s.bars >= 0 ? dp(simple ? 58 : 48) : 0);
         String key = s.multiplex + "|" + Math.round(room);
         if (room > 0 && !key.equals(multiplex.getTag())) {
             multiplex.setTag(key);
             android.text.TextPaint p = new android.text.TextPaint(multiplex.getPaint());
-            multiplex.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Fit.size(p, s.multiplex, 28 * d, 21 * d, room));
+            float maxSp = simple ? 28 : 24;
+            multiplex.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Fit.size(p, s.multiplex, maxSp * d, 20 * d, room));
             multiplex.setText(s.multiplex);
         }
     }
 
     /** Un texte ou un bouton vient de changer de taille ou de place : l'image attend la mise en page. */
     boolean unsettled() {
-        return centre.getVisibility() == View.VISIBLE
-                && (centre.isLayoutRequested() || bands.isLayoutRequested() || modes.isLayoutRequested());
+        return (centre.getVisibility() == View.VISIBLE && centre.isLayoutRequested())
+                || (bands.getVisibility() == View.VISIBLE && bands.isLayoutRequested())
+                || (modes.getVisibility() == View.VISIBLE && modes.isLayoutRequested())
+                || (gearBtn.getVisibility() == View.VISIBLE && gearBtn.isLayoutRequested())
+                || (dialPane.getVisibility() == View.VISIBLE && dialPane.isLayoutRequested());
     }
 
     private void band(TextView t, boolean on) {
-        if (select(t, on)) t.setTextColor(on ? Skin.onLit : Skin.text);
+        if (select(t, on)) t.setTextColor(on ? Skin.litInk : Skin.text);
     }
 
     /** Boutons de même largeur séparés du même écart ; un bouton caché laisse sa place aux autres. */

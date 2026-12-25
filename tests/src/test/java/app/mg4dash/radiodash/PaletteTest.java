@@ -20,6 +20,11 @@ public class PaletteTest {
         Palette.apply(null);
     }
 
+    @org.junit.After public void tearDown() {
+        Statics.set(Palette.class, "loaded", null);
+        Palette.apply(null);
+    }
+
     @Test public void originalThemeChangesNothing() {
         assertEquals(BLUE, Palette.map(BLUE));
         assertEquals(TOP, Palette.map(TOP));
@@ -334,9 +339,115 @@ public class PaletteTest {
         Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,1,0");
         assertEquals(45, Palette.barIconDp("rd_ic_fan"));
 
-        // Reset when missing / null
+        // Reset when missing / null (standalone Auto = Simple + Classic)
         Palette.apply(null);
         assertFalse(Palette.softStyle);
         assertFalse(Palette.simpleHome);
+        assertEquals(0, Palette.radioLayout);
+        assertTrue(Palette.simpleLayout());
+        assertEquals(14, Palette.dockBarRadiusDp());
+        assertEquals(14, Palette.dockCellRadiusDp());
+    }
+
+    @Test public void radioLayoutFollowsField14AcrossAllFourDesigns() {
+        // Follow home (0): follows simpleHome (field 13)
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,1,1,0");
+        assertTrue(Palette.softStyle);
+        assertTrue(Palette.simpleLayout());
+
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,1,0,0");
+        assertTrue(Palette.softStyle);
+        assertFalse(Palette.simpleLayout());
+
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,0,1,0");
+        assertFalse(Palette.softStyle);
+        assertTrue(Palette.simpleLayout());
+
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,0,0,0");
+        assertFalse(Palette.softStyle);
+        assertFalse(Palette.simpleLayout());
+
+        // Forced Simple (1) overrides non-simple home
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,0,0,1");
+        assertFalse(Palette.softStyle);
+        assertTrue(Palette.simpleLayout());
+
+        // Forced Complet (2) overrides simple home
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,1,1,2");
+        assertTrue(Palette.softStyle);
+        assertFalse(Palette.simpleLayout());
+
+        // Older MG4Dash without field 14 defaults to follow home (0)
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,0,0");
+        assertEquals(0, Palette.radioLayout);
+        assertFalse(Palette.simpleLayout());
+
+        // Malformed / out-of-range field 14 falls back to 0 (follow home)
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,1,1,9");
+        assertEquals(0, Palette.radioLayout);
+        assertTrue(Palette.simpleLayout());
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,1,0,x");
+        assertEquals(0, Palette.radioLayout);
+        assertFalse(Palette.simpleLayout());
+
+        // Forced Simple on a non-simple home aligns dock corners to Simple (matches MG4Dash Dock.kt)
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,1,0,1");
+        assertEquals(36, Palette.dockBarRadiusDp());
+        assertEquals(36, Palette.dockCellRadiusDp());
+        Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,0,0,1");
+        assertEquals(14, Palette.dockBarRadiusDp());
+        assertEquals(14, Palette.dockCellRadiusDp());
+    }
+
+    @Test public void localAppearanceOverridesFollowPrecedenceAndWorkStandalone() {
+        assertEquals(0, Palette.overrideChoice(null));
+        assertEquals(0, Palette.overrideChoice(""));
+        assertEquals(0, Palette.overrideChoice("abc"));
+        assertEquals(0, Palette.overrideChoice("3"));
+        assertEquals(0, Palette.overrideChoice("-1"));
+        assertEquals(0, Palette.overrideChoice("0"));
+        assertEquals(1, Palette.overrideChoice(" 1 "));
+        assertEquals(2, Palette.overrideChoice("2"));
+
+        // Standalone (no MG4Dash): Soft override turns softStyle and Skin.flat on
+        assertTrue(Palette.apply(null, 0, 1));
+        assertTrue(Palette.softStyle);
+        assertTrue(Skin.flat);
+        assertTrue(Palette.simpleLayout());
+        assertEquals(36, Palette.dockBarRadiusDp());
+        assertEquals(36, Palette.dockCellRadiusDp());
+        assertFalse(Palette.apply(null, 0, 1));
+
+        // Standalone: Full + Classic override
+        assertTrue(Palette.apply(null, 2, 2));
+        assertFalse(Palette.softStyle);
+        assertFalse(Skin.flat);
+        assertFalse(Palette.simpleLayout());
+        assertEquals(20, Palette.dockBarRadiusDp());
+        assertEquals(16, Palette.dockCellRadiusDp());
+
+        // With MG4Dash (Soft + Simple + field 14 = 1): local Full + Classic wins
+        assertTrue(Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,1,1,1", 2, 2));
+        assertFalse(Palette.softStyle);
+        assertFalse(Skin.flat);
+        assertFalse(Palette.simpleLayout());
+        assertEquals(20, Palette.dockBarRadiusDp());
+        assertEquals(16, Palette.dockCellRadiusDp());
+
+        // With MG4Dash (Classic + Full + field 14 = 2): local Simple + Soft wins
+        assertTrue(Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,0,0,2", 1, 1));
+        assertTrue(Palette.softStyle);
+        assertTrue(Skin.flat);
+        assertTrue(Palette.simpleLayout());
+        assertEquals(36, Palette.dockBarRadiusDp());
+        assertEquals(36, Palette.dockCellRadiusDp());
+
+        // Auto (0, 0) follows MG4Dash again
+        assertTrue(Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,0,0,2", 0, 0));
+        assertFalse(Palette.softStyle);
+        assertFalse(Skin.flat);
+        assertFalse(Palette.simpleLayout());
+        assertEquals(20, Palette.dockBarRadiusDp());
+        assertEquals(16, Palette.dockCellRadiusDp());
     }
 }

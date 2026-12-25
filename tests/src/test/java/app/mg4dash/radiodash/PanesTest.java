@@ -51,7 +51,7 @@ public class PanesTest {
 
     /** Autres écrans et densités : rien ne se chevauche, rien ne sort, les blocs du bas suivent ceux du haut. */
     @Test public void nothingOverlapsOnAnyScreen() {
-        for (int[] s : new int[][]{{1920, 720}, {1920, 1080}, {1778, 720}, {2560, 960}, {1280, 480}})
+        for (int[] s : new int[][]{{1920, 720}, {1920, 1080}, {1778, 720}, {2560, 960}, {1280, 720}, {1280, 480}})
             for (float d : new float[]{1, 1.5f, 2}) for (int bar : new int[]{0, 72, 96}) for (int side = 0; side < 2; side++) {
                 Panes p = Panes.of(s[0], s[1], d, bar, side == 1);
                 String what = s[0] + " x " + s[1] + ", densité " + d + ", barre " + bar;
@@ -90,5 +90,53 @@ public class PanesTest {
         assertEquals(Panes.of(1920, 720, 1, 96, false).hashCode(), Panes.of(1920, 720, 1, 96, false).hashCode());
         assertNotEquals(Panes.of(1920, 720, 1, 96, false), Panes.of(1920, 720, 1, 96, true));
         assertNotEquals(Panes.of(1920, 720, 1, 96, false), Panes.of(1920, 720, 1, 72, false));
+        assertNotEquals(Panes.of(1920, 720, 1, 96, false, true, false), Panes.of(1920, 720, 1, 96, false, false, false));
+        assertNotEquals(Panes.of(1920, 720, 1, 96, false, false, false), Panes.of(1920, 720, 1, 96, false, false, true));
+    }
+
+    @Test public void completLayoutMatchesPreBeta4StructureAndNeverOverlaps() {
+        for (int[] s : new int[][]{{1920, 720}, {1920, 1080}, {1778, 720}, {2560, 960}, {1280, 720}, {1280, 480}})
+            for (float d : new float[]{1, 1.5f, 2}) for (int bar : new int[]{0, 72, 96})
+                for (int side = 0; side < 2; side++) for (int dial = 0; dial < 2; dial++) for (int fog = 0; fog < 2; fog++) {
+                    Panes p = Panes.of(s[0], s[1], d, bar, side == 1, false, dial == 1, fog == 1);
+                    String what = s[0] + "x" + s[1] + " d=" + d + " bar=" + bar + " r=" + side + " dial=" + dial + " fog=" + fog;
+                    assertTrue(what, !p.simple && p.gear != null);
+                    assertEquals(what, dial == 1, p.dial != null);
+                    java.util.List<int[]> rects = new java.util.ArrayList<>();
+                    rects.add(p.player); rects.add(p.stations); rects.add(p.bands);
+                    rects.add(p.gear); rects.add(p.modes); rects.add(p.centre);
+                    if (p.dial != null) rects.add(p.dial);
+                    int gap = Math.round(Panes.GAP * d);
+                    for (int[] a : rects) {
+                        assertTrue(what, a[0] >= 0 && a[1] >= 0 && a[2] <= s[0] && a[3] <= s[1] && a[0] < a[2] && a[1] < a[3]);
+                        for (int[] b : rects) if (a != b)
+                            assertTrue(what, a[2] + gap <= b[0] || b[2] + gap <= a[0] || a[3] + gap <= b[1] || b[3] + gap <= a[1]);
+                    }
+                    // Bandes + roue dentée au-dessus du lecteur
+                    assertTrue(what, p.bands[3] < p.player[1] && p.gear[3] < p.player[1]);
+                    // Modes + centre au-dessus des stations
+                    assertTrue(what, p.modes[3] < p.stations[1] && p.centre[3] < p.stations[1]);
+                    // Barre molette sous les stations
+                    if (p.dial != null) {
+                        assertEquals(what, p.stations[0], p.dial[0]);
+                        assertEquals(what, p.stations[2], p.dial[2]);
+                        assertTrue(what, p.stations[3] + gap == p.dial[1]);
+                    }
+                }
+        // RHD + bouton antibrouillards : les modes s'écartent du coin haut gauche
+        Panes noFog = Panes.of(1920, 720, 1, 96, true, false, false, false);
+        Panes withFog = Panes.of(1920, 720, 1, 96, true, false, false, true);
+        assertEquals(noFog.modes[0] + 84, withFog.modes[0]);
+        // Dock horizontal en bas + bouton antibrouillards : les bandes s'écartent du coin haut gauche
+        Panes botNoFog = Panes.of(1920, 720, 1, 0, false, false, false, false);
+        Panes botWithFog = Panes.of(1920, 720, 1, 0, false, false, false, true);
+        assertEquals(botNoFog.bands[0] + 72, botWithFog.bands[0]);
+        assertEquals(88, botWithFog.bands[0]);
+        assertTrue("hauteur volet stations Complet+dock+FM >= 420dp", Panes.height(Panes.of(1920, 720, 1, 0, false, false, true, true).stations) >= 420);
+        // Sans bouton Réglages : pas de trou vide, les bandes prennent toute la largeur du lecteur
+        Panes noGear = Panes.of(1920, 720, 1, 96, false, false, false, false, false);
+        assertTrue(noGear.gear == null);
+        assertEquals(noGear.player[0], noGear.bands[0]);
+        assertEquals(noGear.player[2], noGear.bands[2]);
     }
 }

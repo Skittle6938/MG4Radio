@@ -49,6 +49,9 @@ public class SkinTest {
         }
         atLeast(4.5, Skin.icon, Skin.panel, what + ", icône");
         atLeast(4.5, Skin.onLit, Skin.lit, what + ", texte d'un bouton allumé");
+        atLeast(4.5, Skin.litInk, Skin.over(Skin.litFill, Skin.panel), what + ", texte bouton actif (panneau)");
+        atLeast(4.5, Skin.litInk, Skin.over(Skin.litFill, Skin.page), what + ", texte bouton actif (fond)");
+        atLeast(4.5, Skin.litInk, Skin.over(Skin.litFill, Skin.pageBottom), what + ", texte bouton actif (bas)");
         atLeast(4.5, Skin.lost, Skin.panel, what + ", « Non reçue »");
         // Ce qui est allumé se voit : la bande choisie parmi les volets, la station écoutée parmi les cases
         atLeast(3, Skin.lit, Skin.panel, what + ", bouton allumé");
@@ -63,6 +66,9 @@ public class SkinTest {
         theme(1, 23, 0, 1);
         assertTrue(Skin.flat);
         assertEquals(0, Skin.border);
+        assertEquals(0, Skin.litLine);
+        assertEquals(Skin.lit, Skin.litFill);
+        assertEquals(Skin.onLit, Skin.litInk);
         int[] dark = {0xFF050607, 0xFF15181C, 0xFF262B32, 0xFF323943, 0xFF2B3038, 0xFF327B9B};
         assertEquals(dark[0], Skin.page);
         assertEquals("fond uni", Skin.page, Skin.pageBottom);
@@ -90,6 +96,8 @@ public class SkinTest {
         theme(1, 23, 0, 0);
         assertFalse(Skin.flat);
         assertTrue(Skin.border != 0);
+        assertTrue(Skin.litLine != 0);
+        assertEquals(0x26, Skin.litFill >>> 24);
         assertEquals(Palette.map(0xFF12161F), Skin.panel);
         assertEquals(Palette.map(0xFF2A3142), Skin.border);
         assertEquals(Palette.map(0xFF1C2231), Skin.button);
@@ -110,5 +118,23 @@ public class SkinTest {
         }
         assertEquals(24, Skin.LIT.length);
         assertEquals(24, Skin.LIT_LIGHT.length);
+    }
+
+    @Test public void cornersFollowSoftVsClassicStyle() {
+        theme(1, 23, 0, 1);
+        assertEquals(36f, Skin.corner(36f), 0f);
+        assertEquals(30f, Skin.corner(30f), 0f);
+        assertEquals(20f, Skin.corner(20f), 0f);
+        assertEquals(59f, Skin.corner(59f), 0f);
+
+        theme(1, 23, 0, 0);
+        assertEquals(20f, Skin.corner(36f), 0f);
+        assertEquals(16f, Skin.corner(30f), 0f);
+        assertEquals(16f, Skin.corner(26f), 0f);
+        assertEquals(14f, Skin.corner(24f), 0f);
+        assertEquals(12f, Skin.corner(20f), 0f);
+        assertEquals(10f, Skin.corner(17f), 0f);
+        assertEquals(59f, Skin.corner(59f), 0f);
+        assertEquals(42f, Skin.corner(42f), 0f);
     }
 }

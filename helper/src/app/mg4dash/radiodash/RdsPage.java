@@ -67,7 +67,7 @@ public final class RdsPage {
     static final int PANEL_FILL = 0x6612161F, LINE = 0x662A3142;
 
     /** Onglets, dans l'ordre. */
-    static final int TAB_DAB = 0, TAB_FM = 1, TAB_STOCK = 2, TAB_CLUSTER = 3;
+    static final int TAB_DAB = 0, TAB_FM = 1, TAB_STOCK = 2, TAB_CLUSTER = 3, TAB_APPEARANCE = 4;
 
     /** Un réglage à interrupteur : son état, s'il peut changer, et ce que fait un appui. */
     interface Toggle {
@@ -224,7 +224,7 @@ public final class RdsPage {
     // ── Contenu, tiré de la page d'origine ───────────────────────────────────
 
     /** Les onglets et leurs panneaux, avec les réglages de la page d'origine qui existent sur cette voiture. */
-    static List<Tab> tabs(final Activity a, Object dialog, View stock) {
+    static List<Tab> tabs(final Activity a, final Object dialog, View stock) {
         List<Tab> tabs = new ArrayList<>();
         if (visible(a, stock, "ll_dab_btn_layout")) {
             // Comme la maquette validée : Bascule automatique et Suivi de service à gauche, Annonces DAB+ à droite
@@ -277,6 +277,30 @@ public final class RdsPage {
             else fm.right.add(rds);
         }
         tabs.add(fm);
+        Tab appearance = new Tab(TAB_APPEARANCE, tr(80));
+        Panel layoutPanel = new Panel(tr(81), false);
+        layoutPanel.info = tr(82);
+        layoutPanel.rows.add(new Row(null, new Choice() {
+            @Override public int selected() { return Palette.layoutOverride(a); }
+            @Override public void choose(final int i) {
+                applyAppearance(a, dialog, new Runnable() {
+                    @Override public void run() { Palette.setLayoutOverride(a, i); }
+                });
+            }
+        }, new CharSequence[]{tr(83), tr(84), tr(85)}));
+        appearance.left.add(layoutPanel);
+        Panel stylePanel = new Panel(tr(86), false);
+        stylePanel.info = tr(89);
+        stylePanel.rows.add(new Row(null, new Choice() {
+            @Override public int selected() { return Palette.styleOverride(a); }
+            @Override public void choose(final int i) {
+                applyAppearance(a, dialog, new Runnable() {
+                    @Override public void run() { Palette.setStyleOverride(a, i); }
+                });
+            }
+        }, new CharSequence[]{tr(83), tr(87), tr(88)}));
+        appearance.right.add(stylePanel);
+        tabs.add(appearance);
         if (ClusterOverlay.hasClusterDisplay(a)) {
             Tab cluster = new Tab(TAB_CLUSTER, tr(75));
             Panel art = new Panel(tr(75), false);
@@ -303,6 +327,19 @@ public final class RdsPage {
             if (!take.rows.isEmpty()) tabs.add(orig);
         }
         return tabs;
+    }
+
+    private static void applyAppearance(Activity a, Object dialog, Runnable save) {
+        boolean wasSimple = Palette.simpleLayout(), wasSoft = Palette.softStyle;
+        int wasBar = Palette.dockBarRadiusDp(), wasCell = Palette.dockCellRadiusDp();
+        save.run();
+        if (Palette.load(a) && (wasSimple != Palette.simpleLayout() || wasSoft != Palette.softStyle
+                || wasBar != Palette.dockBarRadiusDp() || wasCell != Palette.dockCellRadiusDp())) {
+            if (dialog instanceof android.app.DialogFragment) {
+                try { ((android.app.DialogFragment) dialog).dismissAllowingStateLoss(); } catch (Throwable ignored) {}
+            }
+            a.recreate();
+        }
     }
 
     /**
@@ -462,7 +499,8 @@ public final class RdsPage {
 
     /** Les couleurs du thème : la page est refaite quand il change (MG4Dash passé en clair pendant qu'elle est ouverte). */
     private static String themeKey() {
-        return Palette.isLight() + "|" + Integer.toHexString(Palette.map(BG)) + "|" + Integer.toHexString(Palette.map(SELECT));
+        return Palette.isLight() + "|" + Palette.softStyle + "|" + Palette.simpleLayout()
+                + "|" + Integer.toHexString(Palette.map(BG)) + "|" + Integer.toHexString(Palette.map(SELECT));
     }
 
     // ── Page ─────────────────────────────────────────────────────────────────
@@ -496,7 +534,7 @@ public final class RdsPage {
         head.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout titles = new LinearLayout(c);
         titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setMinimumWidth(dp(c, 330));
+        titles.setMinimumWidth(dp(c, 220));
         TextView title = text(c, tr(19), 32, TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setSingleLine(true);
@@ -510,10 +548,15 @@ public final class RdsPage {
 
         final LinearLayout tabRow = new LinearLayout(c);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(-2, -1);
-        trp.setMarginStart(dp(c, 30));
-        head.addView(tabRow, trp);
-        head.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1f));
+        android.widget.HorizontalScrollView tabScroll = new android.widget.HorizontalScrollView(c);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        tabScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        tabScroll.setFillViewport(true);
+        tabScroll.addView(tabRow, new FrameLayout.LayoutParams(-2, -1));
+        LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(0, -1, 1f);
+        trp.setMarginStart(dp(c, 18));
+        trp.setMarginEnd(dp(c, 16));
+        head.addView(tabScroll, trp);
         FrameLayout closeB = new FrameLayout(c);
         GradientDrawable ring = new GradientDrawable();
         ring.setShape(GradientDrawable.OVAL);
@@ -560,7 +603,8 @@ public final class RdsPage {
             // Onglet : texte un peu sous le milieu de l'en-tête, souligné de 3 dp à 6 dp du bas quand il est choisi ;
             // large comme son texte (TabBox), le trait suit
             FrameLayout tab = new TabBox(c);
-            TextView tt = text(c, String.valueOf(t.title), 26, TEXT);
+            int tabSp = tabs.size() >= 5 ? 24 : 26;
+            TextView tt = text(c, String.valueOf(t.title), tabSp, TEXT);
             tt.setSingleLine(true);
             tt.setGravity(Gravity.CENTER);
             tt.setPadding(dp(c, 8), 0, dp(c, 8), 0);
@@ -573,7 +617,7 @@ public final class RdsPage {
             mlp.bottomMargin = dp(c, 6);
             tab.addView(mark, mlp);
             LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(-2, -1);
-            if (i > 0) tabLp.setMarginStart(dp(c, 26));
+            if (i > 0) tabLp.setMarginStart(dp(c, 16));
             tabRow.addView(tab, tabLp);
             tabTexts.add(tt);
             marks.add(mark);
@@ -688,21 +732,26 @@ public final class RdsPage {
 
     /** Ligne : libellé (et explication) à gauche, interrupteur ou choix à droite ; toute la ligne se touche. */
     private static View row(final Context c, final Row row, int minDp, List<Runnable> refresh, final Runnable after) {
+        boolean wideChoice = row.choice != null && row.options != null && (row.label == null || row.options.length > 2);
         LinearLayout l = new LinearLayout(c);
-        l.setOrientation(LinearLayout.HORIZONTAL);
-        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setOrientation(wideChoice && row.label != null ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        l.setGravity(wideChoice && row.label != null ? Gravity.START : Gravity.CENTER_VERTICAL);
         l.setMinimumHeight(dp(c, minDp));
         l.setPadding(0, dp(c, 6), 0, dp(c, 6));
-        LinearLayout texts = new LinearLayout(c);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.addView(withInfo(c, text(c, String.valueOf(row.label), 26, TEXT), row.label, row.info),
-                new LinearLayout.LayoutParams(-2, -2));
-        if (row.detail != null) {
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
-            dlp.topMargin = dp(c, 2);
-            texts.addView(text(c, String.valueOf(row.detail), 24, SUB), dlp);
+        if (row.label != null || row.detail != null) {
+            LinearLayout texts = new LinearLayout(c);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            if (row.label != null) {
+                texts.addView(withInfo(c, text(c, String.valueOf(row.label), 26, TEXT), row.label, row.info),
+                        new LinearLayout.LayoutParams(-2, -2));
+            }
+            if (row.detail != null) {
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
+                dlp.topMargin = dp(c, 2);
+                texts.addView(text(c, String.valueOf(row.detail), 24, SUB), dlp);
+            }
+            l.addView(texts, wideChoice ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1f));
         }
-        l.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
         if (row.toggle != null) {
             final SwitchView sw = new SwitchView(c);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(c, 84), dp(c, 48));
@@ -732,8 +781,14 @@ public final class RdsPage {
                 TextView o = text(c, String.valueOf(row.options[i]), 24, TEXT);
                 o.setGravity(Gravity.CENTER);
                 o.setSingleLine(true);
-                o.setMinWidth(dp(c, 110));
-                o.setPadding(dp(c, 18), 0, dp(c, 18), 0);
+                if (wideChoice) {
+                    o.setMinWidth(0);
+                    o.setPadding(dp(c, 10), 0, dp(c, 10), 0);
+                    o.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                } else {
+                    o.setMinWidth(dp(c, 110));
+                    o.setPadding(dp(c, 18), 0, dp(c, 18), 0);
+                }
                 final int index = i;
                 o.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -741,11 +796,15 @@ public final class RdsPage {
                         after.run();
                     }
                 });
-                seg.addView(o, new LinearLayout.LayoutParams(-2, -1));
+                seg.addView(o, wideChoice ? new LinearLayout.LayoutParams(0, -1, 1f) : new LinearLayout.LayoutParams(-2, -1));
                 opts.add(o);
             }
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, dp(c, 52));
-            slp.setMarginStart(dp(c, 24));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(wideChoice ? -1 : -2, dp(c, 52));
+            if (wideChoice) {
+                if (row.label != null) slp.topMargin = dp(c, 10);
+            } else {
+                slp.setMarginStart(dp(c, 24));
+            }
             l.addView(seg, slp);
             refresh.add(new Runnable() {
                 @Override public void run() {

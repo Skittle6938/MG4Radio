@@ -85,7 +85,7 @@ final class Tile extends View {
         this.starred = starred;
         this.favorite = favorite;
         d = c.getResources().getDisplayMetrics().density;
-        setBackground(Skin.button(c, playing ? Skin.lit : Skin.button, playing ? Skin.down(Skin.lit) : Skin.pressed, look.radius));
+        setBackground(Skin.tileButton(c, playing, look.radius));
         setContentDescription(name.isEmpty() ? freq + " " + unit : name);
         setClickable(true);
     }
@@ -99,7 +99,7 @@ final class Tile extends View {
         View v = new View(c);
         StateListDrawable s = new StateListDrawable();
         int size = Math.round((look.star + 18) * d), inset = Math.round((look.pad + 2 - 9) * d);
-        LayerDrawable ring = new LayerDrawable(new Drawable[]{Skin.fill(c, playing || !Skin.light ? 0x40FFFFFF : 0x26000000, 100, false)});
+        LayerDrawable ring = new LayerDrawable(new Drawable[]{Skin.fill(c, (playing && Skin.flat) || !Skin.light ? 0x40FFFFFF : 0x26000000, 100, false)});
         ring.setLayerSize(0, size, size);
         ring.setLayerGravity(0, Gravity.BOTTOM | Gravity.RIGHT);
         ring.setLayerInset(0, 0, 0, inset, Math.round(look.row * d / 2) - size / 2);
@@ -147,12 +147,12 @@ final class Tile extends View {
 
         // Nom : au milieu dans les favoris, à gauche avec l'étoile à droite dans toutes les stations
         boolean unnamed = name.isEmpty();
-        int ink = playing ? Skin.onLit : unnamed ? Skin.second : Skin.text;
+        int ink = playing ? Skin.litInk : unnamed ? Skin.second : Skin.text;
         text = Fit.paint(Fit.MEDIUM, look.name * d, ink);
         float left = pad + 4 * d, right = w - pad - 4 * d, size = look.star * d;
         if (starred) {
             right -= size + 6 * d;
-            star = Skin.icon(getContext(), favorite ? "radio_btn_collection" : "radio_btn_uncollection", playing ? Skin.onLit : Skin.second);
+            star = Skin.icon(getContext(), favorite ? "radio_btn_collection" : "radio_btn_uncollection", playing ? Skin.litInk : Skin.second);
             int l = Math.round(w - pad - 2 * d - size), t = Math.round(mid - size / 2);
             if (star != null) star.setBounds(l, t, l + Math.round(size), t + Math.round(size));
         }
@@ -176,7 +176,7 @@ final class Tile extends View {
     @Override protected void onDraw(Canvas c) {
         if (text == null) return;
         fill.setColor(back);
-        float r = look.imageRadius * d;
+        float r = Skin.corner(look.imageRadius) * d;
         c.drawRoundRect(frame, r, r, fill);
         if (picture != null && logo) c.drawBitmap(image, from, at, picture);
         else if (picture != null) c.drawRoundRect(frame, r, r, picture);
@@ -196,7 +196,7 @@ final class Tile extends View {
     private void waves(Canvas c, float x, float mid) {
         float k = look.name * d / 26f, bar = 5 * k, r = 2.5f * k;
         int[] top = {9, 1, 6, 13};
-        fill.setColor(Skin.onLit);
+        fill.setColor(Skin.litInk);
         for (int i = 0; i < 4; i++) c.drawRoundRect(x + i * 7 * k, mid + (top[i] - 12) * k, x + i * 7 * k + bar, mid + 12 * k, r, r, fill);
     }
 }

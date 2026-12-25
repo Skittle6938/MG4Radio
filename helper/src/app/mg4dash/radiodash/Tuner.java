@@ -167,7 +167,7 @@ final class Tuner extends View {
     @Override protected void onDraw(Canvas c) {
         int w = getWidth();
         if (at < 0 || w <= 0) return;
-        float k = px(), mid = w / 2f, y0 = getHeight() / 2f - 48 * d;
+        float k = px(), mid = w / 2f, y0 = getHeight() / 2f - 49.5f * d;
         // FM : un trait tous les 100 kHz, plus haut à 500 kHz et au MHz ; AM : tous les 20 kHz, plus haut à 100 kHz
         int small = am ? 20 : 100, medium = am ? 100 : 500, big = am ? 100 : 1000;
         int first = (int) Math.floor((at - mid / k) / small) * small, last = (int) Math.ceil((at + mid / k) / small) * small;
@@ -318,7 +318,8 @@ final class Tuner extends View {
             float t = 12 * d, x = b.exactCenterX();
             box.set(b.left, b.top, b.right, b.bottom - t);
             fill.setColor(Skin.lit);
-            c.drawRoundRect(box, 28 * d, 28 * d, fill);
+            float br = Skin.corner(28) * d;
+            c.drawRoundRect(box, br, br, fill);
             tip.reset();
             tip.moveTo(x - t, b.bottom - t - 1);
             tip.lineTo(x, b.bottom);
