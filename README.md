@@ -127,6 +127,17 @@ In DAB+, 4 bars show the reception quality, next to the multiplex name at the bo
 
 MG4Radio's own texts follow the car's language, in every language of the original radio: Arabic, Bulgarian, Chinese (simplified and traditional), Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hebrew, Hungarian, Italian, Latvian, Lithuanian, Norwegian, Polish, Portuguese (Portugal and Brazil), Romanian, Russian, Serbian, Slovak, Slovenian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese. The MG4Dash bar is translated as in MG4Dash (Czech, Dutch, English, French, German, Italian, Spanish and Turkish) and stays in English in the other languages, like MG4Dash.
 
+### Instrument cluster artwork
+
+On cars with an instrument cluster display (SWI68/SWI133), MG4Radio can show the current station's logo or artwork on the cluster's media page while it holds audio focus (since 1.6.6 beta 6), in the same rounded style as MG4Link. A **Cluster** tab appears in Radio settings on those cars with two options: *Artwork on cluster* (on by default) and *Faded edges* (off by default).
+
+**Yielding to other cluster apps** (works with or without MG4Link installed): an app that draws its own pages on the instrument cluster (e.g. MG4 Control) can ask MG4Radio to leave the media page free by sending a broadcast (no permission needed) with:
+- action `com.allgo.app.androidauto.CLUSTER_YIELD` (untargeted, which reaches both MG4Link and MG4Radio at once on Android 9, or targeted to package `com.saicmotor.radio`), **or** action `app.mg4dash.radiodash.CLUSTER_YIELD` (targeted to `com.saicmotor.radio`);
+- boolean extra `hidden`: `true` (default) when its page shows, `false` when it goes;
+- optional string extra `page`: `media` or omitted (a request for `navigation` alone is ignored by MG4Radio).
+
+Each request lasts 60 s: repeat it every 30 s or so while the page stays shown.
+
 ### What's new
 
 **[1.6.5](https://github.com/Skittle6938/MG4Radio/releases/tag/v1.6.5) (latest)**: MG4Radio in place of the stock radio on SWI68, SWI133 and SWI165 R11, station logos in FM and DAB+, an automatic switch from DAB+ to FM, a DAB+ reception indicator, a settings page in MG4Dash's style, every language of the original radio, a player and tiles easier to read while driving, a side bar the same as MG4Dash's, reworked scans in every band, and a paused radio that stays silent in reverse. The full list is in the release notes.
