@@ -82,20 +82,32 @@ public final class RdsPage {
         void choose(int i);
     }
 
+    /** Palette de 24 pastilles (fond / boutons) avec option Auto (-1 = lié à MG4Dash). */
+    interface Swatches {
+        int[] colors();
+        int selected();
+        void pick(int i);
+    }
+
     static final class Row {
         final CharSequence label, detail;
         final Toggle toggle;
         final Choice choice;
         final CharSequence[] options;
+        final Swatches swatches;
         /** Explication ouverte par le bouton i à côté du libellé (MG4Radio #32), ou rien. */
         CharSequence info;
 
         Row(CharSequence label, CharSequence detail, Toggle toggle) {
-            this.label = label; this.detail = detail; this.toggle = toggle; this.choice = null; this.options = null;
+            this.label = label; this.detail = detail; this.toggle = toggle; this.choice = null; this.options = null; this.swatches = null;
         }
 
         Row(CharSequence label, Choice choice, CharSequence[] options) {
-            this.label = label; this.detail = null; this.toggle = null; this.choice = choice; this.options = options;
+            this.label = label; this.detail = null; this.toggle = null; this.choice = choice; this.options = options; this.swatches = null;
+        }
+
+        Row(Swatches swatches) {
+            this.label = null; this.detail = null; this.toggle = null; this.choice = null; this.options = null; this.swatches = swatches;
         }
 
         Row info(CharSequence text) { info = text; return this; }
@@ -125,7 +137,7 @@ public final class RdsPage {
     public static void onResume(android.app.DialogFragment f) {
         View stock = null;
         try {
-            Activity a = f.getActivity();
+            final Activity a = f.getActivity();
             Dialog d = f.getDialog();
             stock = f.getView();
             if (a == null || d == null || stock == null || d.getWindow() == null) return;
@@ -136,24 +148,54 @@ public final class RdsPage {
             // de la fenêtre, ne la décale pas
             View decor = d.getWindow().getDecorView();
             View content = d.findViewById(android.R.id.content);
-            FrameLayout host = decor instanceof FrameLayout ? (FrameLayout) decor
+            final FrameLayout host = decor instanceof FrameLayout ? (FrameLayout) decor
                     : content instanceof FrameLayout ? (FrameLayout) content : null;
             if (host == null) return;
+            if (!Boolean.TRUE.equals(host.getTag(DETACH_HOOK_KEY))) {
+                host.setTag(DETACH_HOOK_KEY, Boolean.TRUE);
+                host.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(View v) {}
+                    @Override public void onViewDetachedFromWindow(View v) {
+                        if (Boolean.TRUE.equals(host.getTag(DIRTY_KEY))) {
+                            host.setTag(DIRTY_KEY, Boolean.FALSE);
+                            if (!a.isFinishing() && !a.isDestroyed() && !a.isChangingConfigurations()) {
+                                RadioDash.requestRecreate(a);
+                            }
+                        }
+                    }
+                });
+            }
             // Un appui hors de la page (le dock) la ferme, comme la fenêtre d'origine, et fait aussi ce qu'il fait
             d.setCanceledOnTouchOutside(true);
-            place(a, d.getWindow(), true);
             View old = host.findViewWithTag(PAGE_TAG);
+            if (old == null) place(a, d.getWindow(), true);
             String theme = themeKey();
             if (old != null && theme.equals(old.getTag(THEME_KEY))) {
                 refresh(old);
             } else {
                 int tab = old != null && old.getTag(TAB_KEY) instanceof Integer ? (Integer) old.getTag(TAB_KEY)
                         : (visible(a, stock, "ll_fm_rds") ? TAB_FM : TAB_DAB);
+                final int prevY = old != null && old.getTag(SCROLL_KEY) instanceof ScrollView
+                        ? ((ScrollView) old.getTag(SCROLL_KEY)).getScrollY() : 0;
+                final int prevX = old != null && old.getTag(TAB_SCROLL_KEY) instanceof android.widget.HorizontalScrollView
+                        ? ((android.widget.HorizontalScrollView) old.getTag(TAB_SCROLL_KEY)).getScrollX() : 0;
                 if (old != null) host.removeView(old);
                 List<Tab> tabs = tabs(a, f, stock);
                 View page = page(a, tabs, tab, version(a), closer(a, f, stock));
                 page.setTag(THEME_KEY, theme);
                 host.addView(page, new FrameLayout.LayoutParams(-1, -1));
+                if (prevY > 0 && page.getTag(SCROLL_KEY) instanceof ScrollView) {
+                    final ScrollView sv = (ScrollView) page.getTag(SCROLL_KEY);
+                    sv.post(new Runnable() {
+                        @Override public void run() { sv.scrollTo(0, prevY); }
+                    });
+                }
+                if (prevX > 0 && page.getTag(TAB_SCROLL_KEY) instanceof android.widget.HorizontalScrollView) {
+                    final android.widget.HorizontalScrollView hsv = (android.widget.HorizontalScrollView) page.getTag(TAB_SCROLL_KEY);
+                    hsv.post(new Runnable() {
+                        @Override public void run() { hsv.scrollTo(prevX, 0); }
+                    });
+                }
             }
             if (stock.getVisibility() != View.INVISIBLE) stock.setVisibility(View.INVISIBLE);
         } catch (Throwable t) {
@@ -279,6 +321,7 @@ public final class RdsPage {
         tabs.add(fm);
         Tab appearance = new Tab(TAB_APPEARANCE, tr(80));
         Panel layoutPanel = new Panel(tr(81), false);
+        layoutPanel.intro = tr(96);
         layoutPanel.info = tr(82);
         layoutPanel.rows.add(new Row(null, new Choice() {
             @Override public int selected() { return Palette.layoutOverride(a); }
@@ -299,7 +342,42 @@ public final class RdsPage {
                 });
             }
         }, new CharSequence[]{tr(83), tr(87), tr(88)}));
-        appearance.right.add(stylePanel);
+        appearance.left.add(stylePanel);
+        Panel themePanel = new Panel(tr(90), false);
+        themePanel.info = tr(93);
+        themePanel.rows.add(new Row(null, new Choice() {
+            @Override public int selected() { return Palette.lightOverride(a); }
+            @Override public void choose(final int i) {
+                applyAppearance(a, dialog, new Runnable() {
+                    @Override public void run() { Palette.setLightOverride(a, i); }
+                });
+            }
+        }, new CharSequence[]{tr(83), tr(91), tr(92)}));
+        appearance.left.add(themePanel);
+        Panel bgPanel = new Panel(tr(94), false);
+        bgPanel.info = tr(97);
+        bgPanel.rows.add(new Row(new Swatches() {
+            @Override public int[] colors() { return Palette.backgroundSwatches(); }
+            @Override public int selected() { return Palette.bgOverride(a); }
+            @Override public void pick(final int i) {
+                applyAppearance(a, dialog, new Runnable() {
+                    @Override public void run() { Palette.setBgOverride(a, i); }
+                });
+            }
+        }));
+        appearance.right.add(bgPanel);
+        Panel accPanel = new Panel(tr(95), false);
+        accPanel.info = tr(97);
+        accPanel.rows.add(new Row(new Swatches() {
+            @Override public int[] colors() { return Palette.accentSwatches(); }
+            @Override public int selected() { return Palette.accOverride(a); }
+            @Override public void pick(final int i) {
+                applyAppearance(a, dialog, new Runnable() {
+                    @Override public void run() { Palette.setAccOverride(a, i); }
+                });
+            }
+        }));
+        appearance.right.add(accPanel);
         tabs.add(appearance);
         if (ClusterOverlay.hasClusterDisplay(a)) {
             Tab cluster = new Tab(TAB_CLUSTER, tr(75));
@@ -330,15 +408,21 @@ public final class RdsPage {
     }
 
     private static void applyAppearance(Activity a, Object dialog, Runnable save) {
-        boolean wasSimple = Palette.simpleLayout(), wasSoft = Palette.softStyle;
-        int wasBar = Palette.dockBarRadiusDp(), wasCell = Palette.dockCellRadiusDp();
         save.run();
-        if (Palette.load(a) && (wasSimple != Palette.simpleLayout() || wasSoft != Palette.softStyle
-                || wasBar != Palette.dockBarRadiusDp() || wasCell != Palette.dockCellRadiusDp())) {
-            if (dialog instanceof android.app.DialogFragment) {
-                try { ((android.app.DialogFragment) dialog).dismissAllowingStateLoss(); } catch (Throwable ignored) {}
+        boolean changed = Palette.load(a);
+        if (dialog instanceof android.app.DialogFragment) {
+            android.app.DialogFragment df = (android.app.DialogFragment) dialog;
+            if (changed) {
+                Dialog d = df.getDialog();
+                if (d != null && d.getWindow() != null) {
+                    View decor = d.getWindow().getDecorView();
+                    View content = d.findViewById(android.R.id.content);
+                    FrameLayout host = decor instanceof FrameLayout ? (FrameLayout) decor
+                            : content instanceof FrameLayout ? (FrameLayout) content : null;
+                    if (host != null) host.setTag(DIRTY_KEY, Boolean.TRUE);
+                }
             }
-            a.recreate();
+            onResume(df);
         }
     }
 
@@ -506,7 +590,8 @@ public final class RdsPage {
     // ── Page ─────────────────────────────────────────────────────────────────
 
     /** Clés des étiquettes de la page (ids propres à Radio Dash, comme RadioDash et Palette ; 0x7f7a0010 est pris). */
-    private static final int TAB_KEY = 0x7f7a0020, REFRESH_KEY = 0x7f7a0021, THEME_KEY = 0x7f7a0022;
+    private static final int TAB_KEY = 0x7f7a0020, REFRESH_KEY = 0x7f7a0021, THEME_KEY = 0x7f7a0022,
+            TAB_SCROLL_KEY = 0x7f7a0023, DIRTY_KEY = 0x7f7a0024, DETACH_HOOK_KEY = 0x7f7a0025, SCROLL_KEY = 0x7f7a0026;
 
     /**
      * La page, comme la maquette validée le 15/12 : en-tête de 95 dp (titre et version, onglets, fermer), un trait,
@@ -520,7 +605,10 @@ public final class RdsPage {
         final List<Runnable> refresh = new ArrayList<>();
         page.setTag(REFRESH_KEY, refresh);
         final Runnable after = new Runnable() {
-            @Override public void run() { for (Runnable r : refresh) r.run(); }
+            @Override public void run() {
+                if (page.getParent() == null) return;
+                for (Runnable r : refresh) r.run();
+            }
         };
 
         LinearLayout col = new LinearLayout(c);
@@ -553,6 +641,7 @@ public final class RdsPage {
         tabScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         tabScroll.setFillViewport(true);
         tabScroll.addView(tabRow, new FrameLayout.LayoutParams(-2, -1));
+        page.setTag(TAB_SCROLL_KEY, tabScroll);
         LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(0, -1, 1f);
         trp.setMarginStart(dp(c, 18));
         trp.setMarginEnd(dp(c, 16));
@@ -579,7 +668,9 @@ public final class RdsPage {
         final ScrollView scroll = new ScrollView(c);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(true);
+        scroll.setScrollbarFadingEnabled(false);
         scroll.setVerticalFadingEdgeEnabled(false);
+        page.setTag(SCROLL_KEY, scroll);
         final FrameLayout bodies = new FrameLayout(c);
         bodies.setPadding(0, dp(c, 14), 0, dp(c, 16));
         scroll.addView(bodies, new FrameLayout.LayoutParams(-1, -2));
@@ -814,6 +905,80 @@ public final class RdsPage {
                         opts.get(i).setTextColor(Palette.map(on ? KNOB_ON : SUB));
                         opts.get(i).setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
                         opts.get(i).setBackground(on ? rounded(c, Palette.map(SELECT), 10, 0) : null);
+                    }
+                }
+            });
+        } else if (row.swatches != null) {
+            final int[] colors = row.swatches.colors();
+            LinearLayout box = new LinearLayout(c);
+            box.setOrientation(LinearLayout.VERTICAL);
+            final TextView autoBtn = text(c, tr(83) + " (MG4Dash)", 24, TEXT);
+            autoBtn.setGravity(Gravity.CENTER);
+            autoBtn.setSingleLine(true);
+            autoBtn.setPadding(dp(c, 12), 0, dp(c, 12), 0);
+            autoBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            autoBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try { row.swatches.pick(-1); } catch (Throwable t) { Log.w(TAG, "réglage : " + t); }
+                    after.run();
+                }
+            });
+            box.addView(autoBtn, new LinearLayout.LayoutParams(-1, dp(c, 48)));
+            final List<View> dots = new ArrayList<>();
+            int cols = 8;
+            for (int r = 0; r < colors.length; r += cols) {
+                LinearLayout gridRow = new LinearLayout(c);
+                gridRow.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, dp(c, 50));
+                rlp.topMargin = r == 0 ? dp(c, 8) : dp(c, 2);
+                for (int k = 0; k < cols && r + k < colors.length; k++) {
+                    final int idx = r + k;
+                    FrameLayout cell = new FrameLayout(c);
+                    View dot = new View(c);
+                    cell.addView(dot, new FrameLayout.LayoutParams(dp(c, 48), dp(c, 48), Gravity.CENTER));
+                    cell.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            try { row.swatches.pick(idx); } catch (Throwable t) { Log.w(TAG, "réglage : " + t); }
+                            after.run();
+                        }
+                    });
+                    gridRow.addView(cell, new LinearLayout.LayoutParams(0, -1, 1f));
+                    dots.add(dot);
+                }
+                box.addView(gridRow, rlp);
+            }
+            l.addView(box, new LinearLayout.LayoutParams(-1, -2));
+            refresh.add(new Runnable() {
+                @Override public void run() {
+                    int s = row.swatches.selected();
+                    boolean isAuto = s < 0;
+                    autoBtn.setTextColor(Palette.map(isAuto ? KNOB_ON : SUB));
+                    autoBtn.setTypeface(isAuto ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                    autoBtn.setBackground(rounded(c, Palette.map(isAuto ? SELECT : BUTTON), 12, 0));
+                    int idleStroke = Palette.isLight() ? 0x55141922 : 0x55FFFFFF;
+                    int ringColor = Palette.isLight() ? 0xFF141922 : 0xFFFFFFFF;
+                    int insOn = dp(c, 5), insOff = dp(c, 4);
+                    for (int i = 0; i < dots.size(); i++) {
+                        boolean on = i == s;
+                        GradientDrawable fill = new GradientDrawable();
+                        fill.setShape(GradientDrawable.OVAL);
+                        fill.setColor(colors[i]);
+                        fill.setStroke(Math.max(1, dp(c, 1)), idleStroke);
+                        if (on) {
+                            GradientDrawable ring = new GradientDrawable();
+                            ring.setShape(GradientDrawable.OVAL);
+                            ring.setColor(Color.TRANSPARENT);
+                            ring.setStroke(dp(c, 3), ringColor);
+                            android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
+                                    new android.graphics.drawable.Drawable[]{ring, fill});
+                            ld.setLayerInset(1, insOn, insOn, insOn, insOn);
+                            dots.get(i).setBackground(ld);
+                        } else {
+                            android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
+                                    new android.graphics.drawable.Drawable[]{fill});
+                            ld.setLayerInset(0, insOff, insOff, insOff, insOff);
+                            dots.get(i).setBackground(ld);
+                        }
                     }
                 }
             });

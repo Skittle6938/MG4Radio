@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
 public class TranslationsTest {
     /** Langues de MG4Dash (res/values-*) : le dock y est traduit, ailleurs il reste en anglais comme celui de MG4Dash. */
     private static final Set<String> DASH_LANGUAGES = new HashSet<>(Arrays.asList("en", "fr", "de", "es", "it", "nl", "cs", "tr", "el"));
-    private static final int TEXTS = 90, DOCK = 6, PHONE = 61;
+    private static final int TEXTS = 98, DOCK = 6, PHONE = 61;
     /** Mêmes mots qu'en anglais, voulus : marque, mot de la langue, ou nom du bouton de la radio. */
     private static final Set<String> SAME_AS_ENGLISH = new HashSet<>(Arrays.asList(
             "it:0", "fr:9", "da:10", "nl:17", "cs:17", "hr:17", "hu:17", "lt:17", "lv:17", "pl:17", "sk:17", "sr:17",

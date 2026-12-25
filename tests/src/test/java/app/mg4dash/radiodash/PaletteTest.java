@@ -450,4 +450,59 @@ public class PaletteTest {
         assertEquals(20, Palette.dockBarRadiusDp());
         assertEquals(16, Palette.dockCellRadiusDp());
     }
+
+    @Test public void colorAndLightOverridesWorkWithAndWithoutMg4Dash() {
+        assertEquals(-1, Palette.colorOverrideChoice(null, 24));
+        assertEquals(-1, Palette.colorOverrideChoice("", 24));
+        assertEquals(-1, Palette.colorOverrideChoice("x", 24));
+        assertEquals(-1, Palette.colorOverrideChoice("-1", 24));
+        assertEquals(-1, Palette.colorOverrideChoice("24", 24));
+        assertEquals(0, Palette.colorOverrideChoice("0", 24));
+        assertEquals(23, Palette.colorOverrideChoice(" 23 ", 24));
+
+        // Standalone (no MG4Dash): forcing Light + Forest bg (3) + Red accent (2)
+        assertTrue(Palette.apply(null, 0, 0, 2, 3, 2));
+        assertTrue(Palette.isLight());
+        assertTrue("standalone layout stays Simple via dashAbsent", Palette.simpleLayout());
+        assertEquals(14, Palette.dockBarRadiusDp());
+        assertEquals(BGL_TOP[3], Palette.map(TOP));
+        assertEquals(ACTION_L[2], Palette.map(BLUE));
+        assertEquals(SELECT_L[2], Palette.map(CYAN));
+        assertEquals(0xFFF5FCFA, Palette.panelOf(null, 2, 3));
+        assertFalse(Palette.apply(null, 0, 0, 2, 3, 2));
+
+        // With MG4Dash (bg 1 Black, acc 23 Sky, dark): override only accent to Emerald (8)
+        assertTrue(Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,0,0,2", 0, 0, 0, -1, 8));
+        assertFalse(Palette.isLight());
+        assertFalse(Palette.simpleLayout());
+        assertEquals(BG_TOP[1], Palette.map(TOP));
+        assertEquals(ACTION[8], Palette.map(BLUE));
+        assertEquals(SELECT[8], Palette.map(CYAN));
+        assertEquals(24, Palette.backgroundSwatches().length);
+        assertEquals(24, Palette.accentSwatches().length);
+        assertEquals(BG_IDLE[1], Palette.backgroundSwatches()[1]);
+        assertEquals(ACTION[8], Palette.accentSwatches()[8]);
+
+        // Override only light mode to Light (2) while keeping MG4Dash bg (1) & acc (23)
+        assertTrue(Palette.apply("1,23,0,1,0,1,0,0,0,0,,0,0,0,2", 0, 0, 2, -1, -1));
+        assertTrue(Palette.isLight());
+        assertEquals(BGL_TOP[1], Palette.map(TOP));
+        assertEquals(ACTION_L[23], Palette.map(BLUE));
+        assertEquals(ACTION_L[23], Palette.accentSwatches()[23]);
+
+        // No key collision between null (MG4Dash absent) and empty string (MG4Dash present but empty)
+        assertTrue(Palette.apply(null));
+        assertTrue(Palette.apply(""));
+        assertEquals(BG_TOP[Palette.DEFAULT_BG], Palette.map(TOP));
+
+        // Standalone accent-only override keeps ORIG backgrounds and matches panelOf
+        assertTrue(Palette.apply(null, 0, 0, 0, -1, 2));
+        assertEquals(TOP, Palette.map(TOP));
+        assertEquals(0xFF12161F, Palette.map(0xFF12161F));
+        assertEquals(0xFF12161F, Palette.panelOf(null, 0, -1));
+        assertEquals(ACTION[2], Palette.map(BLUE));
+
+        // Out-of-range values clamp in panelOf just like apply()
+        assertEquals(0xFF12161F, Palette.panelOf(null, 99, 99));
+    }
 }

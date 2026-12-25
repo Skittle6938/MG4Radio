@@ -75,6 +75,7 @@ public final class RadioDash {
             current = a;
             createdAt = android.os.SystemClock.uptimeMillis();
             Palette.load(a);
+            themePending = false;
             watchTheme(a);
             fullscreen(a);
             watchDialogs(a);
@@ -112,6 +113,22 @@ public final class RadioDash {
             Log.w(TAG, "suivi du thème : " + t);
         }
     }
+    private static final Runnable pendingRecreate = new Runnable() {
+        @Override public void run() {
+            Activity a = current;
+            if (!resumed || !themePending || a == null || a.isFinishing() || a.isDestroyed()) return;
+            themePending = false;
+            a.recreate();
+        }
+    };
+
+    /** Recrée l'écran si la radio reste visible (délai court pour laisser passer un appui sur le dock), sinon diffère à onResume. */
+    static void requestRecreate(Activity a) {
+        if (a == null || a != current || a.isFinishing() || a.isDestroyed() || a.isChangingConfigurations()) return;
+        themePending = true;
+        main.removeCallbacks(pendingRecreate);
+        if (resumed) main.postDelayed(pendingRecreate, 250);
+    }
     private static boolean themeWatched;
     /** Thème changé pendant que la radio était en arrière-plan : à appliquer au retour à l'écran. */
     private static boolean themePending;
@@ -141,6 +158,7 @@ public final class RadioDash {
     public static void onPause(Activity a) {
         resumed = false;
         main.removeCallbacks(tick);
+        main.removeCallbacks(pendingRecreate);
         draggingFav = false;
         if (scan != null) scan.stop(true, "radio en arrière-plan");
         dabScanGen++;

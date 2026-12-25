@@ -189,7 +189,7 @@ public class RdsPageTest {
         }
     }
 
-    /** #36 : onglet Apparence avec choix Auto / Simple / Complet et Auto / Doux / Classique. */
+    /** #36 : onglet Apparence avec choix Auto / Simple / Complet, Auto / Doux / Classique, Thème et 24 pastilles. */
     @Test public void appearanceTabControlsLayoutAndStyleOverrides() {
         String src = Repo.read(Repo.file(PAGE));
         assertTrue(src.contains("static final int TAB_DAB = 0, TAB_FM = 1, TAB_STOCK = 2, TAB_CLUSTER = 3, TAB_APPEARANCE = 4;"));
@@ -197,16 +197,39 @@ public class RdsPageTest {
         assertTrue(src.contains("Palette.setLayoutOverride(a, i)"));
         assertTrue(src.contains("Palette.styleOverride(a)"));
         assertTrue(src.contains("Palette.setStyleOverride(a, i)"));
+        assertTrue(src.contains("Palette.lightOverride(a)"));
+        assertTrue(src.contains("Palette.setLightOverride(a, i)"));
+        assertTrue(src.contains("Palette.bgOverride(a)"));
+        assertTrue(src.contains("Palette.setBgOverride(a, i)"));
+        assertTrue(src.contains("Palette.accOverride(a)"));
+        assertTrue(src.contains("Palette.setAccOverride(a, i)"));
+        assertTrue(src.contains("Palette.backgroundSwatches()"));
+        assertTrue(src.contains("Palette.accentSwatches()"));
         assertTrue(src.contains("applyAppearance(a, dialog,"));
-        assertTrue(src.contains("dismissAllowingStateLoss();"));
-        assertTrue(src.contains("a.recreate();"));
+        assertTrue(src.contains("RadioDash.requestRecreate(a);"));
+        assertTrue(src.contains("layoutPanel.intro = tr(96);"));
         assertTrue(src.contains("layoutPanel.info = tr(82);"));
         assertTrue(src.contains("stylePanel.info = tr(89);"));
+        assertTrue(src.contains("themePanel.info = tr(93);"));
+        assertTrue(src.contains("bgPanel.info = tr(97);"));
+        assertTrue(src.contains("accPanel.info = tr(97);"));
+        assertTrue(src.contains("scroll.setScrollbarFadingEnabled(false);"));
+        assertTrue(src.contains("isChangingConfigurations()"));
         assertTrue(src.contains("Palette.softStyle"));
         assertTrue(src.contains("Palette.simpleLayout()"));
         assertFalse(src.contains("pendingTab"));
         assertEquals("Apparence", Texts.tr(Locale.FRENCH, 80));
         assertEquals("Appearance", Texts.tr(Locale.ENGLISH, 80));
+        assertEquals("Thème", Texts.tr(Locale.FRENCH, 90));
+        assertEquals("Theme", Texts.tr(Locale.ENGLISH, 90));
+        assertEquals("Fond", Texts.tr(Locale.FRENCH, 94));
+        assertEquals("Background", Texts.tr(Locale.ENGLISH, 94));
+        assertEquals("Boutons", Texts.tr(Locale.FRENCH, 95));
+        assertEquals("Buttons", Texts.tr(Locale.ENGLISH, 95));
+        assertEquals("Auto = lié à MG4Dash", Texts.tr(Locale.FRENCH, 96));
+        assertEquals("Auto = follows MG4Dash", Texts.tr(Locale.ENGLISH, 96));
+        assertTrue(Texts.tr(Locale.FRENCH, 97).contains("MG4Dash"));
+        assertTrue(Texts.tr(Locale.ENGLISH, 97).contains("MG4Dash"));
     }
 
     // ── Outils ───────────────────────────────────────────────────────────────

@@ -127,10 +127,17 @@ public final class Palette {
     /** Disposition de la radio choisie dans MG4Dash (15e champ, comme Clim/Téléphone/Énergie/Véhicule) : 0 suit l'accueil, 1 simple, 2 complet. */
     public static int radioLayout = 0;
     static final String LAYOUT_KEY = "radiodash_layout", STYLE_KEY = "radiodash_style";
+    static final String LIGHT_KEY = "radiodash_light", BG_KEY = "radiodash_bg", ACC_KEY = "radiodash_acc";
     /** Réglage local de disposition dans Radio Dash : 0 auto (suit MG4Dash), 1 simple, 2 complet. */
     public static int layoutOverride = 0;
     /** Réglage local de style dans Radio Dash : 0 auto (suit MG4Dash), 1 doux (Soft), 2 classique. */
     public static int styleOverride = 0;
+    /** Réglage local jour/nuit dans Radio Dash : 0 auto (suit MG4Dash), 1 sombre, 2 clair. */
+    public static int lightOverride = 0;
+    /** Réglage local de fond dans Radio Dash : -1 auto (suit MG4Dash), 0..23 index BG. */
+    public static int bgOverride = -1;
+    /** Réglage local de boutons dans Radio Dash : -1 auto (suit MG4Dash), 0..23 index ACC. */
+    public static int accOverride = -1;
 
     static int overrideChoice(String v) {
         if (v == null) return 0;
@@ -139,6 +146,16 @@ public final class Palette {
             return n >= 0 && n <= 2 ? n : 0;
         } catch (NumberFormatException e) {
             return 0;
+        }
+    }
+
+    static int colorOverrideChoice(String v, int count) {
+        if (v == null) return -1;
+        try {
+            int n = Integer.parseInt(v.trim());
+            return n >= 0 && n < count ? n : -1;
+        } catch (NumberFormatException e) {
+            return -1;
         }
     }
 
@@ -164,32 +181,81 @@ public final class Palette {
         catch (Throwable t) { Log.w(TAG, "setStyleOverride : " + t); }
     }
 
+    public static int lightOverride(Context c) {
+        try { return overrideChoice(Settings.Global.getString(c.getContentResolver(), LIGHT_KEY)); }
+        catch (Throwable ignored) { return 0; }
+    }
+
+    public static void setLightOverride(Context c, int v) {
+        int clamped = v >= 0 && v <= 2 ? v : 0;
+        try { Settings.Global.putString(c.getContentResolver(), LIGHT_KEY, String.valueOf(clamped)); }
+        catch (Throwable t) { Log.w(TAG, "setLightOverride : " + t); }
+    }
+
+    public static int bgOverride(Context c) {
+        try { return colorOverrideChoice(Settings.Global.getString(c.getContentResolver(), BG_KEY), BG.length); }
+        catch (Throwable ignored) { return -1; }
+    }
+
+    public static void setBgOverride(Context c, int v) {
+        int clamped = v >= 0 && v < BG.length ? v : -1;
+        try { Settings.Global.putString(c.getContentResolver(), BG_KEY, String.valueOf(clamped)); }
+        catch (Throwable t) { Log.w(TAG, "setBgOverride : " + t); }
+    }
+
+    public static int accOverride(Context c) {
+        try { return colorOverrideChoice(Settings.Global.getString(c.getContentResolver(), ACC_KEY), ACC.length); }
+        catch (Throwable ignored) { return -1; }
+    }
+
+    public static void setAccOverride(Context c, int v) {
+        int clamped = v >= 0 && v < ACC.length ? v : -1;
+        try { Settings.Global.putString(c.getContentResolver(), ACC_KEY, String.valueOf(clamped)); }
+        catch (Throwable t) { Log.w(TAG, "setAccOverride : " + t); }
+    }
+
+    /** 24 pastilles de fond (identiques à Themes.backgroundDots de MG4Dash : couleur de bouton au repos, sombre ou clair). */
+    static int[] backgroundSwatches() {
+        int[][] tbl = lightMode ? BG_LIGHT : BG;
+        int[] out = new int[tbl.length];
+        for (int i = 0; i < tbl.length; i++) out[i] = 0xFF000000 | tbl[i][5];
+        return out;
+    }
+
+    /** 24 pastilles de boutons (identiques à Themes.accentDots de MG4Dash : couleur d'action, sombre ou clair). */
+    static int[] accentSwatches() {
+        int[][] tbl = lightMode ? ACC_LIGHT : ACC;
+        int[] out = new int[tbl.length];
+        for (int i = 0; i < tbl.length; i++) out[i] = 0xFF000000 | tbl[i][0];
+        return out;
+    }
+
     /** Vrai pour la disposition Simple (bêta 4+), faux pour la disposition Complet (pré-bêta 4). */
     public static boolean simpleLayout() {
         if (layoutOverride == 1) return true;
         if (layoutOverride == 2) return false;
         if (radioLayout == 1) return true;
         if (radioLayout == 2) return false;
-        return identity || simpleHome;
+        return dashAbsent || simpleHome;
     }
 
     /** Fond de la barre verticale (opaque en style doux, translucide en classique). */
     public static int dockPanelColor() {
         if (softStyle) return 0xFF000000 | (lightMode ? Skin.SOFT_LIGHT : Skin.SOFT)[bgIndex][1];
-        int rgb = identity ? ORIG[3] : (lightMode ? BG_LIGHT : BG)[bgIndex][3];
+        int rgb = origBackground ? ORIG[3] : (lightMode ? BG_LIGHT : BG)[bgIndex][3];
         return (lightMode ? 0xE6000000 : 0xD9000000) | rgb;
     }
 
     /** Bordure de la barre verticale (transparente en style doux, 1 px en classique). */
     public static int dockBorderColor() {
         if (softStyle) return 0;
-        return 0xFF000000 | (identity ? ORIG[4] : (lightMode ? BG_LIGHT : BG)[bgIndex][4]);
+        return 0xFF000000 | (origBackground ? ORIG[4] : (lightMode ? BG_LIGHT : BG)[bgIndex][4]);
     }
 
     /** Fond d'un bouton de la barre verticale au toucher (mgButtonPressed). */
     public static int dockPressedColor() {
         if (softStyle) return 0xFF000000 | (lightMode ? Skin.SOFT_LIGHT : Skin.SOFT)[bgIndex][3];
-        return 0xFF000000 | (identity ? ORIG[6] : (lightMode ? BG_LIGHT : BG)[bgIndex][6]);
+        return 0xFF000000 | (origBackground ? ORIG[6] : (lightMode ? BG_LIGHT : BG)[bgIndex][6]);
     }
 
     /** Teinte des icônes au repos de la barre verticale. */
@@ -211,14 +277,14 @@ public final class Palette {
 
     /** Rayon des coins de la barre verticale, en dp. */
     public static int dockBarRadiusDp() {
-        boolean simpleDock = layoutOverride == 1 || (layoutOverride == 0 && (identity || simpleHome || radioLayout == 1));
+        boolean simpleDock = layoutOverride == 1 || (layoutOverride == 0 && (dashAbsent || simpleHome || radioLayout == 1));
         if (softStyle) return simpleDock ? 36 : 48;
         return simpleDock ? 14 : 20;
     }
 
     /** Rayon des coins des boutons de la barre verticale, en dp. */
     public static int dockCellRadiusDp() {
-        boolean simpleDock = layoutOverride == 1 || (layoutOverride == 0 && (identity || simpleHome || radioLayout == 1));
+        boolean simpleDock = layoutOverride == 1 || (layoutOverride == 0 && (dashAbsent || simpleHome || radioLayout == 1));
         if (softStyle) return simpleDock ? 36 : 32;
         return simpleDock ? 14 : 16;
     }
@@ -255,6 +321,8 @@ public final class Palette {
     }
     private static String loaded = null;
     private static boolean identity = true;
+    private static boolean dashAbsent = true;
+    private static boolean origBackground = true;
     private static final Map<TextView, ColorStateList> textDone = new WeakHashMap<>();
     private static final Set<Object> done = Collections.newSetFromMap(new WeakHashMap<Object, Boolean>());
     /** Icônes déjà vues en mode clair, avec l'image vue (une nouvelle image dans la même vue est revue). */
@@ -299,7 +367,7 @@ public final class Palette {
     public static boolean load(Context c) {
         String v = null;
         try { v = Settings.Global.getString(c.getContentResolver(), "mg4dash_theme"); } catch (Throwable ignored) {}
-        return apply(v, layoutOverride(c), styleOverride(c));
+        return apply(v, layoutOverride(c), styleOverride(c), lightOverride(c), bgOverride(c), accOverride(c));
     }
 
     /**
@@ -310,42 +378,61 @@ public final class Palette {
     static int panel(Context c) {
         String v = null;
         try { v = Settings.Global.getString(c.getContentResolver(), "mg4dash_theme"); } catch (Throwable ignored) {}
-        return panelOf(v);
+        return panelOf(v, lightOverride(c), bgOverride(c));
     }
 
     static int panelOf(String v) {
-        if (v == null) return 0xFF000000 | ORIG[3];
-        String[] p = v.split(",");
-        boolean light = p.length > 2 && "1".equals(p[2].trim());
-        return 0xFF000000 | (light ? BG_LIGHT : BG)[id(p, 0, BG.length, DEFAULT_BG)][3];
+        return panelOf(v, 0, -1);
+    }
+
+    static int panelOf(String v, int lightOv, int bgOv) {
+        boolean none = v == null;
+        lightOv = lightOv >= 0 && lightOv <= 2 ? lightOv : 0;
+        bgOv = bgOv >= 0 && bgOv < BG.length ? bgOv : -1;
+        boolean custom = lightOv != 0 || bgOv >= 0;
+        if (none && !custom) return 0xFF000000 | ORIG[3];
+        String[] p = (none ? "0,0" : v).split(",");
+        boolean dashLight = !none && p.length > 2 && "1".equals(p[2].trim());
+        boolean light = lightOv == 1 ? false : lightOv == 2 ? true : dashLight;
+        int bg = bgOv >= 0 ? bgOv : (none ? 0 : id(p, 0, BG.length, DEFAULT_BG));
+        return 0xFF000000 | (light ? BG_LIGHT : BG)[bg][3];
     }
 
     /** Applique la valeur de mg4dash_theme ("fond,boutons,clair,…", null = thème d'origine) ; true si elle a changé. */
     static boolean apply(String v) {
-        return apply(v, 0, 0);
+        return apply(v, 0, 0, 0, -1, -1);
     }
 
     static boolean apply(String v, int layoutOv, int styleOv) {
-        // Sans MG4Dash (réglage absent) : les couleurs d'origine de Radio Dash, rien n'est remplacé
+        return apply(v, layoutOv, styleOv, 0, -1, -1);
+    }
+
+    static boolean apply(String v, int layoutOv, int styleOv, int lightOv, int bgOv, int accOv) {
+        // Sans MG4Dash (réglage absent) : les couleurs d'origine de Radio Dash, sauf si l'utilisateur force une couleur/jour-nuit
         boolean none = v == null;
-        if (none) v = "";
         layoutOv = layoutOv >= 0 && layoutOv <= 2 ? layoutOv : 0;
         styleOv = styleOv >= 0 && styleOv <= 2 ? styleOv : 0;
-        String key = v + "|" + layoutOv + "|" + styleOv;
+        lightOv = lightOv >= 0 && lightOv <= 2 ? lightOv : 0;
+        bgOv = bgOv >= 0 && bgOv < BG.length ? bgOv : -1;
+        accOv = accOv >= 0 && accOv < ACC.length ? accOv : -1;
+        String key = (none ? "<null>" : v) + "|" + layoutOv + "|" + styleOv + "|" + lightOv + "|" + bgOv + "|" + accOv;
         if (key.equals(loaded)) return false;
         loaded = key;
         int b = 0, a = 0;
-        boolean lm = false, dashSoft = false;
+        boolean dashLight = false, dashSoft = false;
         softStyle = false;
         simpleHome = false;
         radioLayout = 0;
         layoutOverride = layoutOv;
         styleOverride = styleOv;
+        lightOverride = lightOv;
+        bgOverride = bgOv;
+        accOverride = accOv;
         try {
             String[] p = (none ? "0,0" : v).split(",");
             b = id(p, 0, BG.length, DEFAULT_BG);
             a = id(p, 1, ACC.length, DEFAULT_ACC);
-            if (p.length > 2) lm = "1".equals(p[2].trim());
+            if (p.length > 2) dashLight = "1".equals(p[2].trim());
             verticalDock = p.length > 3 && "1".equals(p[3].trim());
             mediaStyle = p.length > 4 && "1".equals(p[4].trim()) ? 1 : 0;
             wideBar = p.length > 5 && "1".equals(p[5].trim());
@@ -359,20 +446,30 @@ public final class Palette {
             if (p.length > 9) aaChoice = Math.max(0, Math.min(2, Integer.parseInt(p[9].trim())));
             if (aaChoice == 2 && p.length > 10 && !p[10].trim().isEmpty()) aaApp = p[10].trim();
         } catch (Throwable ignored) {}
-        bgIndex = b;
-        lightMode = lm;
-        identity = none;
+        boolean lm = lightOv == 1 ? false : lightOv == 2 ? true : dashLight;
+        int finalBg = bgOv >= 0 ? bgOv : b;
+        int finalAcc = accOv >= 0 ? accOv : a;
+        boolean origBg = none && lightOv == 0 && bgOv < 0;
+        boolean customColor = lightOv != 0 || bgOv >= 0 || accOv >= 0;
+        boolean origTheme = none && !customColor;
         boolean effectiveSoft = styleOv == 1 ? true : styleOv == 2 ? false : (dashSoft && !none);
+        bgIndex = finalBg;
+        lightMode = lm;
+        dashAbsent = none;
+        origBackground = origBg;
+        identity = origTheme;
         softStyle = effectiveSoft;
         MAP.clear();
         done.clear();
         iconDone.clear();
         textDone.clear();
-        int[] o = ORIG, n = (lm ? BG_LIGHT : BG)[b];
+        int[] o = ORIG, n = origBg ? ORIG : (lm ? BG_LIGHT : BG)[finalBg];
         for (int i = 0; i < o.length; i++) MAP.put(o[i], n[i]);
-        MAP.put(0x141925, n[1]);                       // fond propre à la radio
-        MAP.put(0x3A4356, light(n[4], 0.10f));          // graduations du cadran FM
-        int act = (lm ? ACC_LIGHT : ACC)[a][0], sel = (lm ? ACC_LIGHT : ACC)[a][1];
+        if (!origBg) {
+            MAP.put(0x141925, n[1]);                       // fond propre à la radio
+            MAP.put(0x3A4356, light(n[4], 0.10f));          // graduations du cadran FM
+        }
+        int act = (lm ? ACC_LIGHT : ACC)[finalAcc][0], sel = (lm ? ACC_LIGHT : ACC)[finalAcc][1];
         if (lm) {
             // Textes : blanc → foncé, gris → gris foncé
             MAP.put(0xFFFFFF, TEXT_DARK);
@@ -387,7 +484,7 @@ public final class Palette {
         MAP.put(0x123A8C, shade(act, 0.45f));
         MAP.put(0x0D2A66, shade(act, 0.32f));
         MAP.put(0x4A8CFF, light(act, 0.18f));
-        Skin.apply(none, effectiveSoft, lm, b, a, none ? ORIG : n, act, none ? 0x00D2FF : sel);
+        Skin.apply(origTheme, effectiveSoft, lm, finalBg, finalAcc, origBg ? ORIG : n, act, origTheme ? 0x00D2FF : sel);
         Log.i(TAG, "thème " + key);
         return true;
     }
