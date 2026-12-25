@@ -186,14 +186,22 @@ public final class RdsPage {
                 host.addView(page, new FrameLayout.LayoutParams(-1, -1));
                 if (prevY > 0 && page.getTag(SCROLL_KEY) instanceof ScrollView) {
                     final ScrollView sv = (ScrollView) page.getTag(SCROLL_KEY);
-                    sv.post(new Runnable() {
-                        @Override public void run() { sv.scrollTo(0, prevY); }
+                    sv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                        @Override public boolean onPreDraw() {
+                            sv.getViewTreeObserver().removeOnPreDrawListener(this);
+                            sv.scrollTo(0, prevY);
+                            return true;
+                        }
                     });
                 }
                 if (prevX > 0 && page.getTag(TAB_SCROLL_KEY) instanceof android.widget.HorizontalScrollView) {
                     final android.widget.HorizontalScrollView hsv = (android.widget.HorizontalScrollView) page.getTag(TAB_SCROLL_KEY);
-                    hsv.post(new Runnable() {
-                        @Override public void run() { hsv.scrollTo(prevX, 0); }
+                    hsv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                        @Override public boolean onPreDraw() {
+                            hsv.getViewTreeObserver().removeOnPreDrawListener(this);
+                            hsv.scrollTo(prevX, 0);
+                            return true;
+                        }
                     });
                 }
             }
@@ -583,8 +591,7 @@ public final class RdsPage {
 
     /** Les couleurs du thème : la page est refaite quand il change (MG4Dash passé en clair pendant qu'elle est ouverte). */
     private static String themeKey() {
-        return Palette.isLight() + "|" + Palette.softStyle + "|" + Palette.simpleLayout()
-                + "|" + Integer.toHexString(Palette.map(BG)) + "|" + Integer.toHexString(Palette.map(SELECT));
+        return Palette.isLight() + "|" + Integer.toHexString(Palette.map(BG)) + "|" + Integer.toHexString(Palette.map(SELECT));
     }
 
     // ── Page ─────────────────────────────────────────────────────────────────
@@ -626,7 +633,7 @@ public final class RdsPage {
         TextView title = text(c, tr(19), 32, TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setSingleLine(true);
-        titles.addView(title);
+        titles.addView(title, new LinearLayout.LayoutParams(-2, -2));
         TextView ver = text(c, String.valueOf(version), 24, TITLE);
         ver.setSingleLine(true);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
@@ -721,7 +728,7 @@ public final class RdsPage {
             });
         }
         show(page, tabs, sel, bodyViews, tabTexts, marks);
-        after.run();
+        refresh(page);
         return page;
     }
 

@@ -215,8 +215,9 @@ public class RdsPageTest {
         assertTrue(src.contains("accPanel.info = tr(97);"));
         assertTrue(src.contains("scroll.setScrollbarFadingEnabled(false);"));
         assertTrue(src.contains("isChangingConfigurations()"));
-        assertTrue(src.contains("Palette.softStyle"));
-        assertTrue(src.contains("Palette.simpleLayout()"));
+        assertTrue(src.contains("refresh(page);"));
+        assertFalse("after.run() ignoré avant addView", src.replace("\r\n", "\n").contains("show(page, tabs, sel, bodyViews, tabTexts, marks);\n        after.run();"));
+        assertTrue(src.contains("titles.addView(title, new LinearLayout.LayoutParams(-2, -2));"));
         assertFalse(src.contains("pendingTab"));
         assertEquals("Apparence", Texts.tr(Locale.FRENCH, 80));
         assertEquals("Appearance", Texts.tr(Locale.ENGLISH, 80));
