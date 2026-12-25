@@ -161,4 +161,15 @@ public class SignalTest {
         assertTrue(dash.contains("row.bars = air[0] == Signal.UNKNOWN ? -1 : air[1];"));
         assertTrue(dash.contains("row.barsOn = air[0] == Signal.WEAK ? Signal.WEAK_COLOR : 0;"));
     }
+
+    @Test public void qualityMatchesSettlingBehavior() {
+        long t = 100_000L;
+        Signal.reset(t);
+        assertEquals(-1, Signal.quality(t + 1_000));
+        Signal.frame(new int[]{0x0c, 0, 0}, t + 2_000);
+        assertEquals(-1, Signal.quality(t + 2_500));
+        Signal.frame(new int[]{0x0c, 95, 0}, t + 4_000);
+        assertEquals(95, Signal.quality(t + 4_500));
+        assertEquals(-1, Signal.quality(t + 4_000 + Signal.STALE_MS + 1));
+    }
 }

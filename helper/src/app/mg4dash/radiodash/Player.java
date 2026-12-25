@@ -48,7 +48,7 @@ final class Player extends View {
     private final float d;
     private int kind = -1;
     private Bitmap art;
-    private String name = "", freq = "", unit = "", said = "";
+    private String name = "", freq = "", unit = "", said = "", extra = "";
     private boolean lost;
     /** Barres de réception à droite du nom : nombre allumé, ou -1 sans barres. */
     private int bars = -1, barsOn;
@@ -108,9 +108,15 @@ final class Player extends View {
      * @return vrai si quelque chose a changé
      */
     boolean show(int kind, Bitmap art, String name, String freq, String unit, String said, boolean lost, int bars, int barsOn) {
+        return show(kind, art, name, freq, unit, said, lost, bars, barsOn, "");
+    }
+
+    boolean show(int kind, Bitmap art, String name, String freq, String unit, String said, boolean lost, int bars, int barsOn, String extra) {
+        if (extra == null) extra = "";
         if (kind == NONE) art = null;
         if (kind == this.kind && art == this.art && lost == this.lost && bars == this.bars && barsOn == this.barsOn
-                && name.equals(this.name) && freq.equals(this.freq) && unit.equals(this.unit) && said.equals(this.said)) return false;
+                && name.equals(this.name) && freq.equals(this.freq) && unit.equals(this.unit) && said.equals(this.said)
+                && extra.equals(this.extra)) return false;
         if (art != this.art || kind != this.kind) vivid = kind == LOGO && art != null ? Pixels.vividColor(art) : null;
         this.kind = kind;
         this.art = art;
@@ -118,6 +124,7 @@ final class Player extends View {
         this.freq = freq;
         this.unit = unit;
         this.said = said;
+        this.extra = extra;
         this.lost = lost;
         this.bars = bars;
         this.barsOn = barsOn;
@@ -232,13 +239,14 @@ final class Player extends View {
         List<StaticLayout> lines = new ArrayList<>();
         float biggest = 68 * d;
         if (!under.isEmpty()) lines.add(Fit.block(shadow(Fit.digits(Fit.paint(Fit.REGULAR, 30 * d, soft)), cover), under, full, 1));
+        else if (!extra.isEmpty()) lines.add(Fit.block(shadow(Fit.paint(Fit.REGULAR, 24 * d, soft), cover), extra, full, 1));
         int cut = cover && !lost ? said.indexOf(" - ") : -1;
         if (cut > 0 && !said.substring(cut + 3).trim().isEmpty()) {
             lines.add(sized(said.substring(0, cut).trim(), main, full, cover, 36, 30));
             lines.add(sized(said.substring(cut + 3).trim(), soft, full, cover, 28, 26));
         } else if (!said.isEmpty()) {
             int color = !lost ? soft : cover ? 0xFFFF6B6B : Skin.lost;
-            StaticLayout t = under.isEmpty() ? sized(said, color, full, cover, 30, 28, 24) : sized(said, color, full, cover, 28, 24);
+            StaticLayout t = under.isEmpty() && extra.isEmpty() ? sized(said, color, full, cover, 30, 28, 24) : sized(said, color, full, cover, 28, 24);
             if (t.getLineCount() > 2) biggest = 56 * d;
             lines.add(t);
         }

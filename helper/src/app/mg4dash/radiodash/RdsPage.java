@@ -67,7 +67,7 @@ public final class RdsPage {
     static final int PANEL_FILL = 0x6612161F, LINE = 0x662A3142;
 
     /** Onglets, dans l'ordre. */
-    static final int TAB_DAB = 0, TAB_FM = 1, TAB_STOCK = 2;
+    static final int TAB_DAB = 0, TAB_FM = 1, TAB_STOCK = 2, TAB_CLUSTER = 3;
 
     /** Un réglage à interrupteur : son état, s'il peut changer, et ce que fait un appui. */
     interface Toggle {
@@ -277,6 +277,22 @@ public final class RdsPage {
             else fm.right.add(rds);
         }
         tabs.add(fm);
+        if (ClusterOverlay.hasClusterDisplay(a)) {
+            Tab cluster = new Tab(TAB_CLUSTER, tr(75));
+            Panel art = new Panel(tr(75), false);
+            art.rows.add(new Row(tr(76), null, new Toggle() {
+                @Override public boolean on() { return ClusterOverlay.isOn(a); }
+                @Override public boolean enabled() { return true; }
+                @Override public void flip() { ClusterOverlay.setOn(a, !ClusterOverlay.isOn(a)); }
+            }).info(tr(77)));
+            art.rows.add(new Row(tr(78), null, new Toggle() {
+                @Override public boolean on() { return ClusterOverlay.isFadeOn(a); }
+                @Override public boolean enabled() { return ClusterOverlay.isOn(a); }
+                @Override public void flip() { ClusterOverlay.setFadeOn(a, !ClusterOverlay.isFadeOn(a)); }
+            }).info(tr(79)));
+            cluster.left.add(art);
+            tabs.add(cluster);
+        }
         if (Focus.legacy(a)) {
             Tab orig = new Tab(TAB_STOCK, tr(23));
             Panel take = new Panel(tr(23), false);

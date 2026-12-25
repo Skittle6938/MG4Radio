@@ -32,6 +32,7 @@ final class BottomRow {
         void settings();
         void scan();
         void tune(int khz, boolean am);
+        void dabInfo();
     }
 
     /** Ce qu'il faut montrer. */
@@ -98,6 +99,10 @@ final class BottomRow {
         // Réception DAB+ : les barres, puis le nom du multiplex ; à droite de l'heure, ou au milieu sans elle
         reception = new LinearLayout(a);
         reception.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        reception.setClickable(true);
+        reception.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { act.dabInfo(); }
+        });
         barsView = new ImageView(a);
         barsView.setBackground(bars);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(42), dp(36));

@@ -76,7 +76,7 @@ final class BridgeModel {
         try {
             if (type == BridgeProtocol.TYPE_COLLECTION) {
                 for (int band : new int[] {1, 4, 0}) {
-                    List<?> f = Stations.favorites(storage, band);
+                    List<?> f = Stations.favorites(c, storage, band);
                     if (f != null) for (Object st : f) out.add(item(c, storage, st, band));
                 }
             } else if (type == BridgeProtocol.TYPE_FM || type == BridgeProtocol.TYPE_AM || type == BridgeProtocol.TYPE_DAB) {
@@ -112,6 +112,8 @@ final class BridgeModel {
         b.putLong(BridgeProtocol.SID, sid);
         b.putInt(BridgeProtocol.EID, intOf(st, "getEnsembleId"));
         b.putInt(BridgeProtocol.INDEX, intOf(st, "getFrequencyIndex"));
+        int khz = RadioDash.dabKhz(st);
+        b.putInt(BridgeProtocol.KHZ, khz > 0 ? khz : 174928);               // le combiné SWI68 ignore un RadioBean à 0 kHz (#35)
         Object e = callQuiet(st, "getEnsembleName");
         if (e != null && !e.toString().trim().isEmpty()) b.putString(BridgeProtocol.ENSEMBLE, e.toString().trim());
         b.putString(BridgeProtocol.NAME, Stations.dabLabel(st));
@@ -171,7 +173,9 @@ final class BridgeModel {
     // ── Outils ──
 
     private static String savedName(Context c, int ch, int key) {
-        if (c == null || key != 1) return "";
+        if (c == null) return "";
+        if (key == 0) return Stations.amName(c, ch);
+        if (key != 1) return "";
         String n = Stations.prefs(c).getString(Stations.NAME_KEY + ch, "").trim();
         return FmLogo.misnamed(c, ch, n) ? "" : n;
     }

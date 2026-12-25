@@ -276,4 +276,57 @@ public class StationsTest {
         c.getSharedPreferences(Stations.PREFS, 0).edit().putString("rd_fm_found", "89100, x,,97300,89100").apply();
         assertEquals(new java.util.TreeSet<>(Arrays.asList(89100, 97300)), Stations.channels(c, "rd_fm_found"));
     }
+
+    @Test public void amCustomNameIsStoredAndCleared() {
+        RadioStation am = new RadioStation(1404, 0, 0, null);
+        assertEquals("", Stations.name(c, am));
+        Stations.setAmName(c, 1404, "  France Info  ");
+        assertEquals("France Info", Stations.amName(c, 1404));
+        assertEquals("France Info", Stations.name(c, am));
+        Stations.setAmName(c, 1404, "   ");
+        assertEquals("", Stations.amName(c, 1404));
+    }
+
+    @Test public void favoriteOrderMovesAndAppendsNewItems() {
+        List<String> items = Arrays.asList("A", "B", "C", "D");
+        List<Long> keys = Arrays.asList(10L, 20L, 30L, 40L);
+        assertEquals(Arrays.asList("C", "A", "B", "D"), Stations.applyOrder(items, Arrays.asList(30L, 10L), keys));
+        Stations.moveFavorite(c, 1, keys, 0, 2);
+        assertEquals(Arrays.asList(20L, 30L, 10L, 40L), Stations.favoriteOrder(c, 1));
+    }
+
+    @Test public void staleDabDlsHelperFiltersOnlyUnconfirmedMatches() {
+        List<String> seen = Arrays.asList("Artist - Song", "Show Name");
+        assertTrue(RadioDash.isStaleDabDls("  Artist  -  Song ", seen, ""));
+        assertTrue(!RadioDash.isStaleDabDls("Artist - Song", seen, "Artist - Song"));
+        assertTrue(!RadioDash.isStaleDabDls("FM RDS Text", seen, ""));
+        assertTrue(!RadioDash.isStaleDabDls("", seen, ""));
+    }
+
+    @Test public void dabKhzUsesFrequencyOrBandThreeIndex() {
+        assertEquals(181936, RadioDash.dabKhz(new BridgeModelTest.Dab(1, "S", "E", 2, 4)));
+        assertEquals(174928, RadioDash.dabKhz(new BridgeModelTest.Dab(1, "S", "E", 2, 0)));
+        assertEquals(0, RadioDash.dabKhz(new BridgeModelTest.Dab(1, "S", "E", 2, 99)));
+    }
+
+    @Test public void tenKhzFmStationIsNotTreatedAsAm() {
+        Stations.setAmName(c, 10550, "Wrong AM");
+        RadioStation fmTenKhz = new RadioStation(10550, 0, 1, null);
+        assertEquals("", Stations.name(c, fmTenKhz));
+    }
+
+    @Test public void cycleAndNextRespectSavedOrderWithoutGlobalContext() {
+        Follow.context = null;
+        FakeStorage st = new FakeStorage();
+        RadioStation a = new RadioStation(540, 0, 0, null);
+        RadioStation b = new RadioStation(630, 0, 0, null);
+        RadioStation d = new RadioStation(720, 0, 0, null);
+        st.amFavorites.addAll(Arrays.asList(a, b, d));
+        Stations.moveFavorite(c, 0, Arrays.asList(540L, 630L, 720L), 2, 0);
+        List<Object> cycled = Stations.cycle(c, st, 0);
+        assertEquals(3, cycled.size());
+        assertEquals(720, ((RadioStation) cycled.get(0)).getChannelNumber());
+        st.amChannel = 720;
+        assertEquals(540, ((RadioStation) Stations.next(c, st, 0, true)).getChannelNumber());
+    }
 }

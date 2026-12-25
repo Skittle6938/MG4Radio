@@ -481,6 +481,7 @@ public final class DabFallback {
                 DabFollow.follow(storage, now);
                 Reception.note("B;dab");
                 Log.i(TAG, "DAB+ revenu");
+                notifySwitch(c, Texts.tr(java.util.Locale.getDefault(), 63));
                 return;
             default:
         }
@@ -507,7 +508,24 @@ public final class DabFallback {
         Reception.note("B;fm;" + khz + ";" + sidHex(dab));
         Log.i(TAG, "DAB+ perdu : bascule en FM " + khz);
         schedule();
+        try {
+            notifySwitch(c, String.format(java.util.Locale.getDefault(), Texts.tr(java.util.Locale.getDefault(), 62),
+                    Names.frequency(khz, false) + " MHz"));
+        } catch (Throwable ignored) {}
         return true;
+    }
+
+    private static void notifySwitch(final Context c, final String msg) {
+        if (c == null || msg == null || msg.isEmpty()) return;
+        Handler h = main;
+        if (h == null) return;
+        h.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    android.widget.Toast.makeText(c.getApplicationContext(), msg, android.widget.Toast.LENGTH_SHORT).show();
+                } catch (Throwable ignored) {}
+            }
+        });
     }
 
     /**

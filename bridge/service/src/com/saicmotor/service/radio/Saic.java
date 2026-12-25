@@ -81,7 +81,8 @@ final class Saic {
         o.writeString(name);                                                // mRadioName
         o.writeByte((byte) 0);                                              // mIsRds
         o.writeString(null);                                                // mRadioCover
-        o.writeInt(s.getInt(BridgeProtocol.KHZ));                           // mFrequencyKhz
+        int khz = s.getInt(BridgeProtocol.KHZ);
+        o.writeInt(dab && khz <= 0 ? 174928 : khz);                           // mFrequencyKhz (jamais 0 en DAB : combiné SWI68)
         o.writeInt(type);                                                   // mRadioType
         o.writeInt(s.getInt(BridgeProtocol.STATE_KEY, BridgeProtocol.STATE_STOPPED)); // mRadioState
         o.writeByte((byte) (s.getBoolean(BridgeProtocol.FAVORITE) ? 1 : 0)); // mIsCollection

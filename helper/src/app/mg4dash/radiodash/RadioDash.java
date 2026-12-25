@@ -140,6 +140,7 @@ public final class RadioDash {
 
     public static void onPause(Activity a) {
         resumed = false;
+        draggingFav = false;
         main.removeCallbacks(tick);
         if (scan != null) scan.stop(true, "radio en arrière-plan");
         dabScanGen++;
@@ -175,6 +176,13 @@ public final class RadioDash {
                 renderFavorites(a);
                 scanUi(a);
                 dabInfo(a);
+                // #1 : mémorise le texte DLS seulement quand la radio est réellement en DAB+ (hors pendingBand)
+                Object realBand = callQuiet(storage(a), "getStoredRadioBand");
+                if (realBand instanceof Number && ((Number) realBand).intValue() == 4) {
+                    View dls = byName(a, "tv_dab_frequency_name");
+                    if (dls instanceof TextView && dls.getVisibility() == View.VISIBLE && ((TextView) dls).getText() != null)
+                        rememberDabDls(((TextView) dls).getText().toString());
+                }
                 // Lecteur DAB+ à l'écran et radio devant : le journal du tuner est lu pour l'indicateur de réception
                 // (MG4Radio #22) ; sinon la lecture s'arrête, sauf relevé ou bascule allumés
                 Reception.viewing(shownBand(a) == 4 && resumed);
@@ -567,6 +575,13 @@ public final class RadioDash {
                     if (band != 4 && drawnBand == 4) rdsText(a, "");   // carte musique de MG4Dash : plus de texte DAB+
                     drawnBand = band; favsDirty = true; main.post(tick);
                 }
+                // #3 : dès que la station enregistrée change, la grille redessine la case active sans attendre le tick de 2 s
+                long stId = band == 4 ? currentDabServiceId(a) : currentFmChannel(storage(a), band == 0 ? 0 : 1);
+                if (band != drawnStationBand || stId != drawnStationId) {
+                    drawnStationBand = band;
+                    drawnStationId = stId;
+                    favsDirty = true;
+                }
                 staleText(a, band);
                 // Nouveau lecteur (la radio change de fragment avec la bande) : boutons, couleurs et image
                 // sont posés avant sa première image, pas au rafraîchissement suivant
@@ -590,7 +605,7 @@ public final class RadioDash {
                 else skipped = 0;
                 // Carte à sa nouvelle taille : les favoris de la nouvelle bande sont posés avant cette image,
                 // sans attendre le rafraîchissement de fond (sinon l'ancienne grille s'affichait étirée)
-                if (favsDirty) {
+                if (favsDirty && !draggingFav) {
                     favsDirty = false;
                     try { renderFavorites(a); } catch (Throwable t) { Log.w(TAG, "favoris : " + t); }
                     return false;
@@ -609,25 +624,78 @@ public final class RadioDash {
     private static boolean skipLogged;
 
     /**
-     * Texte DAB+ (DLS) resté sur la page FM / AM : la radio y remet le dernier texte reçu, quelle que soit la bande,
-     * jusqu'au premier texte RDS. Il est effacé tant qu'il est identique au dernier texte de la page DAB+.
+     * Texte DAB+ (DLS) resté sur la page FM / AM (#35 #1) : la radio y remet parfois le dernier texte reçu en DAB+,
+     * jusqu'au premier texte RDS. On mémorise les derniers textes DLS vus et on efface tout texte identique tant qu'un
+     * vrai texte RDS n'a pas été confirmé pour la fréquence FM écoutée.
      */
+    private static final int MAX_DLS = 12;
+    private static final java.util.regex.Pattern WS = java.util.regex.Pattern.compile("\\s+");
+    private static final java.util.LinkedHashSet<String> seenDabDls = new java.util.LinkedHashSet<>();
+    private static volatile String confirmedFmRds = "";
+    private static volatile int confirmedFmRdsCh = -1;
+
+    static String normDls(String s) {
+        return s == null ? "" : WS.matcher(s).replaceAll(" ").trim();
+    }
+
+    static boolean isStaleDabDls(String text, java.util.Collection<String> seen, String confirmedFm) {
+        String t = normDls(text);
+        if (t.isEmpty() || seen == null || seen.isEmpty()) return false;
+        if (!t.isEmpty() && t.equals(normDls(confirmedFm))) return false;
+        return seen.contains(t);
+    }
+
+    private static void rememberDabDls(String raw) {
+        String t = normDls(raw);
+        if (t.isEmpty() || t.equals("_")) return;
+        synchronized (seenDabDls) {
+            seenDabDls.remove(t);
+            seenDabDls.add(t);
+            while (seenDabDls.size() > MAX_DLS) {
+                java.util.Iterator<String> it = seenDabDls.iterator();
+                it.next();
+                it.remove();
+            }
+        }
+    }
+
+    private static boolean isStaleDabDlsNow(String text, int khz) {
+        String ok = confirmedFmRdsCh == khz ? confirmedFmRds : "";
+        synchronized (seenDabDls) {
+            return isStaleDabDls(text, seenDabDls, ok);
+        }
+    }
+
     private static void staleText(Activity a, int band) {
         if (band == 4) {
-            View dls = byName(a, "tv_dab_frequency_name");
-            if (dls instanceof TextView && dls.isShown()) {
-                CharSequence t = ((TextView) dls).getText();
-                if (t != null && t.toString().trim().length() > 0) lastDls = t.toString().trim();
+            Object realBand = callQuiet(storage(a), "getStoredRadioBand");
+            if (realBand instanceof Number && ((Number) realBand).intValue() == 4) {
+                View dls = byName(a, "tv_dab_frequency_name");
+                if (dls instanceof TextView && dls.getVisibility() == View.VISIBLE) {
+                    CharSequence t = ((TextView) dls).getText();
+                    if (t != null) rememberDabDls(t.toString());
+                }
             }
             return;
         }
-        if (lastDls == null) return;
+        int khz = currentFmChannel(storage(a), band == 0 ? 0 : 1);
+        View box = byName(a, "fragment_container");
+        if (box instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) box;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View np = byName(g.getChildAt(i), a, "tv_radio_channel_nowplaying_text");
+                if (np instanceof TextView) {
+                    CharSequence t = ((TextView) np).getText();
+                    if (t != null && isStaleDabDlsNow(t.toString(), khz)) ((TextView) np).setText("");
+                }
+            }
+        }
         View np = byName(a, "tv_radio_channel_nowplaying_text");
-        if (!(np instanceof TextView)) return;
-        CharSequence t = ((TextView) np).getText();
-        if (t != null && t.toString().trim().equals(lastDls)) ((TextView) np).setText("");
+        if (np instanceof TextView) {
+            CharSequence t = ((TextView) np).getText();
+            if (t != null && isStaleDabDlsNow(t.toString(), khz)) ((TextView) np).setText("");
+        }
     }
-    private static String lastDls;
 
     // ── DAB+ : canal (bloc de la bande III) après le nom du multiplex, s'il n'y figure pas déjà ──
 
@@ -641,10 +709,16 @@ public final class RadioDash {
 
     /** Les mêmes blocs sans 10N, 11N et 12N (table habituelle des tuners, 5A = 0 … 13F = 37). */
     private static final String[] BLOCKS_STD;
+    private static final int[] BLOCK_KHZ_STD;
     static {
-        java.util.List<String> std = new java.util.ArrayList<>();
-        for (String b : BLOCKS) if (!b.endsWith("N")) std.add(b);
+        java.util.List<String> std = new ArrayList<>();
+        java.util.List<Integer> khzStd = new ArrayList<>();
+        for (int i = 0; i < BLOCKS.length; i++) {
+            if (!BLOCKS[i].endsWith("N")) { std.add(BLOCKS[i]); khzStd.add(BLOCK_KHZ[i]); }
+        }
         BLOCKS_STD = std.toArray(new String[0]);
+        BLOCK_KHZ_STD = new int[khzStd.size()];
+        for (int i = 0; i < khzStd.size(); i++) BLOCK_KHZ_STD[i] = khzStd.get(i);
     }
     private static final java.util.regex.Pattern BLOCK_IN_NAME = java.util.regex.Pattern.compile("\\b(5|6|7|8|9|10|11|12|13)([A-F]|N)\\b");
 
@@ -707,6 +781,24 @@ public final class RadioDash {
         return idx >= 0 && idx < table.length ? table[idx] : null;
     }
 
+    /** Fréquence DAB+ en kHz (174928..239200) depuis la station ou son index de bloc Band III ; 0 si inconnue. */
+    static int dabKhz(Object st) {
+        if (st == null) return 0;
+        Object f = callQuiet(st, "getFrequencyChannel");
+        if (!(f instanceof Number)) f = callQuiet(st, "getFrequency");
+        if (f instanceof Number && ((Number) f).doubleValue() > 0) {
+            double v = ((Number) f).doubleValue();
+            if (v >= 170_000 && v <= 250_000) return (int) Math.round(v);
+            if (v >= 170_000_000 && v <= 250_000_000) return (int) Math.round(v / 1000.0);
+            if (v >= 170 && v <= 250) return (int) Math.round(v * 1000.0);
+        }
+        Object i = callQuiet(st, "getFrequencyIndex");
+        if (!(i instanceof Number) || blockTable == -2) return 0;
+        int idx = ((Number) i).intValue();
+        int[] table = blockTable == 1 ? BLOCK_KHZ : BLOCK_KHZ_STD;
+        return idx >= 0 && idx < table.length ? table[idx] : 0;
+    }
+
     private static String dabInfoSet;
     private static long dabInfoLogged = -1;
 
@@ -741,7 +833,10 @@ public final class RadioDash {
 
     private static long createdAt;
     private static int drawnBand = -2;
+    private static int drawnStationBand = -2;
+    private static long drawnStationId = -1;
     private static boolean favsDirty;
+    private static boolean draggingFav;
 
     /**
      * Bande affichée. La radio n'enregistre la nouvelle bande qu'une fois le tuner calé, une à deux secondes
@@ -766,6 +861,12 @@ public final class RadioDash {
     private static void openBand(Activity a, int band) {
         View tab = byName(a, band == 4 ? "layout_tab_dab" : band == 1 ? "layout_tab_fm" : "layout_tab_am");
         if (tab == null) return;
+        // #1 : photographier le texte DLS courant avant de quitter la bande DAB+
+        if (shownBand(a) == 4 && band != 4) {
+            View dls = byName(a, "tv_dab_frequency_name");
+            if (dls instanceof TextView && dls.getVisibility() == View.VISIBLE && ((TextView) dls).getText() != null)
+                rememberDabDls(((TextView) dls).getText().toString());
+        }
         pendingBand = band;
         pendingAt = android.os.SystemClock.uptimeMillis();
         if (band != 4) { dabScanGen++; dabRefreshUntil = 0; }
@@ -845,6 +946,8 @@ public final class RadioDash {
         @Override public void scan() { if (current != null) scanPressed(current); }
 
         @Override public void tune(int khz, boolean am) { tuneAmFm(khz, am); }
+
+        @Override public void dabInfo() { if (current != null) showDabInfoDialog(current); }
     };
 
     /**
@@ -899,20 +1002,240 @@ public final class RadioDash {
         readArt(a, 4, currentDabServiceId(a));
         boolean lost = known && air[0] == Signal.LOST;
         row.multiplex = known ? said(page, a, "tv_dab_radio_ensemble_name") : "";
+        if (known) rememberDabDls(said(page, a, "tv_dab_frequency_name"));
+        // #15 : dans « Toutes », le canal / multiplex est affiché sous le nom dans le lecteur (en Favoris, il est déjà en bas)
+        String chInfo = "";
+        if (all && known) {
+            chInfo = row.multiplex;
+            if (chInfo.isEmpty()) {
+                String blk = dabBlock(callQuiet(storage(a), "getCurrentDabStation"));
+                if (blk != null) chInfo = blk;
+            }
+        }
         // Réception à côté du nom dans « Toutes » ; dans les favoris elle est en bas, à côté de l'heure
         p.show(artKind, art, known ? Names.pretty(said(page, a, "tv_dab_program_name")) : "", "", "",
                 lost ? tr(18) : known ? said(page, a, "tv_dab_frequency_name") : "", lost,
-                all && known && air[0] != Signal.UNKNOWN ? air[1] : -1, air[0] == Signal.WEAK ? Signal.WEAK_COLOR : 0);
+                all && known && air[0] != Signal.UNKNOWN ? air[1] : -1, air[0] == Signal.WEAK ? Signal.WEAK_COLOR : 0, chInfo);
+        updateDabInfoButton(a, page, known);
     }
 
-    private static void showFm(Activity a, View page, Player p, int band) {
+    private static void showFm(final Activity a, View page, Player p, int band) {
         int khz = Names.khz(said(page, a, "tx_radio_hz_number"));
         if (khz <= 0) khz = currentFmChannel(storage(a), band == 0 ? 0 : 1);
-        boolean am = khz > 0 && khz < 30000;
+        final boolean am = khz > 0 && khz < 30000;
         readArt(a, am ? 0 : 1, khz);
         row.khz = khz;
-        p.show(artKind, art, am ? "" : Names.pretty(said(page, a, "tv_radio_channel_name")), khz > 0 ? Names.frequency(khz, am) : "",
-                Names.unit(am), scan != null ? tr(11) : am ? "" : said(page, a, "tv_radio_channel_nowplaying_text"), false, -1, 0);
+        String np = scan != null ? tr(11) : am ? "" : said(page, a, "tv_radio_channel_nowplaying_text");
+        if (!am && scan == null && isStaleDabDlsNow(np, khz)) np = "";
+        String name = am ? Stations.amName(a, khz) : Names.pretty(said(page, a, "tv_radio_channel_name"));
+        p.show(artKind, art, name, khz > 0 ? Names.frequency(khz, am) : "",
+                Names.unit(am), np, false, -1, 0, "");
+        if (p.isClickable() != am) {
+            if (am) {
+                p.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        int ch = currentFmChannel(storage(a), 0);
+                        if (ch > 0) showRenameAmDialog(a, ch);
+                    }
+                });
+            } else {
+                p.setOnClickListener(null);
+                p.setClickable(false);
+            }
+        }
+    }
+
+    private static final String DAB_INFO_TAG = "rd_dab_info";
+    private static final int DAB_INFO_KEY_TAG = 0x7f7a0017;
+    private static final String[] DAB_PTY_NAMES = {
+            "dab_category_none", "dab_category_news", "dab_category_affairs", "dab_category_info",
+            "dab_category_sport", "dab_category_educate", "dab_category_drama", "dab_category_culture",
+            "dab_category_sclence", "dab_category_varied", "dab_category_pop_m", "dab_category_rock_m",
+            "dab_category_easy_m", "dab_category_light_m", "dab_category_classics", "dab_category_other_m",
+            "dab_category_weather", "dab_category_finance", "dab_category_children", "dab_category_social",
+            "dab_category_religion", "dab_category_phone_in", "dab_category_travel", "dab_category_leisure",
+            "dab_category_jazz", "dab_category_country", "dab_category_nation_m", "dab_category_oldies",
+            "dab_category_folk_m", "dab_category_document", "dab_category_test", "dab_category_alarm"
+    };
+
+    private static void updateDabInfoButton(final Activity a, View page, boolean visible) {
+        View box = page.findViewWithTag(Player.TAG);
+        if (!(box instanceof FrameLayout)) return;
+        FrameLayout g = (FrameLayout) box;
+        View btn = g.findViewWithTag(DAB_INFO_TAG);
+        if (btn == null) {
+            ImageView iv = new ImageView(a);
+            iv.setTag(DAB_INFO_TAG);
+            iv.setScaleType(ImageView.ScaleType.CENTER);
+            iv.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showDabInfoDialog(a); }
+            });
+            g.addView(iv, new FrameLayout.LayoutParams(dp(a, 88), dp(a, 88), Gravity.TOP | Gravity.LEFT));
+            btn = iv;
+        }
+        int want = visible ? View.VISIBLE : View.INVISIBLE;
+        if (btn.getVisibility() != want) btn.setVisibility(want);
+        int key = 31 * (artKind == Player.COVER ? 1 : 0) + Skin.button;
+        if (!Integer.valueOf(key).equals(btn.getTag(DAB_INFO_KEY_TAG))) {
+            btn.setTag(DAB_INFO_KEY_TAG, key);
+            int back = artKind == Player.COVER ? 0x73120F16 : Skin.button;
+            int ink = artKind == Player.COVER ? 0xFFFFFFFF : Skin.text;
+            android.graphics.drawable.Drawable ic = Skin.icon(a, "rd_ic_info", ink);
+            android.graphics.drawable.LayerDrawable ld = ic != null
+                    ? new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                            Skin.button(a, back, Skin.down(back), 28), ic})
+                    : new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                            Skin.button(a, back, Skin.down(back), 28)});
+            ld.setLayerSize(0, dp(a, 56), dp(a, 56));
+            ld.setLayerGravity(0, Gravity.CENTER);
+            if (ic != null) {
+                ld.setLayerSize(1, dp(a, 28), dp(a, 28));
+                ld.setLayerGravity(1, Gravity.CENTER);
+            }
+            if (btn instanceof ImageView) ((ImageView) btn).setImageDrawable(ld);
+        }
+    }
+
+    private static TextView dialogButton(final android.app.Dialog d, Activity a, String label, boolean primary, final Runnable action) {
+        TextView b = text(a, label, 24, primary ? Skin.onLit : Skin.text);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setMinWidth(dp(a, 140));
+        b.setPadding(dp(a, 24), 0, dp(a, 24), 0);
+        if (primary) b.setTypeface(Typeface.DEFAULT_BOLD);
+        int fill = primary ? Skin.lit : Skin.button;
+        int down = primary ? Skin.down(Skin.lit) : Skin.pressed;
+        b.setBackground(Skin.button(a, fill, down, 16));
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (action != null) action.run();
+                try { d.dismiss(); } catch (Throwable ignored) {}
+            }
+        });
+        return b;
+    }
+
+    private static android.app.Dialog skinDialog(Activity a, String title, View body, View buttons) {
+        android.app.Dialog d = new android.app.Dialog(a);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(Skin.fill(a, Skin.panel, 28, true));
+        box.setPadding(dp(a, 32), dp(a, 28), dp(a, 32), dp(a, 24));
+        TextView t = text(a, title, 28, Skin.text);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        if (body != null) {
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+            blp.topMargin = dp(a, 16);
+            box.addView(body, blp);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(a, 24);
+        box.addView(buttons, lp);
+        d.setContentView(box, new ViewGroup.LayoutParams(dp(a, 660), -2));
+        android.view.Window w = d.getWindow();
+        if (w != null) w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        return d;
+    }
+
+    private static void showDabInfoDialog(Activity a) {
+        try {
+            Object st = callQuiet(storage(a), "getCurrentDabStation");
+            if (st == null) return;
+            StringBuilder sb = new StringBuilder();
+            String block = dabBlock(st);
+            if (block != null) sb.append(tr(68)).append(": ").append(block).append('\n');
+            int khz = dabKhz(st);
+            if (khz > 0) sb.append(tr(69)).append(": ").append(String.format(Locale.US, "%.3f MHz", khz / 1000.0)).append('\n');
+            String ens = ensembleOf(st);
+            Object eidObj = callQuiet(st, "getEnsembleId");
+            int eid = eidObj instanceof Number ? ((Number) eidObj).intValue() : 0;
+            if (!ens.isEmpty() || eid != 0) {
+                sb.append(tr(70)).append(": ").append(ens);
+                if (eid != 0) sb.append(ens.isEmpty() ? "" : " ").append("(0x").append(Integer.toHexString(eid).toUpperCase(Locale.ROOT)).append(')');
+                sb.append('\n');
+            }
+            Object sidObj = callQuiet(st, "getServiceId");
+            long sid = sidObj instanceof Number ? ((Number) sidObj).longValue() : 0;
+            if (sid != 0) sb.append("Service ID: 0x").append(Long.toHexString(sid).toUpperCase(Locale.ROOT)).append('\n');
+            Object ptyObj = callQuiet(st, "getPty");
+            int pty = ptyObj instanceof Number ? ((Number) ptyObj).intValue() : 0;
+            if (pty > 0 && pty < DAB_PTY_NAMES.length) {
+                int resId = a.getResources().getIdentifier(DAB_PTY_NAMES[pty], "string", a.getPackageName());
+                String cat = resId != 0 ? a.getString(resId) : String.valueOf(pty);
+                sb.append(tr(71)).append(": ").append(cat).append('\n');
+            }
+            int q = Signal.quality(android.os.SystemClock.elapsedRealtime());
+            if (q >= 0) sb.append(tr(72)).append(": ").append(q).append(" %\n");
+            View dlsView = byName(a, "tv_dab_frequency_name");
+            if (dlsView instanceof TextView && ((TextView) dlsView).getText() != null) {
+                String dls = normDls(((TextView) dlsView).getText().toString());
+                if (!dls.isEmpty() && !dls.equals("_")) sb.append(tr(73)).append(": ").append(dls).append('\n');
+            }
+            TextView msg = text(a, sb.toString().trim(), 24, Skin.second);
+            msg.setLineSpacing(0, 1.2f);
+            ScrollView sv = new ScrollView(a);
+            sv.addView(msg, new ViewGroup.LayoutParams(-1, -2));
+            LinearLayout buttons = new LinearLayout(a);
+            buttons.setOrientation(LinearLayout.HORIZONTAL);
+            buttons.setGravity(Gravity.END);
+            android.app.Dialog d = skinDialog(a, Names.pretty(Stations.dabLabel(st)), sv, buttons);
+            buttons.addView(dialogButton(d, a, tr(74), true, null), new LinearLayout.LayoutParams(-2, dp(a, 56)));
+            beforeShow(d);
+            d.show();
+            afterShow(d);
+        } catch (Throwable t) {
+            Log.w(TAG, "infos DAB : " + t);
+        }
+    }
+
+    private static void showRenameAmDialog(final Activity a, final int khz) {
+        try {
+            final android.widget.EditText input = new android.widget.EditText(a);
+            input.setSingleLine(true);
+            input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(32)});
+            input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+            input.setTextColor(Skin.text);
+            input.setHintTextColor(Skin.second);
+            input.setBackground(Skin.fill(a, Skin.button, 14, true));
+            input.setPadding(dp(a, 18), dp(a, 12), dp(a, 18), dp(a, 12));
+            input.setText(Stations.amName(a, khz));
+            input.setSelection(input.getText().length());
+            LinearLayout buttons = new LinearLayout(a);
+            buttons.setOrientation(LinearLayout.HORIZONTAL);
+            buttons.setGravity(Gravity.END);
+            android.app.Dialog d = skinDialog(a, tr(67) + " (" + Names.frequency(khz, true) + " kHz)", input, buttons);
+            TextView reset = dialogButton(d, a, tr(65), false, new Runnable() {
+                @Override public void run() {
+                    Stations.setAmName(a, khz, "");
+                    favsDirty = true;
+                    refreshGrid(a);
+                    a.getWindow().getDecorView().invalidate();
+                }
+            });
+            TextView cancel = dialogButton(d, a, tr(66), false, null);
+            TextView save = dialogButton(d, a, tr(64), true, new Runnable() {
+                @Override public void run() {
+                    Stations.setAmName(a, khz, input.getText().toString());
+                    favsDirty = true;
+                    refreshGrid(a);
+                    a.getWindow().getDecorView().invalidate();
+                }
+            });
+            buttons.addView(reset, new LinearLayout.LayoutParams(-2, dp(a, 56)));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, dp(a, 56));
+            clp.setMarginStart(dp(a, 12));
+            buttons.addView(cancel, clp);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, dp(a, 56));
+            slp.setMarginStart(dp(a, 12));
+            buttons.addView(save, slp);
+            beforeShow(d);
+            d.show();
+            afterShow(d);
+        } catch (Throwable t) {
+            Log.w(TAG, "renommer AM : " + t);
+        }
     }
 
     /** Texte que la radio a écrit dans une de ses vues ; vide si elle la cache, ou pas encore écrit (« _ »). */
@@ -967,6 +1290,7 @@ public final class RadioDash {
      */
     public static void rdsText(Context c, String text) {
         String t = text == null ? "" : text.trim();
+        int rdsCh = -1;
         try {
             if (t.length() > 0) {
                 Object storage = Class.forName("com.saicmotor.radio.model.RadioStorage")
@@ -975,19 +1299,33 @@ public final class RadioDash {
                 int ch = currentFmChannel(storage, band instanceof Number && ((Number) band).intValue() == 0 ? 0 : 1);
                 if (band instanceof Number && ((Number) band).intValue() == 4) {
                     Log.i(TAG, "texte RDS reçu en DAB : ignoré");
+                    ClusterOverlay.onRdsText(-1, "");
                     return;
                 }
                 if (ch > 0 && t.equals(lastRds) && ch != lastRdsCh) {
                     Log.i(TAG, "texte RDS de " + lastRdsCh + " renvoyé sur " + ch + " : ignoré");
+                    ClusterOverlay.onRdsText(-1, "");
                     return;
                 }
+                rdsCh = ch;
                 lastRds = t;
                 lastRdsCh = ch;
+                if (band instanceof Number && ((Number) band).intValue() == 1) {
+                    confirmedFmRds = normDls(t);
+                    confirmedFmRdsCh = ch;
+                } else {
+                    confirmedFmRds = "";
+                    confirmedFmRdsCh = -1;
+                }
+            } else {
+                confirmedFmRds = "";
+                confirmedFmRdsCh = -1;
             }
         } catch (Throwable e) { Log.w(TAG, "texte RDS, station : " + e); }
         try {
             c.sendBroadcast(new android.content.Intent("app.mg4dash.RDS_TEXT").setPackage("app.mg4dash").putExtra("text", t));
         } catch (Throwable e) { Log.w(TAG, "texte RDS : " + e); }
+        ClusterOverlay.onRdsText(rdsCh, t);
     }
     private static String lastRds;
     private static int lastRdsCh = -1;
@@ -1022,6 +1360,7 @@ public final class RadioDash {
             Log.i(TAG, "nom RDS " + ch + " : " + n);
             c.sendBroadcast(new android.content.Intent("app.mg4dash.RDS_NAME").setPackage("app.mg4dash")
                     .putExtra("name", n).putExtra("frequency", ch));
+            ClusterOverlay.onRdsName(ch, n);
         } catch (Throwable e) { Log.w(TAG, "nom RDS : " + e); }
     }
     private static String lastPs;
@@ -1146,8 +1485,12 @@ public final class RadioDash {
 
     /**
      * DAB+ : lance un vrai scan matériel (dabScan(1), comme SWI68 RadioTunerDabExt.scan()), puis relit la liste
-     * du tuner à +4 s et +10 s. Repli sûr sur queryDabStationList() si dabScan est absent ou échoue.
+     * du tuner toutes les 3 s jusqu'à 30 s (ou stabilisation après 15 s). Repli sûr sur queryDabStationList() si
+     * dabScan est absent ou échoue.
      */
+    private static final long DAB_SCAN_MAX_MS = 30_000, DAB_SCAN_POLL_MS = 3_000, DAB_SCAN_MIN_MS = 15_000;
+    private static final int DAB_SCAN_STABLE = 3;
+
     private static void dabRefresh(final Activity a) {
         if (android.os.SystemClock.uptimeMillis() < dabRefreshUntil) return;
         final int gen = ++dabScanGen;
@@ -1176,26 +1519,31 @@ public final class RadioDash {
             }, 4_100);
             return;
         }
-        dabRefreshUntil = android.os.SystemClock.uptimeMillis() + 10_000;
+        final long start = android.os.SystemClock.uptimeMillis();
+        dabRefreshUntil = start + DAB_SCAN_MAX_MS;
         scanUi(a);
-        main.postDelayed(new Runnable() {
+        final int[] state = {0, 0};   // [lastCount, stablePolls]
+        final Runnable pollDab = new Runnable() {
             @Override public void run() {
                 if (gen != dabScanGen || !resumed || shownBand(a) != 4) return;
                 queryDabStations();
                 refreshGrid(a);
-            }
-        }, 4_000);
-        main.postDelayed(new Runnable() {
-            @Override public void run() {
-                if (gen != dabScanGen || !resumed || shownBand(a) != 4) return;
-                queryDabStations();
                 int n = 0;
                 try { n = Stations.all(a, storage(a), 4).size(); } catch (Throwable ignored) {}
-                Log.i(TAG, "scan DAB terminé : " + n + " stations");
-                showScanResult(a, 4, n);
-                refreshGrid(a);
+                if (n != state[0]) { state[0] = n; state[1] = 0; }
+                else if (n > 0) state[1]++;
+                long elapsed = android.os.SystemClock.uptimeMillis() - start;
+                if (elapsed >= DAB_SCAN_MAX_MS || (elapsed >= DAB_SCAN_MIN_MS && n > 0 && state[1] >= DAB_SCAN_STABLE)) {
+                    dabRefreshUntil = 0;
+                    Log.i(TAG, "scan DAB terminé : " + n + " stations");
+                    showScanResult(a, 4, n);
+                    refreshGrid(a);
+                } else {
+                    main.postDelayed(this, DAB_SCAN_POLL_MS);
+                }
             }
-        }, 10_100);
+        };
+        main.postDelayed(pollDab, DAB_SCAN_POLL_MS);
     }
 
     private static void queryDabStations() {
@@ -1682,6 +2030,7 @@ public final class RadioDash {
      * lui seul, ajoute ou retire le favori ; les cases des favoris n'ont pas d'étoile (elle est sur le lecteur).
      */
     private static void renderFavorites(final Activity a) throws Exception {
+        if (draggingFav) { favsDirty = true; return; }
         View root = a.getWindow().getDecorView().findViewWithTag("rd_favs_grid");
         if (!(root instanceof LinearLayout)) return;
         LinearLayout grid = (LinearLayout) root;
@@ -1696,7 +2045,7 @@ public final class RadioDash {
         final int band = shown < 0 ? 1 : shown;
         final boolean dab = band == 4;
         final boolean favOnly = Stations.favOnly(a);
-        List<?> favs = Stations.favorites(storage, band);
+        List<?> favs = Stations.favorites(a, storage, band);
         // Favoris FM : une case par favori, avec la fréquence, le nom et le logo de sa station ici (Follow, MG4Radio #33)
         final List<Follow.Fm> own = band == 1 && favOnly ? Stations.fmFavorites(a, storage) : null;
         List<Object> list;
@@ -1714,7 +2063,7 @@ public final class RadioDash {
         boolean noStations = list.isEmpty() && (!favOnly || Stations.all(a, storage, band).isEmpty());
         String key = band + "|" + favOnly + "|" + noStations + "|" + signature(list, dab) + "|" + signature(favs, dab) + "|" + curDab + "|" + curFm
                 + "|" + grid.getWidth() + "x" + visible + (dab ? "|" + artStamp(a, list) : "|" + rdsStamp(a, list, own))
-                + "|" + Palette.isLight();   // le fond des logos suit le thème
+                + "|" + Stations.favoriteOrderStamp(a, band) + "|" + Palette.isLight();   // ordre des favoris et fond des logos
         if (key.equals(grid.getContentDescription())) return;   // rien n'a changé
         grid.setContentDescription(key);
         grid.removeAllViews();
@@ -1736,7 +2085,20 @@ public final class RadioDash {
         Tile.Look look = rows == 2 ? Tile.Look.BIG : Tile.Look.SMALL;
         LinearLayout line = null;
         View selectedRow = null;
+        final List<Long> orderKeys = new ArrayList<>(list.size());
+        if (favOnly && list.size() > 1) {
+            for (int i = 0; i < list.size(); i++) {
+                Object o = list.get(i);
+                long k = dab ? Stations.dabFavoriteOrderKey(storage, o)
+                        : own != null ? (long) own.get(i).saved
+                        : (long) Follow.khzOf(o);
+                orderKeys.add(k);
+            }
+        }
+        final LinearLayout gridRef = grid;
+        final View scrollRefLocal = scroll;
         for (int i = 0; i < list.size(); i++) {
+            final int idx = i;
             int col = i % columns;
             if (col == 0) {
                 line = new LinearLayout(a);
@@ -1750,6 +2112,7 @@ public final class RadioDash {
             boolean selected, logo;
             String label, freq = "", unit = "";
             Bitmap image;
+            final int amCh;
             if (dab) {
                 long id = ((Number) call(st, "getServiceId")).longValue();
                 selected = id == curDab;
@@ -1759,6 +2122,7 @@ public final class RadioDash {
                 image = Art.forTile(a, id);
                 logo = image != null && Art.isLogo(image);
                 if (label.trim().isEmpty()) label = "DAB+";
+                amCh = -1;
             } else {
                 int ch = ((Number) call(st, "getChannelNumber")).intValue();
                 selected = ch == curFm && (mine == null || Follow.owns(own, i));
@@ -1768,10 +2132,12 @@ public final class RadioDash {
                 logo = true;
                 freq = Names.frequency(ch, ch < 30000);
                 unit = Names.unit(ch < 30000);
+                amCh = band == 0 ? ch : -1;
             }
             final boolean on = mine != null || favKeys.contains(String.valueOf(callQuiet(st, dab ? "getServiceId" : "getChannelNumber")));
             FrameLayout cell = new FrameLayout(a);
-            Tile tile = new Tile(a, look, image, logo, Names.pretty(label), freq, unit, selected, !favOnly, on);
+            String shownLabel = !dab && band == 0 && amCh > 0 && !Stations.amName(a, amCh).isEmpty() ? label : Names.pretty(label);
+            Tile tile = new Tile(a, look, image, logo, shownLabel, freq, unit, selected, !favOnly, on);
             tile.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (scan != null) scan.stop(false, "station choisie");
@@ -1781,6 +2147,79 @@ public final class RadioDash {
                     if (ch instanceof Number) Follow.aimFm(a, storage, ((Number) ch).intValue());
                 }
             });
+            if (favOnly && list.size() > 1) {
+                tile.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override public boolean onLongClick(View v) {
+                        android.content.ClipData cd = android.content.ClipData.newPlainText("rd_fav", String.valueOf(idx));
+                        boolean started = v.startDragAndDrop(cd, new View.DragShadowBuilder(v), Integer.valueOf(idx), 0);
+                        if (started) {
+                            draggingFav = true;
+                            v.setAlpha(0.35f);
+                        }
+                        return started;
+                    }
+                });
+                tile.setOnDragListener(new View.OnDragListener() {
+                    @Override public boolean onDrag(View v, android.view.DragEvent e) {
+                        switch (e.getAction()) {
+                            case android.view.DragEvent.ACTION_DRAG_STARTED:
+                                return e.getLocalState() instanceof Integer;
+                            case android.view.DragEvent.ACTION_DRAG_ENTERED:
+                                v.setScaleX(1.04f);
+                                v.setScaleY(1.04f);
+                                return true;
+                            case android.view.DragEvent.ACTION_DRAG_EXITED:
+                                v.setScaleX(1f);
+                                v.setScaleY(1f);
+                                return true;
+                            case android.view.DragEvent.ACTION_DRAG_LOCATION:
+                                if (scrollRefLocal instanceof ScrollView) {
+                                    int[] pos = new int[2], spos = new int[2];
+                                    v.getLocationOnScreen(pos);
+                                    scrollRefLocal.getLocationOnScreen(spos);
+                                    float y = pos[1] + e.getY() - spos[1];
+                                    int edge = dp(a, 72);
+                                    if (y < edge) ((ScrollView) scrollRefLocal).scrollBy(0, -dp(a, 12));
+                                    else if (y > scrollRefLocal.getHeight() - edge) ((ScrollView) scrollRefLocal).scrollBy(0, dp(a, 12));
+                                }
+                                return true;
+                            case android.view.DragEvent.ACTION_DROP:
+                                v.setScaleX(1f);
+                                v.setScaleY(1f);
+                                int from = (Integer) e.getLocalState();
+                                if (from != idx) {
+                                    Stations.moveFavorite(a, band, orderKeys, from, idx);
+                                    gridRef.setContentDescription(null);
+                                    favsDirty = true;
+                                }
+                                return true;
+                            case android.view.DragEvent.ACTION_DRAG_ENDED:
+                                draggingFav = false;
+                                v.setAlpha(1f);
+                                v.setScaleX(1f);
+                                v.setScaleY(1f);
+                                if (favsDirty) {
+                                    favsDirty = false;
+                                    main.post(new Runnable() {
+                                        @Override public void run() {
+                                            try { renderFavorites(a); } catch (Throwable ignored) {}
+                                        }
+                                    });
+                                }
+                                return true;
+                            default:
+                                return false;
+                        }
+                    }
+                });
+            } else if (amCh > 0 && !favOnly) {
+                tile.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override public boolean onLongClick(View v) {
+                        showRenameAmDialog(a, amCh);
+                        return true;
+                    }
+                });
+            }
             cell.addView(tile, new FrameLayout.LayoutParams(-1, -1));
             if (!favOnly) cell.addView(Tile.starZone(a, look, selected, new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -1966,7 +2405,15 @@ public final class RadioDash {
                     break;
                 }
             }
-            if (current != null) main.postDelayed(tick, 400);
+            if (current != null) {
+                main.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (current != null && resumed) current.getWindow().getDecorView().invalidate();
+                    }
+                }, 150);
+                main.postDelayed(tick, 400);
+                main.postDelayed(tick, 750);
+            }
         } catch (Throwable t) {
             Log.w(TAG, "accord favori : " + t);
         }
@@ -2016,13 +2463,19 @@ public final class RadioDash {
 
     /** Fréquence en cours de la bande FM ou AM affichée (kHz). La radio la garde par bande : 0 = AM, 1 = FM. */
     private static int currentFmChannel(Object storage, int band) {
+        if (storage == null) return -1;
         try {
-            Method m = storage.getClass().getMethod("getStoredRadioChannel", int.class);
+            Method m = storedChannelMethod;
+            if (m == null || !m.getDeclaringClass().isInstance(storage)) {
+                m = storage.getClass().getMethod("getStoredRadioChannel", int.class);
+                storedChannelMethod = m;
+            }
             return ((Number) m.invoke(storage, band)).intValue();
         } catch (Throwable t) {
             return -1;
         }
     }
+    private static volatile Method storedChannelMethod;
     private static int currentFmChannel(Object storage) {
         Object ch = callQuiet(storage, "getStoredRadioChannel");
         if (ch instanceof Number) return ((Number) ch).intValue();

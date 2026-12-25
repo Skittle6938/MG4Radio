@@ -252,7 +252,8 @@ public class SmaliContractTest {
                 body.contains("if (android.os.SystemClock.uptimeMillis() < dabRefreshUntil) return;"));
         assertTrue("dabRefresh doit garder ses callbacks sur gen, resumed et bande 4",
                 body.contains("if (gen != dabScanGen || !resumed || shownBand(a) != 4) return;"));
-        assertTrue("dabRefresh doit rafraîchir à +4 s et +10 s", body.contains("4_000") && body.contains("10_100"));
+        assertTrue("dabRefresh doit rafraîchir toutes les 3 s jusqu'à 30 s",
+                body.contains("DAB_SCAN_POLL_MS") && body.contains("DAB_SCAN_MAX_MS") && body.contains("DAB_SCAN_MIN_MS"));
     }
 
     /**

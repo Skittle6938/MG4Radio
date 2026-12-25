@@ -33,6 +33,8 @@ public final class Bands {
         try { DabFallback.attach(service, session); Reception.watch(service); } catch (Throwable ignored) {}
         // SWI68 et SWI133 : pont radio à la place de la radio d'origine (installé, à jour, ou retiré)
         try { BridgeInstall.attach(service, session); } catch (Throwable ignored) {}
+        // Combiné d'instrumentation : pochette/logo radio sur la page média (inactif sans écran secondaire)
+        try { ClusterOverlay.attach(service, session); } catch (Throwable ignored) {}
         if (original == null) { session.setCallback(null); return; }
         try {
             wrap(service, session, original);

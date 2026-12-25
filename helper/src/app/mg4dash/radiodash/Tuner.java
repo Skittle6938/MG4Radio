@@ -59,6 +59,7 @@ final class Tuner extends View {
         scroller = new Scroller(c);
         label = Fit.digits(Fit.paint(Fit.MEDIUM, 25 * d, Skin.second));
         label.setTextAlign(Paint.Align.CENTER);
+        bubble = new Bubble();
     }
 
     void setOnTune(OnTune t) { onTune = t; }
@@ -263,7 +264,7 @@ final class Tuner extends View {
 
     // ── Bulle au-dessus de la carte ──────────────────────────────────────────
 
-    private final Bubble bubble = new Bubble();
+    private final Bubble bubble;
     private ViewGroup host;
 
     /** Fréquence visée, sur le calque du contenu de l'écran : elle passe par-dessus les stations, hors du doigt. */

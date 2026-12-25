@@ -39,6 +39,7 @@ final class Stations {
     static final String PREFS = "radio_dash";
     private static final String FAV_ONLY = "rd_fav_only";
     static final String NAME_KEY = "rd_fm_name_";
+    static final String AM_NAME_KEY = "rd_am_name_";
     static final int FM_MIN = 87500, FM_MAX = 108000, AM_MIN = 522, AM_MAX = 1710;
 
     private Stations() {}
@@ -67,21 +68,38 @@ final class Stations {
 
     /** Favoris de la bande, chacun sur la station qu'il désigne ici ; une seule entrée par station. */
     static List<?> favorites(Object storage, int band) {
+        return favorites(Follow.ctx(), storage, band);
+    }
+
+    /** Favoris de la bande, avec un contexte explicite pour lire l'ordre personnalisé même hors activité. */
+    static List<?> favorites(Context c, Object storage, int band) {
+        Context ctx = c != null ? c : Follow.ctx();
         if (band == 1) {
-            List<Follow.Fm> fm = fmFavorites(Follow.ctx(), storage);
+            List<Follow.Fm> fm = fmFavorites(ctx, storage);
             if (fm == null) return null;
             List<Object> out = new ArrayList<>();
             Set<Integer> seen = new HashSet<>();
             for (int i = 0; i < fm.size(); i++)
-                if (Follow.owns(fm, i) && seen.add(fm.get(i).khz)) out.add(station(Follow.ctx(), fm.get(i)));
+                if (Follow.owns(fm, i) && seen.add(fm.get(i).khz)) out.add(station(ctx, fm.get(i)));
             return out;
         }
         List<?> stored = storedFavorites(storage, band);
-        if (band != 4 || stored == null || stored.isEmpty()) return stored;
+        if (stored == null || stored.isEmpty()) return stored;
+        if (band == 0) {
+            List<Object> items = new ArrayList<>(stored);
+            List<Long> keys = new ArrayList<>(items.size());
+            for (Object f : items) keys.add((long) Follow.khzOf(f));
+            return applyOrder(items, favoriteOrder(ctx, 0), keys);
+        }
+        if (band != 4) return stored;
+        List<Object> ordered = new ArrayList<>(stored);
+        List<Long> storedKeys = new ArrayList<>(ordered.size());
+        for (Object f : ordered) storedKeys.add(sid(f));
+        ordered = applyOrder(ordered, favoriteOrder(ctx, 4), storedKeys);
         Received here = new Received(storage);
         List<Object> out = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
-        for (Object f : stored) {
+        for (Object f : ordered) {
             Object st = here.of(f);
             if (seen.add(sid(st))) out.add(st);
         }
@@ -91,7 +109,11 @@ final class Stations {
     /** Tous les favoris FM, dans leur ordre, avec la fréquence et la station de chacun ici ; null si la radio n'en donne pas. */
     static List<Follow.Fm> fmFavorites(Context c, Object storage) {
         List<?> stored = storedFavorites(storage, 1);
-        return stored == null ? null : Follow.here(c, stored);
+        if (stored == null) return null;
+        List<Follow.Fm> list = Follow.here(c, stored);
+        List<Long> keys = new ArrayList<>(list.size());
+        for (Follow.Fm f : list) keys.add((long) f.saved);
+        return applyOrder(list, favoriteOrder(c, 1), keys);
     }
 
     /** Station à montrer et à accorder pour un favori FM : lui-même, ou celle de sa fréquence d'ici. */
@@ -409,7 +431,7 @@ final class Stations {
     /** Liste parcourue par les commandes : les favoris en mode Favoris, sinon toutes les stations. */
     static List<Object> cycle(Context c, Object storage, int band) {
         if (!favOnly(c)) return all(c, storage, band);
-        List<?> f = favorites(storage, band);
+        List<?> f = favorites(c, storage, band);
         return f == null ? new ArrayList<Object>() : new ArrayList<Object>(f);
     }
 
@@ -421,7 +443,7 @@ final class Stations {
             if (band == 4) {
                 Set<Long> seen = new HashSet<>();
                 for (Object o : dabList(storage).stations) if (seen.add(serviceId(o))) out.add(o);
-                List<?> f = favorites(storage, 4);
+                List<?> f = favorites(c, storage, 4);
                 if (f != null) for (Object o : f) if (seen.add(serviceId(o))) out.add(o);
                 Collections.sort(out, new Comparator<Object>() {
                     @Override public int compare(Object x, Object y) { return dabLabel(x).compareToIgnoreCase(dabLabel(y)); }
@@ -439,7 +461,7 @@ final class Stations {
             if (c != null) for (int ch : channels(c, foundKey(key))) {
                 if (!map.containsKey(ch) && !hidden.contains(ch)) map.put(ch, station(c, ch, key));
             }
-            List<?> f = favorites(storage, key);
+            List<?> f = favorites(c, storage, key);
             if (f != null) for (Object o : f) map.put(channel(o), o);
             out.addAll(map.values());
         } catch (Throwable t) {
@@ -604,12 +626,98 @@ final class Stations {
 
     // ── Noms ────────────────────────────────────────────────────────────────
 
-    /** Nom RDS de la station FM, ou le dernier reçu sur cette fréquence (vide en AM sans nom). */
+    /** Clé d'ordre d'une station DAB+ affichée dans les favoris (SId du favori enregistré, sinon son propre SId). */
+    static long dabFavoriteOrderKey(Object storage, Object displayedSt) {
+        Object f = dabFavourite(storage, displayedSt);
+        return sid(f != null ? f : displayedSt);
+    }
+
+    private static String orderKey(int band) { return "rd_fav_order_" + band; }
+
+    static String favoriteOrderStamp(Context c, int band) {
+        return c == null ? "" : prefs(c).getString(orderKey(band), "");
+    }
+
+    static List<Long> favoriteOrder(Context c, int band) {
+        List<Long> out = new ArrayList<>();
+        if (c == null) return out;
+        String raw = prefs(c).getString(orderKey(band), "");
+        if (raw == null || raw.trim().isEmpty()) return out;
+        for (String v : raw.split(",")) {
+            try { if (!v.trim().isEmpty()) out.add(Long.parseLong(v.trim())); } catch (NumberFormatException ignored) {}
+        }
+        return out;
+    }
+
+    static void saveFavoriteOrder(Context c, int band, List<Long> keys) {
+        if (c == null || keys == null) return;
+        StringBuilder b = new StringBuilder();
+        for (Long k : keys) {
+            if (k == null) continue;
+            if (b.length() > 0) b.append(',');
+            b.append(k);
+        }
+        prefs(c).edit().putString(orderKey(band), b.toString()).apply();
+    }
+
+    static <T> List<T> applyOrder(List<T> items, List<Long> order, List<Long> keys) {
+        if (items == null || items.size() <= 1 || order == null || order.isEmpty() || keys == null || keys.size() != items.size()) {
+            return items;
+        }
+        List<T> out = new ArrayList<>(items.size());
+        boolean[] used = new boolean[items.size()];
+        for (Long wanted : order) {
+            if (wanted == null) continue;
+            for (int i = 0; i < items.size(); i++) {
+                if (!used[i] && wanted.equals(keys.get(i))) {
+                    used[i] = true;
+                    out.add(items.get(i));
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < items.size(); i++) {
+            if (!used[i]) out.add(items.get(i));
+        }
+        return out;
+    }
+
+    static void moveFavorite(Context c, int band, List<Long> currentKeys, int from, int to) {
+        if (c == null || currentKeys == null || from < 0 || to < 0 || from >= currentKeys.size() || to >= currentKeys.size() || from == to) return;
+        List<Long> next = new ArrayList<>(currentKeys);
+        Long moved = next.remove(from);
+        next.add(to, moved);
+        saveFavoriteOrder(c, band, next);
+    }
+
+    /** Nom personnalisé d'une station AM (#35 #12), vide si aucun. */
+    static String amName(Context c, int khz) {
+        if (c == null || khz <= 0) return "";
+        String n = prefs(c).getString(AM_NAME_KEY + khz, "");
+        return n == null ? "" : n.trim();
+    }
+
+    static void setAmName(Context c, int khz, String name) {
+        if (c == null || khz <= 0) return;
+        String clean = name == null ? "" : name.trim();
+        SharedPreferences.Editor e = prefs(c).edit();
+        if (clean.isEmpty()) e.remove(AM_NAME_KEY + khz);
+        else e.putString(AM_NAME_KEY + khz, clean);
+        e.apply();
+    }
+
+    /** Nom RDS de la station FM, ou nom personnalisé AM (#35 #12). */
     static String name(Context c, Object st) {
+        Object ch = callQuiet(st, "getChannelNumber");
+        Object band = callQuiet(st, "getRadioBand");
+        if (ch instanceof Number) {
+            int khz = ((Number) ch).intValue();
+            boolean isAm = band instanceof Number ? ((Number) band).intValue() == 0 : (khz >= AM_MIN && khz <= AM_MAX);
+            if (isAm && khz > 0) return amName(c, khz);
+        }
         Object rds = callQuiet(st, "getRds");
         Object ps = rds == null ? null : callQuiet(rds, "getProgramService");
         String n = ps == null ? "" : ps.toString().trim();
-        Object ch = callQuiet(st, "getChannelNumber");
         if (n.length() < 2 && c != null && ch instanceof Number) n = prefs(c).getString(NAME_KEY + ((Number) ch).intValue(), "").trim();
         // Nom d'une autre station resté sur cette fréquence : la fréquence s'affiche en attendant le vrai nom
         if (c != null && ch instanceof Number && FmLogo.misnamed(c, ((Number) ch).intValue(), n)) return "";

@@ -78,4 +78,11 @@ final class Signal {
         long[] l = last;
         return l == null ? new int[]{UNKNOWN, 0} : shown(now, l[0], (int) l[1], (int) l[2], tunedAt);
     }
+
+    /** Qualité DAB+ en % (0..100) si une mesure récente est disponible, -1 sinon. */
+    static int quality(long now) {
+        long[] l = last;
+        if (l == null || shown(now, l[0], (int) l[1], (int) l[2], tunedAt)[0] == UNKNOWN) return -1;
+        return (int) Math.max(0, Math.min(100, l[1]));
+    }
 }

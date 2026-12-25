@@ -211,6 +211,15 @@ public class ReadabilityTest {
      * #19 : le nom et les textes se lisent sur une image de la station, même blanche : voile de plus en plus foncé vers le
      * bas, contraste de 3 au moins du nom (330 dp au-dessus du bas du volet, au plus haut) aux boutons, et une ombre en plus.
      */
+    /** #35 #9 : la bulle de fréquence de la molette est créée après d, sinon sa police fait 0 px. */
+    @Test public void tunerBubbleIsCreatedAfterDensity() throws Exception {
+        String src = read("helper/src/app/mg4dash/radiodash/Tuner.java");
+        int dInit = src.indexOf("d = c.getResources().getDisplayMetrics().density;");
+        int bInit = src.indexOf("bubble = new Bubble();");
+        assertTrue(dInit > 0 && bInit > dInit);
+        assertTrue(!src.contains("private final Bubble bubble = new Bubble();"));
+    }
+
     @Test public void playerTextStaysReadableOverArtwork() throws Exception {
         String src = read("helper/src/app/mg4dash/radiodash/Player.java");
         int soft = number(src, "WHITE_SOFT = (0x[0-9A-F]{8})");

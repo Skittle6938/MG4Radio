@@ -112,6 +112,7 @@ public class BridgeFormatTest {
         assertEquals((byte) 1, rec.values.get(0));                       // mRadioEnable
         assertEquals("FIP", rec.values.get(1));                          // mRadioName
         assertEquals(BridgeProtocol.TYPE_DAB, rec.values.get(5));        // mRadioType
+        assertTrue("mFrequencyKhz non nul en DAB (combiné SWI68)", ((Integer) rec.values.get(4)) > 0);
         assertEquals(BridgeProtocol.STATE_PLAYING, rec.values.get(6));   // mRadioState
         assertEquals("FIP", new String((char[]) rec.values.get(15)));    // mServiceName
         assertTrue(((char[]) rec.values.get(16)).length > 0);            // mEnsembleName : la barre cache sinon

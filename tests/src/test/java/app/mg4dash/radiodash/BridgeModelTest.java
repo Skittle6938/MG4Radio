@@ -125,6 +125,15 @@ public class BridgeModelTest {
         assertEquals("Paris", b.getString(BridgeProtocol.ENSEMBLE));
         assertEquals("FIP", b.getString(BridgeProtocol.NAME));
         assertTrue(b.getBoolean(BridgeProtocol.FAVORITE));
+        assertTrue("fréquence DAB non nulle pour le combiné SWI68 (#35)", b.getInt(BridgeProtocol.KHZ) > 0);
+    }
+
+    @Test public void amCustomNameIsSentToBridge() {
+        st.band = 0;
+        st.amChannel = 1404;
+        Stations.setAmName(c, 1404, "France Info");
+        Bundle b = BridgeModel.station(c, st, null, true, true);
+        assertEquals("France Info", b.getString(BridgeProtocol.NAME));
     }
 
     /** Rien de connu : pas de type, le pont garde la dernière station qu'il a vue. */
