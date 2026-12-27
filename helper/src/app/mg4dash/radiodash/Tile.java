@@ -53,8 +53,9 @@ final class Tile extends View {
 
     private final Look look;
     private final float d;
-    private final Bitmap image;
-    private final boolean logo, playing, starred, favorite;
+    private Bitmap image;
+    private boolean logo, playing;
+    private final boolean starred, favorite;
     private final String name, freq, unit;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -89,6 +90,30 @@ final class Tile extends View {
         setContentDescription(name.isEmpty() ? freq + " " + unit : name);
         setClickable(true);
     }
+
+    /** Met à jour l'état « en lecture » en place sans détruire la grille. */
+    void setPlaying(boolean playing) {
+        if (this.playing == playing) return;
+        this.playing = playing;
+        setBackground(Skin.tileButton(getContext(), playing, look.radius));
+        if (getWidth() > 0 && getHeight() > 0) {
+            onSizeChanged(getWidth(), getHeight(), getWidth(), getHeight());
+            invalidate();
+        }
+    }
+
+    /** Pose l'image décodée en arrière-plan sur cette case en place. */
+    void setImage(Bitmap image, boolean logo) {
+        if (this.image == image && this.logo == logo) return;
+        this.image = image;
+        this.logo = logo;
+        if (getWidth() > 0 && getHeight() > 0) {
+            onSizeChanged(getWidth(), getHeight(), getWidth(), getHeight());
+            invalidate();
+        }
+    }
+
+    boolean isPlayingTile() { return playing; }
 
     /**
      * Zone de l'étoile, posée sur la case dans son coin bas, à côté du nom. Rien n'y est dessiné au repos ; sous le doigt,

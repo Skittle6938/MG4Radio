@@ -74,22 +74,35 @@ public final class Reception {
      * Trame « Respond#86 » d'une ligne du journal : 0d 0a 86 00, longueur, type, octets, somme de contrôle (octet bas
      * de la somme de tout ce qui précède). Rend {type, octets…} ; null si la ligne n'en est pas une, ou est coupée.
      */
+    private static int hexDigit(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    }
+
     static int[] frame(String line) {
         if (line == null) return null;
         int at = line.indexOf(MARK);
         if (at < 0) return null;
-        String[] t = line.substring(at + MARK.length()).trim().split("\\s+");
-        if (t.length < 7) return null;
-        int[] b = new int[t.length];
-        try {
-            for (int i = 0; i < t.length; i++) {
-                if (t[i].length() != 2) return null;
-                b[i] = Integer.parseInt(t[i], 16);
-            }
-        } catch (NumberFormatException e) { return null; }
+        int pos = at + MARK.length(), n = line.length();
+        int[] b = new int[64];
+        int count = 0;
+        while (pos < n) {
+            while (pos < n && line.charAt(pos) <= ' ') pos++;
+            if (pos >= n) break;
+            if (pos + 2 > n) return null;
+            int hi = hexDigit(line.charAt(pos)), lo = hexDigit(line.charAt(pos + 1));
+            if (hi < 0 || lo < 0) return null;
+            pos += 2;
+            if (pos < n && line.charAt(pos) > ' ') return null;
+            if (count == b.length) b = java.util.Arrays.copyOf(b, b.length * 2);
+            b[count++] = (hi << 4) | lo;
+        }
+        if (count < 7) return null;
         if (b[0] != 0x0d || b[1] != 0x0a || b[2] != 0x86 || b[3] != 0) return null;
         int len = b[4];
-        if (len < 2 || b.length < 5 + len) return null;
+        if (len < 2 || count < 5 + len) return null;
         int sum = 0;
         for (int i = 0; i < 4 + len; i++) sum += b[i];
         if ((sum & 0xff) != b[4 + len]) return null;
@@ -307,22 +320,46 @@ public final class Reception {
      * Lecteur DAB+ à l'écran ou non (RadioDash, à chaque rafraîchissement et à la mise en arrière-plan) : son indicateur
      * de réception lit le journal du tuner, sans rien écrire. Relevé et bascule éteints, la lecture s'arrête avec lui.
      */
+    private static Handler mainHandler;
+    private static final long STOP_GRACE_MS = 5_000;
+    private static final Runnable stopReaderLater = new Runnable() {
+        @Override public void run() {
+            synchronized (Reception.class) {
+                if (logOn || fallbackOn || viewing || following || reader == null) return;
+                reader = null;
+                Process p = logcat;
+                logcat = null;
+                if (p != null) try { p.destroy(); } catch (Throwable ignored) {}
+            }
+        }
+    };
+
     static synchronized void viewing(boolean on) {
         if (viewing == on) return;
         viewing = on;
-        if (app != null) reading(app);
+        if (app == null) return;
+        if (on) {
+            if (mainHandler != null) mainHandler.removeCallbacks(stopReaderLater);
+            reading(app);
+        } else if (!logOn && !fallbackOn && !following && reader != null) {
+            if (mainHandler == null) mainHandler = new Handler(Looper.getMainLooper());
+            mainHandler.removeCallbacks(stopReaderLater);
+            mainHandler.postDelayed(stopReaderLater, STOP_GRACE_MS);
+        }
     }
 
     /** Favori DAB+ à plusieurs codes écouté ou non (DabFollow, à chaque changement d'état) : il lui faut les mesures du tuner. */
     static synchronized void following(boolean on) {
         if (following == on) return;
         following = on;
+        if (on && mainHandler != null) mainHandler.removeCallbacks(stopReaderLater);
         if (app != null) reading(app);
     }
 
     /** Lecture du journal du tuner lancée quand l'un des quatre la demande, arrêtée sinon. */
     private static synchronized void reading(final Context c) {
         boolean read = logOn || fallbackOn || viewing || following;
+        if (read && mainHandler != null) mainHandler.removeCallbacks(stopReaderLater);
         if (read && reader == null) {
             final Object r = new Object();
             reader = r;
@@ -479,17 +516,33 @@ public final class Reception {
         try {
             if (c == null) return "";
             if (storageInstance == null)
-                storageInstance = Class.forName("com.saicmotor.radio.model.RadioStorage").getMethod("getInstance", Context.class);
-            Object storage = storageInstance.invoke(null, c);
-            int band = ((Number) storage.getClass().getMethod("getStoredRadioBand").invoke(storage)).intValue();
+                storageInstance = Reflect.method(Reflect.cls("com.saicmotor.radio.model.RadioStorage"), "getInstance", Context.class);
+            Object storage = storageInstance == null ? null : storageInstance.invoke(null, c);
+            Object bandObj = Reflect.call(storage, "getStoredRadioBand");
+            if (!(bandObj instanceof Number)) return "";
+            int band = ((Number) bandObj).intValue();
             if (band != 0 && band != 1) return "dab";
-            int ch = ((Number) storage.getClass().getMethod("getStoredRadioChannel", int.class).invoke(storage, band)).intValue();
+            Method chM = Reflect.method(storage.getClass(), "getStoredRadioChannel", int.class);
+            Object chObj = chM == null ? null : chM.invoke(storage, band);
+            if (!(chObj instanceof Number)) return "";
+            int ch = ((Number) chObj).intValue();
             int khz = band == 1 ? FmLogo.khz(ch) : ch;
             return khz > 0 ? String.valueOf(khz) : "";
         } catch (Throwable t) { return ""; }
     }
 
-    private static String stamp(String pattern) { return new SimpleDateFormat(pattern, Locale.ROOT).format(new Date()); }
+    private static final ThreadLocal<SimpleDateFormat> FMT_TIME = new ThreadLocal<SimpleDateFormat>() {
+        @Override protected SimpleDateFormat initialValue() { return new SimpleDateFormat("HH:mm:ss", Locale.ROOT); }
+    };
+    private static final ThreadLocal<SimpleDateFormat> FMT_FULL = new ThreadLocal<SimpleDateFormat>() {
+        @Override protected SimpleDateFormat initialValue() { return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT); }
+    };
+
+    private static String stamp(String pattern) {
+        if ("HH:mm:ss".equals(pattern)) return FMT_TIME.get().format(new Date());
+        if ("yyyy-MM-dd HH:mm:ss".equals(pattern)) return FMT_FULL.get().format(new Date());
+        return new SimpleDateFormat(pattern, Locale.ROOT).format(new Date());
+    }
 
     private static void state(Context c, String value) {
         try {

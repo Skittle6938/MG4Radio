@@ -19,8 +19,9 @@ final class BridgeModel {
 
     static Object storage(Context c) {
         try {
-            Class<?> cls = Class.forName("com.saicmotor.radio.model.RadioStorage");
-            return cls.getMethod("getInstance", Context.class).invoke(null, c.getApplicationContext());
+            Class<?> cls = Reflect.cls("com.saicmotor.radio.model.RadioStorage");
+            Method m = Reflect.method(cls, "getInstance", Context.class);
+            return m == null ? null : m.invoke(null, c.getApplicationContext());
         } catch (Throwable t) {
             return null;
         }
@@ -148,9 +149,10 @@ final class BridgeModel {
     /** Station FM / AM à accorder (com.android.car.radio.service.RadioStation, sans RDS), ou null. */
     static Object newStation(int khz, int band) {
         try {
-            Class<?> rs = Class.forName("com.android.car.radio.service.RadioStation");
-            Class<?> rds = Class.forName("com.android.car.radio.service.RadioRds");
-            return rs.getConstructor(int.class, int.class, int.class, rds).newInstance(khz, 0, band, null);
+            Class<?> rs = Reflect.cls("com.android.car.radio.service.RadioStation");
+            Class<?> rds = Reflect.cls("com.android.car.radio.service.RadioRds");
+            java.lang.reflect.Constructor<?> c = Reflect.ctor(rs, int.class, int.class, int.class, rds);
+            return c == null ? null : c.newInstance(khz, 0, band, null);
         } catch (Throwable t) {
             return null;
         }
@@ -200,8 +202,7 @@ final class BridgeModel {
     }
 
     static Object callQuiet(Object target, String name) {
-        if (target == null) return null;
-        try { return target.getClass().getMethod(name).invoke(target); } catch (Throwable t) { return null; }
+        return Reflect.call(target, name);
     }
 
     private static Object callArg(Object target, String name, Object arg) {

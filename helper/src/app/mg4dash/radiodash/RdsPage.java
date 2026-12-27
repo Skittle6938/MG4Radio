@@ -420,17 +420,18 @@ public final class RdsPage {
         boolean changed = Palette.load(a);
         if (dialog instanceof android.app.DialogFragment) {
             android.app.DialogFragment df = (android.app.DialogFragment) dialog;
-            if (changed) {
-                Dialog d = df.getDialog();
-                if (d != null && d.getWindow() != null) {
-                    View decor = d.getWindow().getDecorView();
-                    View content = d.findViewById(android.R.id.content);
-                    FrameLayout host = decor instanceof FrameLayout ? (FrameLayout) decor
-                            : content instanceof FrameLayout ? (FrameLayout) content : null;
-                    if (host != null) host.setTag(DIRTY_KEY, Boolean.TRUE);
-                }
+            FrameLayout host = null;
+            Dialog d = df.getDialog();
+            if (d != null && d.getWindow() != null) {
+                View decor = d.getWindow().getDecorView();
+                View content = d.findViewById(android.R.id.content);
+                host = decor instanceof FrameLayout ? (FrameLayout) decor
+                        : content instanceof FrameLayout ? (FrameLayout) content : null;
             }
-            onResume(df);
+            if (changed && host != null) host.setTag(DIRTY_KEY, Boolean.TRUE);
+            View old = host == null ? null : host.findViewWithTag(PAGE_TAG);
+            // Ne reconstruit la page que si ses couleurs de thème changent ; sinon after.run() rafraîchit déjà l'onglet actif
+            if (old == null || !themeKey().equals(old.getTag(THEME_KEY))) onResume(df);
         }
     }
 
@@ -543,11 +544,19 @@ public final class RdsPage {
         }).info(info));
     }
 
+    private static volatile Method cachedSwitchClicked;
+
     /** Ce que fait un appui sur un interrupteur de la radio (CustomSwitchView → onSwitchViewClicked de la fenêtre). */
     static void clicked(Object dialog, Object sw, boolean on) throws Exception {
+        Method cached = cachedSwitchClicked;
+        if (cached != null && cached.getDeclaringClass().isInstance(dialog) && cached.getParameterTypes()[0].isInstance(sw)) {
+            cached.invoke(dialog, sw, on);
+            return;
+        }
         for (Method m : dialog.getClass().getMethods()) {
             Class<?>[] p = m.getParameterTypes();
             if (m.getName().equals("onSwitchViewClicked") && p.length == 2 && p[1] == boolean.class && p[0].isInstance(sw)) {
+                cachedSwitchClicked = m;
                 m.invoke(dialog, sw, on);
                 return;
             }
@@ -567,7 +576,7 @@ public final class RdsPage {
     }
 
     private static View find(Activity a, View root, String name) {
-        int id = a.getResources().getIdentifier(name, "id", a.getPackageName());
+        int id = Reflect.id(a, name, "id");
         return id == 0 ? null : root.findViewById(id);
     }
 
@@ -576,12 +585,18 @@ public final class RdsPage {
         return v != null && v.getVisibility() == View.VISIBLE;
     }
 
+    private static volatile String cachedVersion;
+
     /** Version de Radio Dash, posée dans le manifeste par la construction (méta-donnée « radiodash.version »). */
     static String version(Context c) {
+        String v = cachedVersion;
+        if (v != null) return v;
         try {
             ApplicationInfo ai = c.getPackageManager().getApplicationInfo(c.getPackageName(), PackageManager.GET_META_DATA);
-            Object v = ai.metaData != null ? ai.metaData.get("radiodash.version") : null;
-            return v != null ? "Radio Dash " + v : "Radio Dash";
+            Object raw = ai.metaData != null ? ai.metaData.get("radiodash.version") : null;
+            v = raw != null ? "Radio Dash " + raw : "Radio Dash";
+            cachedVersion = v;
+            return v;
         } catch (Throwable t) {
             return "Radio Dash";
         }
@@ -609,12 +624,22 @@ public final class RdsPage {
         page.setTag(PAGE_TAG);
         page.setBackgroundColor(Palette.map(BG));
         page.setClickable(true);
-        final List<Runnable> refresh = new ArrayList<>();
-        page.setTag(REFRESH_KEY, refresh);
+        final List<List<Runnable>> tabRefreshes = new ArrayList<>();
+        for (int i = 0; i < tabs.size(); i++) tabRefreshes.add(new ArrayList<Runnable>());
+        final int[] activeIdx = {0};
+        final Runnable refreshActive = new Runnable() {
+            @Override public void run() {
+                int idx = activeIdx[0];
+                if (idx >= 0 && idx < tabRefreshes.size()) {
+                    for (Runnable r : tabRefreshes.get(idx)) r.run();
+                }
+            }
+        };
+        page.setTag(REFRESH_KEY, refreshActive);
         final Runnable after = new Runnable() {
             @Override public void run() {
                 if (page.getParent() == null) return;
-                for (Runnable r : refresh) r.run();
+                refreshActive.run();
             }
         };
 
@@ -683,23 +708,21 @@ public final class RdsPage {
         scroll.addView(bodies, new FrameLayout.LayoutParams(-1, -2));
         col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        final List<View> bodyViews = new ArrayList<>();
+        final List<LinearLayout> bodyViews = new ArrayList<>();
+        final boolean[] built = new boolean[tabs.size()];
         final List<TextView> tabTexts = new ArrayList<>();
         final List<View> marks = new ArrayList<>();
         int sel = 0;
         for (int i = 0; i < tabs.size(); i++) if (tabs.get(i).kind == selected) sel = i;
         for (int i = 0; i < tabs.size(); i++) {
-            Tab t = tabs.get(i);
             LinearLayout body = new LinearLayout(c);
             body.setOrientation(LinearLayout.HORIZONTAL);
-            body.addView(column(c, t.left, refresh, after), new LinearLayout.LayoutParams(0, -2, 1f));
-            body.addView(new View(c), new LinearLayout.LayoutParams(dp(c, 18), 1));
-            body.addView(column(c, t.right, refresh, after), new LinearLayout.LayoutParams(0, -2, 1f));
             bodies.addView(body, new FrameLayout.LayoutParams(-1, -2));
             bodyViews.add(body);
 
             // Onglet : texte un peu sous le milieu de l'en-tête, souligné de 3 dp à 6 dp du bas quand il est choisi ;
             // large comme son texte (TabBox), le trait suit
+            Tab t = tabs.get(i);
             FrameLayout tab = new TabBox(c);
             int tabSp = tabs.size() >= 5 ? 24 : 26;
             TextView tt = text(c, String.valueOf(t.title), tabSp, TEXT);
@@ -722,17 +745,34 @@ public final class RdsPage {
             final int index = i;
             tab.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
+                    ensureTabBuilt(c, tabs, index, built, bodyViews, tabRefreshes, after);
+                    activeIdx[0] = index;
                     show(page, tabs, index, bodyViews, tabTexts, marks);
+                    refreshActive.run();
                     scroll.scrollTo(0, 0);
                 }
             });
         }
+        ensureTabBuilt(c, tabs, sel, built, bodyViews, tabRefreshes, after);
+        activeIdx[0] = sel;
         show(page, tabs, sel, bodyViews, tabTexts, marks);
         refresh(page);
         return page;
     }
 
-    private static void show(View page, List<Tab> tabs, int index, List<View> bodies, List<TextView> texts, List<View> marks) {
+    private static void ensureTabBuilt(Context c, List<Tab> tabs, int index, boolean[] built,
+            List<LinearLayout> bodyViews, List<List<Runnable>> tabRefreshes, Runnable after) {
+        if (index < 0 || index >= tabs.size() || built[index]) return;
+        built[index] = true;
+        Tab t = tabs.get(index);
+        LinearLayout body = bodyViews.get(index);
+        List<Runnable> list = tabRefreshes.get(index);
+        body.addView(column(c, t.left, list, after), new LinearLayout.LayoutParams(0, -2, 1f));
+        body.addView(new View(c), new LinearLayout.LayoutParams(dp(c, 18), 1));
+        body.addView(column(c, t.right, list, after), new LinearLayout.LayoutParams(0, -2, 1f));
+    }
+
+    private static void show(View page, List<Tab> tabs, int index, List<LinearLayout> bodies, List<TextView> texts, List<View> marks) {
         for (int i = 0; i < bodies.size(); i++) {
             boolean on = i == index;
             bodies.get(i).setVisibility(on ? View.VISIBLE : View.GONE);
@@ -743,11 +783,10 @@ public final class RdsPage {
         if (index >= 0 && index < tabs.size()) page.setTag(TAB_KEY, tabs.get(index).kind);
     }
 
-    /** Remet chaque interrupteur et chaque choix de la page à l'état des réglages (retour sur la page). */
-    @SuppressWarnings("unchecked")
+    /** Remet chaque interrupteur et chaque choix de l'onglet actif à l'état des réglages (retour sur la page). */
     private static void refresh(View page) {
         Object r = page.getTag(REFRESH_KEY);
-        if (r instanceof List) for (Object x : (List<Object>) r) if (x instanceof Runnable) ((Runnable) x).run();
+        if (r instanceof Runnable) ((Runnable) r).run();
     }
 
     private static View column(Context c, List<Panel> panels, List<Runnable> refresh, Runnable after) {
@@ -955,9 +994,13 @@ public final class RdsPage {
                 box.addView(gridRow, rlp);
             }
             l.addView(box, new LinearLayout.LayoutParams(-1, -2));
+            final int[] prevSel = {Integer.MIN_VALUE};
             refresh.add(new Runnable() {
                 @Override public void run() {
                     int s = row.swatches.selected();
+                    int old = prevSel[0];
+                    if (s == old) return;
+                    prevSel[0] = s;
                     boolean isAuto = s < 0;
                     autoBtn.setTextColor(Palette.map(isAuto ? KNOB_ON : SUB));
                     autoBtn.setTypeface(isAuto ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -965,27 +1008,11 @@ public final class RdsPage {
                     int idleStroke = Palette.isLight() ? 0x55141922 : 0x55FFFFFF;
                     int ringColor = Palette.isLight() ? 0xFF141922 : 0xFFFFFFFF;
                     int insOn = dp(c, 5), insOff = dp(c, 4);
-                    for (int i = 0; i < dots.size(); i++) {
-                        boolean on = i == s;
-                        GradientDrawable fill = new GradientDrawable();
-                        fill.setShape(GradientDrawable.OVAL);
-                        fill.setColor(colors[i]);
-                        fill.setStroke(Math.max(1, dp(c, 1)), idleStroke);
-                        if (on) {
-                            GradientDrawable ring = new GradientDrawable();
-                            ring.setShape(GradientDrawable.OVAL);
-                            ring.setColor(Color.TRANSPARENT);
-                            ring.setStroke(dp(c, 3), ringColor);
-                            android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
-                                    new android.graphics.drawable.Drawable[]{ring, fill});
-                            ld.setLayerInset(1, insOn, insOn, insOn, insOn);
-                            dots.get(i).setBackground(ld);
-                        } else {
-                            android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
-                                    new android.graphics.drawable.Drawable[]{fill});
-                            ld.setLayerInset(0, insOff, insOff, insOff, insOff);
-                            dots.get(i).setBackground(ld);
-                        }
+                    if (old == Integer.MIN_VALUE) {
+                        for (int i = 0; i < dots.size(); i++) paintDot(c, dots.get(i), colors[i], i == s, idleStroke, ringColor, insOn, insOff);
+                    } else {
+                        if (old >= 0 && old < dots.size()) paintDot(c, dots.get(old), colors[old], false, idleStroke, ringColor, insOn, insOff);
+                        if (s >= 0 && s < dots.size()) paintDot(c, dots.get(s), colors[s], true, idleStroke, ringColor, insOn, insOff);
                     }
                 }
             });
@@ -1026,6 +1053,28 @@ public final class RdsPage {
         hlp.topMargin = hlp.bottomMargin = -dp(c, 8);
         l.addView(hit, hlp);
         return l;
+    }
+
+    private static void paintDot(Context c, View dot, int color, boolean on, int idleStroke, int ringColor, int insOn, int insOff) {
+        GradientDrawable fill = new GradientDrawable();
+        fill.setShape(GradientDrawable.OVAL);
+        fill.setColor(color);
+        fill.setStroke(Math.max(1, dp(c, 1)), idleStroke);
+        if (on) {
+            GradientDrawable ring = new GradientDrawable();
+            ring.setShape(GradientDrawable.OVAL);
+            ring.setColor(Color.TRANSPARENT);
+            ring.setStroke(dp(c, 3), ringColor);
+            android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{ring, fill});
+            ld.setLayerInset(1, insOn, insOn, insOn, insOn);
+            dot.setBackground(ld);
+        } else {
+            android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{fill});
+            ld.setLayerInset(0, insOff, insOff, insOff, insOff);
+            dot.setBackground(ld);
+        }
     }
 
     private static GradientDrawable rounded(Context c, int fill, int radiusDp, int stroke, int strokeDp) {

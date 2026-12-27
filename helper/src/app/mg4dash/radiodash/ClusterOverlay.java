@@ -69,8 +69,13 @@ public final class ClusterOverlay {
     private static Integer lastGear;
     private static boolean lastOtherSessionPlaying;
     private static Integer lastCarSource;
+    private static Boolean lastRadioFocus;
+    private static boolean lastScreenOn = true;
     private static Boolean cachedOn;
     private static Boolean cachedFadeOn;
+    private static volatile boolean displayCached;
+    private static volatile Display cachedDisplay;
+    private static boolean displayListenerRegistered;
     private static volatile String lastRdsText = "";
     private static volatile int lastRdsTextCh = -1;
     private static volatile String lastRdsName = "";
@@ -249,17 +254,6 @@ public final class ClusterOverlay {
                 clearCarState();
                 return;
             }
-            boolean radioFocus = Boolean.TRUE.equals(readRadioFocus(svc));
-            if (!radioFocus) {
-                hide();
-                clearCarState();
-                // En pause sans focus (ex. AA/BT/Spotify), ne pas poller hasFocus() en boucle :
-                // onPlaybackStateChanged relancera la vérification dès que la radio reprend.
-                if (pbState == ClusterPolicy.STATE_PLAYING || pbState == ClusterPolicy.STATE_BUFFERING) {
-                    main.postDelayed(refreshTask, IDLE_TICK_MS);
-                }
-                return;
-            }
             Display display = clusterDisplay(app);
             if (display == null) {
                 hide();
@@ -270,21 +264,31 @@ public final class ClusterOverlay {
                 final int gen = readGen;
                 readPending = true;
                 final Context appCtx = app;
+                final Context svcCtx = svc;
                 boolean posted = io.post(new Runnable() {
                     @Override public void run() {
+                        boolean rFocus = false;
+                        boolean scrOn = true;
                         Integer tab = null;
                         long tabAt = 0L;
                         Integer gear = null;
                         boolean otherPlaying = false;
                         Integer carSrc = null;
                         try {
-                            tab = carReader.readTab();
-                            if (tab != null) tabAt = SystemClock.elapsedRealtime();
-                            gear = carReader.readGear();
-                            otherPlaying = otherSessionPlaying(appCtx);
-                            carSrc = readCarSource(appCtx);
+                            rFocus = Boolean.TRUE.equals(readRadioFocus(svcCtx));
+                            PowerManager pm = appCtx.getSystemService(PowerManager.class);
+                            scrOn = pm == null || pm.isInteractive();
+                            if (rFocus) {
+                                tab = carReader.readTab();
+                                if (tab != null) tabAt = SystemClock.elapsedRealtime();
+                                gear = carReader.readGear();
+                                otherPlaying = otherSessionPlaying(appCtx);
+                                carSrc = readCarSource(appCtx);
+                            }
                         } catch (Throwable ignored) {
                         } finally {
+                            final boolean fFocus = rFocus;
+                            final boolean fScr = scrOn;
                             final Integer fTab = tab;
                             final long fTabAt = tabAt;
                             final Integer fGear = gear;
@@ -294,10 +298,14 @@ public final class ClusterOverlay {
                                 @Override public void run() {
                                     readPending = false;
                                     if (gen != readGen) return;
-                                    boolean changed = !equalsObj(fTab, lastTab)
+                                    boolean changed = !Boolean.valueOf(fFocus).equals(lastRadioFocus)
+                                            || fScr != lastScreenOn
+                                            || !equalsObj(fTab, lastTab)
                                             || !equalsObj(fGear, lastGear)
                                             || fOther != lastOtherSessionPlaying
                                             || !equalsObj(fSrc, lastCarSource);
+                                    lastRadioFocus = fFocus;
+                                    lastScreenOn = fScr;
                                     lastTab = fTab;
                                     if (fTab != null) lastTabAtMs = fTabAt;
                                     lastGear = fGear;
@@ -310,6 +318,21 @@ public final class ClusterOverlay {
                     }
                 });
                 if (!posted) readPending = false;
+            }
+            if (lastRadioFocus == null) {
+                // Premier relevé asynchrone en cours : son callback relancera refresh() aussitôt
+                return;
+            }
+            boolean radioFocus = lastRadioFocus;
+            if (!radioFocus) {
+                hide();
+                clearCarFields();
+                // En pause sans focus (ex. AA/BT/Spotify), ne pas poller hasFocus() en boucle :
+                // onPlaybackStateChanged relancera la vérification dès que la radio reprend.
+                if (pbState == ClusterPolicy.STATE_PLAYING || pbState == ClusterPolicy.STATE_BUFFERING) {
+                    main.postDelayed(refreshTask, IDLE_TICK_MS);
+                }
+                return;
             }
 
             boolean focusOk = ClusterPolicy.hasRadioFocus(radioFocus, pbState, lastOtherSessionPlaying, lastCarSource);
@@ -324,11 +347,9 @@ public final class ClusterOverlay {
             boolean isLogo = cover != null && ("logo".equals(kind) || (band != 4 && FmLogo.isLogo(cover)) || Art.isLogo(cover));
             boolean hasContent = !title.isEmpty() || cover != null;
             long now = SystemClock.elapsedRealtime();
-            PowerManager pm = app.getSystemService(PowerManager.class);
-            boolean screenOn = pm == null || pm.isInteractive();
 
             boolean show = ClusterPolicy.visible(true, focusOk, hasContent, ClusterPolicy.yielded(now),
-                    lastTab, now - lastTabAtMs, lastGear, screenOn);
+                    lastTab, now - lastTabAtMs, lastGear, lastScreenOn);
             if (show) {
                 if (card == null) showCard(app, display);
                 if (card != null) card.bind(title, sub, cover, isLogo, isFadeOn(app));
@@ -342,13 +363,18 @@ public final class ClusterOverlay {
         }
     }
 
-    private static void clearCarState() {
-        readGen++;
+    private static void clearCarFields() {
         lastTab = null;
         lastTabAtMs = 0L;
         lastGear = null;
         lastOtherSessionPlaying = false;
         lastCarSource = null;
+    }
+
+    private static void clearCarState() {
+        readGen++;
+        clearCarFields();
+        lastRadioFocus = null;
     }
 
     private static boolean equalsObj(Object a, Object b) {
@@ -357,11 +383,9 @@ public final class ClusterOverlay {
 
     private static Boolean readRadioFocus(Context mbService) {
         try {
-            Field f = mbService.getClass().getDeclaredField("mRadioManager");
-            f.setAccessible(true);
-            Object rm = f.get(mbService);
+            Object rm = Reflect.fieldValue(mbService, "mRadioManager");
             if (rm == null) return Boolean.FALSE;
-            Object res = rm.getClass().getMethod("hasFocus").invoke(rm);
+            Object res = Reflect.call(rm, "hasFocus");
             return res instanceof Boolean ? (Boolean) res : Boolean.FALSE;
         } catch (Throwable t) {
             return Boolean.FALSE;
@@ -373,9 +397,9 @@ public final class ClusterOverlay {
             AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
             if (am == null) return null;
             try {
-                Object attrs = am.getClass().getMethod("getCurrentSource").invoke(am);
+                Object attrs = Reflect.call(am, "getCurrentSource");
                 if (attrs instanceof AudioAttributes) {
-                    Object rawBundle = attrs.getClass().getMethod("getBundle").invoke(attrs);
+                    Object rawBundle = Reflect.call(attrs, "getBundle");
                     if (rawBundle instanceof Bundle) {
                         Bundle bundle = (Bundle) rawBundle;
                         if (bundle.containsKey(KEY_CAR_SOURCE_TYPE)) return bundle.getInt(KEY_CAR_SOURCE_TYPE);
@@ -383,7 +407,7 @@ public final class ClusterOverlay {
                 }
             } catch (Throwable ignored) {}
             try {
-                Object last = am.getClass().getMethod("getLastSource").invoke(am);
+                Object last = Reflect.call(am, "getLastSource");
                 if (last instanceof Integer) return (Integer) last;
             } catch (Throwable ignored) {}
         } catch (Throwable ignored) {}
@@ -451,19 +475,37 @@ public final class ClusterOverlay {
     }
 
     private static Display clusterDisplay(Context app) {
+        if (displayCached) {
+            Display d = cachedDisplay;
+            if (d == null || d.isValid()) return d;
+            displayCached = false;
+        }
         try {
             DisplayManager dm = app.getSystemService(DisplayManager.class);
             if (dm == null) return null;
+            if (!displayListenerRegistered) {
+                displayListenerRegistered = true;
+                try {
+                    dm.registerDisplayListener(new DisplayManager.DisplayListener() {
+                        @Override public void onDisplayAdded(int displayId) { displayCached = false; }
+                        @Override public void onDisplayRemoved(int displayId) { displayCached = false; }
+                        @Override public void onDisplayChanged(int displayId) { displayCached = false; }
+                    }, main);
+                } catch (Throwable ignored) {}
+            }
             Display fallback = null;
+            Display found = null;
             for (Display d : dm.getDisplays()) {
                 if (d == null || d.getDisplayId() == Display.DEFAULT_DISPLAY || !d.isValid()) continue;
-                Integer type = null;
-                try { type = (Integer) Display.class.getMethod("getType").invoke(d); } catch (Throwable ignored) {}
+                Object typeObj = Reflect.call(d, "getType");
+                Integer type = typeObj instanceof Integer ? (Integer) typeObj : null;
                 if (type != null && type != 1 && type != 2) continue;
-                if (d.getDisplayId() == 1) return d;
+                if (d.getDisplayId() == 1) { found = d; break; }
                 if (type != null && fallback == null) fallback = d;
             }
-            return fallback;
+            cachedDisplay = found != null ? found : fallback;
+            displayCached = true;
+            return cachedDisplay;
         } catch (Throwable t) {
             return null;
         }
@@ -520,11 +562,13 @@ public final class ClusterOverlay {
         private final Context context;
         private volatile Object car;
         private volatile Object vendorCluster;
+        private volatile boolean vendorClusterUnsupported;
         private volatile Object propertyMgr;
 
         private final ServiceConnection conn = new ServiceConnection() {
             @Override public void onServiceConnected(ComponentName name, IBinder service) {
                 vendorCluster = null;
+                vendorClusterUnsupported = false;
                 propertyMgr = null;
             }
             @Override public void onServiceDisconnected(ComponentName name) {
@@ -541,10 +585,11 @@ public final class ClusterOverlay {
             Object existing = car;
             if (existing != null) return existing;
             try {
-                Class<?> cls = Class.forName("android.car.Car");
-                Object c = cls.getMethod("createCar", Context.class, ServiceConnection.class).invoke(null, context, conn);
+                Class<?> cls = Reflect.cls("android.car.Car");
+                Method create = Reflect.method(cls, "createCar", Context.class, ServiceConnection.class);
+                Object c = create == null ? null : create.invoke(null, context, conn);
                 if (c == null) return null;
-                cls.getMethod("connect").invoke(c);
+                Reflect.call(c, "connect");
                 car = c;
                 return c;
             } catch (Throwable t) {
@@ -552,20 +597,27 @@ public final class ClusterOverlay {
             }
         }
 
+        private Object getVendorCluster(Object c, Method getMgr) {
+            if (vendorClusterUnsupported) return null;
+            Object vc = vendorCluster;
+            if (vc != null) return vc;
+            try {
+                vc = getMgr.invoke(c, "vendorinstrumentcluster");
+                if (vc == null) vendorClusterUnsupported = true;
+                else vendorCluster = vc;
+            } catch (Throwable t) {
+                if (!resetIfDead(t)) vendorClusterUnsupported = true;
+            }
+            return vc;
+        }
+
         Integer readTab() {
             Object c = ensureCar();
             if (c == null) return null;
             try {
-                Method getMgr = c.getClass().getMethod("getCarManager", String.class);
-                Object vc = vendorCluster;
-                if (vc == null) {
-                    try {
-                        vc = getMgr.invoke(c, "vendorinstrumentcluster");
-                        vendorCluster = vc;
-                    } catch (Throwable t) {
-                        resetIfDead(t);
-                    }
-                }
+                Method getMgr = Reflect.method(c.getClass(), "getCarManager", String.class);
+                if (getMgr == null) return null;
+                Object vc = getVendorCluster(c, getMgr);
                 Integer v = readInt(vc, true, ClusterPolicy.TAB_PROPERTY, 0, 7);
                 if (v != null) return v;
                 Object pm = propertyMgr;
@@ -588,7 +640,8 @@ public final class ClusterOverlay {
             Object c = ensureCar();
             if (c == null) return null;
             try {
-                Method getMgr = c.getClass().getMethod("getCarManager", String.class);
+                Method getMgr = Reflect.method(c.getClass(), "getCarManager", String.class);
+                if (getMgr == null) return null;
                 Object pm = propertyMgr;
                 if (pm == null) {
                     try {
@@ -600,15 +653,7 @@ public final class ClusterOverlay {
                 }
                 Integer v = readInt(pm, false, ClusterPolicy.GEAR_PROPERTY, 0, 10);
                 if (v != null) return v;
-                Object vc = vendorCluster;
-                if (vc == null) {
-                    try {
-                        vc = getMgr.invoke(c, "vendorinstrumentcluster");
-                        vendorCluster = vc;
-                    } catch (Throwable t) {
-                        resetIfDead(t);
-                    }
-                }
+                Object vc = getVendorCluster(c, getMgr);
                 return readInt(vc, true, ClusterPolicy.GEAR_PROPERTY, 0, 10);
             } catch (Throwable t) {
                 resetIfDead(t);
@@ -616,33 +661,35 @@ public final class ClusterOverlay {
             }
         }
 
-        private void resetIfDead(Throwable t) {
+        private boolean resetIfDead(Throwable t) {
             Throwable cur = t;
             while (cur != null) {
                 if (cur instanceof DeadObjectException || cur.getClass().getSimpleName().contains("CarNotConnected")) {
                     vendorCluster = null;
+                    vendorClusterUnsupported = false;
                     propertyMgr = null;
-                    return;
+                    return true;
                 }
                 cur = cur.getCause();
             }
+            return false;
         }
 
         private Integer readInt(Object mgr, boolean vendor, int prop, int min, int max) {
             if (mgr == null) return null;
+            Method getProp = vendor
+                    ? Reflect.method(mgr.getClass(), "getGlobalProperty", Class.class, int.class)
+                    : Reflect.method(mgr.getClass(), "getProperty", Class.class, int.class, int.class);
+            if (getProp == null) return null;
             int[] areas = vendor ? new int[]{0} : new int[]{0x1000000, 0};
             for (int area : areas) {
                 try {
-                    Object raw = vendor
-                            ? mgr.getClass().getMethod("getGlobalProperty", Class.class, int.class).invoke(mgr, Integer.class, prop)
-                            : mgr.getClass().getMethod("getProperty", Class.class, int.class, int.class).invoke(mgr, Integer.class, prop, area);
+                    Object raw = vendor ? getProp.invoke(mgr, Integer.class, prop) : getProp.invoke(mgr, Integer.class, prop, area);
                     Object val = raw;
                     if (raw != null && !(raw instanceof Integer)) {
-                        try {
-                            Object st = raw.getClass().getMethod("getStatus").invoke(raw);
-                            if (st instanceof Integer && (Integer) st != 0) continue;
-                        } catch (Throwable ignored) {}
-                        val = raw.getClass().getMethod("getValue").invoke(raw);
+                        Object st = Reflect.call(raw, "getStatus");
+                        if (st instanceof Integer && (Integer) st != 0) continue;
+                        val = Reflect.call(raw, "getValue");
                     }
                     if (val instanceof Integer) {
                         int n = (Integer) val;

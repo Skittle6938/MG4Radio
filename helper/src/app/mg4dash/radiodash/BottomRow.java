@@ -70,13 +70,32 @@ final class BottomRow {
     private final Tuner tuner;
     private boolean tunerAm;
 
+    private static java.lang.ref.WeakReference<BottomRow> lastRow = new java.lang.ref.WeakReference<>(null);
+
+    /** Vrai si la molette de fréquence de cette activité est en cours de glissement ou d'inertie. */
+    static boolean tunerBusy(Activity a) {
+        BottomRow r = lastRow.get();
+        return r != null && r.a == a && r.tuner.isAttachedToWindow() && r.tuner.isShown() && r.tuner.isBusy();
+    }
+
+    /** Annule un glissement ou une attente d'accord en cours sur la molette (changement de bande/mode). */
+    static void cancelTuner(Activity a) {
+        BottomRow r = lastRow.get();
+        if (r != null && r.a == a) r.tuner.cancel();
+    }
+
     /** Rangée de l'écran ; créée au premier appel. */
     static BottomRow of(Activity a, FrameLayout content, Actions actions) {
         for (int i = content.getChildCount() - 1; i >= 0; i--) {
             Object known = content.getChildAt(i).getTag(ROW_TAG);
-            if (known instanceof BottomRow) return (BottomRow) known;
+            if (known instanceof BottomRow) {
+                lastRow = new java.lang.ref.WeakReference<>((BottomRow) known);
+                return (BottomRow) known;
+            }
         }
-        return new BottomRow(a, content, actions);
+        BottomRow created = new BottomRow(a, content, actions);
+        lastRow = new java.lang.ref.WeakReference<>(created);
+        return created;
     }
     private static final int ROW_TAG = 0x7f7a0015, ON_TAG = 0x7f7a0016;
 
@@ -95,7 +114,7 @@ final class BottomRow {
         gearIcon.setImageDrawable(Skin.icon(a, "rd_ic_settings", Skin.icon));
         gearBtn.addView(gearIcon, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
         gearBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { act.settings(); }
+            @Override public void onClick(View v) { tuner.cancel(); act.settings(); }
         });
         gearBtn.setVisibility(View.GONE);
 
@@ -169,13 +188,13 @@ final class BottomRow {
 
         modes = new Row(a, dp(Panes.GAP));
         favorites = new Mode("radio_btn_collection", new View.OnClickListener() {
-            @Override public void onClick(View v) { act.favorites(true); }
+            @Override public void onClick(View v) { tuner.cancel(); act.favorites(true); }
         });
         all = new Mode("rd_ic_all", new View.OnClickListener() {
-            @Override public void onClick(View v) { act.favorites(false); }
+            @Override public void onClick(View v) { tuner.cancel(); act.favorites(false); }
         });
         settings = new Mode("rd_ic_settings", new View.OnClickListener() {
-            @Override public void onClick(View v) { act.settings(); }
+            @Override public void onClick(View v) { tuner.cancel(); act.settings(); }
         });
 
         bands.setTag(TAG_BANDS);
@@ -197,7 +216,7 @@ final class BottomRow {
         t.setText(name);
         t.setGravity(Gravity.CENTER);
         t.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { act.band(band); }
+            @Override public void onClick(View v) { tuner.cancel(); act.band(band); }
         });
         bands.addView(t);
         return t;

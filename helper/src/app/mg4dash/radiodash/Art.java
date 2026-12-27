@@ -47,6 +47,20 @@ public final class Art {
     private static final int LOGO_MAX = 320;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
+    static final java.util.concurrent.ExecutorService IO = java.util.concurrent.Executors.newFixedThreadPool(2);
+    private static final java.util.Set<Bitmap> spiLogoBitmaps =
+            java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new WeakHashMap<Bitmap, Boolean>()));
+    private static final java.util.concurrent.atomic.AtomicInteger slideGen = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.ConcurrentHashMap<Long, Long> slideMtimes = new java.util.concurrent.ConcurrentHashMap<>();
+
+    interface TileReady { void onReady(Bitmap b, boolean logo); }
+    private static final ThreadLocal<TileReady> asyncTileCb = new ThreadLocal<>();
+
+    static int slideStamp() { return slideGen.get(); }
+    static void setAsyncTileCallback(TileReady cb) {
+        if (cb == null) asyncTileCb.remove();
+        else asyncTileCb.set(cb);
+    }
     /** Image que le diaporama vient d'envoyer, reconnue quand elle arrive à la session média. */
     private static WeakReference<Bitmap> pending = new WeakReference<>(null);
     /** Diaporama de la station écoutée, reçu en direct (horloge de démarrage : insensible au réglage de l'heure). */
@@ -61,6 +75,7 @@ public final class Art {
     /** DabTunerCallback.onDabSlideShowChanged, juste avant l'envoi de l'image (déjà mise au carré) à la session. */
     public static void live(Bitmap b) {
         pending = new WeakReference<>(b);
+        slideGen.incrementAndGet();
     }
 
     /**
@@ -78,6 +93,8 @@ public final class Art {
                     liveAt = SystemClock.elapsedRealtime();
                     liveBitmap = incoming;
                 }
+                slideMtimes.remove(sid);
+                slideGen.incrementAndGet();
                 service = new WeakReference<Object>(svc);
                 logoOut = false;
                 main.removeCallbacks(expire);
@@ -232,8 +249,73 @@ public final class Art {
      */
     static Bitmap forTile(Context c, long sid) {
         if (sid <= 0) return null;
+        final TileReady cb = asyncTileCb.get();
+        if (cb != null) {
+            Bitmap cached = forTileInMemory(c, sid);
+            if (cached != null) return cached;
+            final Context app = c.getApplicationContext();
+            final long fSid = sid;
+            IO.execute(new Runnable() {
+                @Override public void run() {
+                    Bitmap l = stationLogo(app, fSid);
+                    final Bitmap decoded = l != null ? l : lastSlide(app, fSid);
+                    if (decoded == null) return;
+                    final boolean isL = isLogo(decoded);
+                    if (isL) {
+                        Pixels.shapeOf(decoded);
+                        Pixels.shades(decoded);
+                    }
+                    main.post(new Runnable() {
+                        @Override public void run() { cb.onReady(decoded, isL); }
+                    });
+                }
+            });
+            return null;
+        }
         Bitmap l = stationLogo(c, sid);
         return l != null ? l : lastSlide(c, sid);
+    }
+
+    private static Bitmap forTileInMemory(Context c, long sid) {
+        // Respecte strictement l'ordre de priorité de stationLogo() + lastSlide() :
+        // si une source plus prioritaire existe sur disque / RadioStorage mais n'est pas encore en mémoire
+        // ou si le tampon/fichier a changé, on retourne null pour déclencher son décodage asynchrone sur IO.
+        if (FmLogo.hasSid(c, sid)) {
+            return FmLogo.forSidCached(c, sid);
+        }
+        Object bean = logoBean(c, sid);
+        if (bean != null) {
+            byte[] buf = (byte[]) callQuiet(bean, "getmLogoBuffer");
+            synchronized (logos) {
+                Object[] e = logos.get(sid);
+                if (e != null && e[0] == buf) {
+                    Bitmap b = (Bitmap) e[1];
+                    if (b != null && !b.isRecycled()) {
+                        FmLogo.wantSid(c, sid, false);
+                        return b;
+                    }
+                }
+            }
+            return null;
+        }
+        if (FmLogo.hasNetwork(c, sid)) {
+            Bitmap net = FmLogo.forNetworkCached(c, sid);
+            if (net != null) FmLogo.wantSid(c, sid, false);
+            return net;
+        }
+        FmLogo.wantSid(c, sid, true);
+        synchronized (Art.class) {
+            if (sid == liveSid && liveBitmap != null && !liveBitmap.isRecycled()) return liveBitmap;
+        }
+        Long mtime = slideMtimes.get(sid);
+        synchronized (slides) {
+            Object[] e = slides.get(sid);
+            if (e != null && mtime != null && mtime.equals(e[0])) {
+                Bitmap b = (Bitmap) e[1];
+                if (b != null && !b.isRecycled()) return b;
+            }
+        }
+        return null;
     }
 
     /**
@@ -244,8 +326,7 @@ public final class Art {
     static boolean isLogo(Bitmap b) {
         if (b == null) return false;
         if (FmLogo.isLogo(b)) return true;
-        for (Object[] e : logos.snapshot().values()) if (e[1] == b) return true;
-        return false;
+        return spiLogoBitmaps.contains(b);
     }
 
     /** Ce que montre la case, dans l'ordre de forTile : change quand un logo ou une image arrive. */
@@ -257,7 +338,12 @@ public final class Art {
             return "L" + (buf == null ? 0 : buf.length);
         }
         if (FmLogo.hasNetwork(c, sid)) return "N";   // logo de son réseau
-        long m = file(c, sid).lastModified();
+        Long cached = slideMtimes.get(sid);
+        long m = cached != null ? cached : 0L;
+        if (cached == null) {
+            m = file(c, sid).lastModified();
+            slideMtimes.put(sid, m);
+        }
         return m > 0 ? "S" + m : "-";
     }
 
@@ -270,15 +356,29 @@ public final class Art {
         synchronized (Art.class) {
             if (sid == liveSid && liveBitmap != null && !liveBitmap.isRecycled()) return liveBitmap;
         }
-        long m = file(c, sid).lastModified();
+        File f = file(c, sid);
+        long m = f.lastModified();
+        slideMtimes.put(sid, m);
         if (m == 0) return null;
         synchronized (slides) {
             Object[] e = slides.get(sid);
             if (e != null && (Long) e[0] == m) return (Bitmap) e[1];
-            Bitmap b = BitmapFactory.decodeFile(file(c, sid).getPath());
+            Bitmap b = decodeDownsampled(f.getPath(), LOGO_MAX);
             if (b != null) slides.put(sid, new Object[]{m, b});
             return b;
         }
+    }
+
+    private static Bitmap decodeDownsampled(String path, int maxSide) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(path, o);
+        int side = Math.max(o.outWidth, o.outHeight);
+        int sample = 1;
+        while (side / (sample * 2) >= maxSide) sample *= 2;
+        BitmapFactory.Options dec = new BitmapFactory.Options();
+        dec.inSampleSize = sample;
+        return BitmapFactory.decodeFile(path, dec);
     }
 
     /** Heure du fichier de la dernière image du diaporama si elle a moins de 5 minutes, sinon 0. */
@@ -328,6 +428,7 @@ public final class Art {
             int side = Math.max(b.getWidth(), b.getHeight());
             if (side > LOGO_MAX) b = Bitmap.createScaledBitmap(b, Math.max(1, b.getWidth() * LOGO_MAX / side),
                     Math.max(1, b.getHeight() * LOGO_MAX / side), true);
+            spiLogoBitmaps.add(b);
             logos.put(sid, new Object[]{buf, b});
             return b;
         }
@@ -406,14 +507,15 @@ public final class Art {
 
     private static Object storage(Context c) {
         try {
-            Class<?> cls = Class.forName("com.saicmotor.radio.model.RadioStorage");
-            return cls.getMethod("getInstance", Context.class).invoke(null, c.getApplicationContext());
+            Class<?> cls = Reflect.cls("com.saicmotor.radio.model.RadioStorage");
+            Method m = Reflect.method(cls, "getInstance", Context.class);
+            return m == null ? null : m.invoke(null, c.getApplicationContext());
         } catch (Throwable t) {
             return null;
         }
     }
 
     private static Object callQuiet(Object target, String name) {
-        try { return target.getClass().getMethod(name).invoke(target); } catch (Throwable t) { return null; }
+        return Reflect.call(target, name);
     }
 }

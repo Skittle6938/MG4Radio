@@ -101,7 +101,9 @@ final class Tuner extends View {
         invalidate();
     }
 
-    private boolean busy() { return dragging || flung || aim >= 0; }
+    boolean isBusy() { return dragging || flung || aim >= 0; }
+
+    private boolean busy() { return isBusy(); }
 
     /** Un pas vers le haut (1) ou vers le bas (-1) ; la radio s'accorde peu après le dernier. */
     void step(int dir) {
@@ -164,10 +166,14 @@ final class Tuner extends View {
 
     // ── Dessin ───────────────────────────────────────────────────────────────
 
+    private static final String[] FM_MHZ = new String[22];
+    static { for (int i = 0; i < FM_MHZ.length; i++) FM_MHZ[i] = String.valueOf(87 + i); }
+
     @Override protected void onDraw(Canvas c) {
         int w = getWidth();
         if (at < 0 || w <= 0) return;
         float k = px(), mid = w / 2f, y0 = getHeight() / 2f - 49.5f * d;
+        float labelY = Fit.middle(label, y0 + 25 * d);
         // FM : un trait tous les 100 kHz, plus haut à 500 kHz et au MHz ; AM : tous les 20 kHz, plus haut à 100 kHz
         int small = am ? 20 : 100, medium = am ? 100 : 500, big = am ? 100 : 1000;
         int first = (int) Math.floor((at - mid / k) / small) * small, last = (int) Math.ceil((at + mid / k) / small) * small;
@@ -179,10 +185,11 @@ final class Tuner extends View {
             c.drawRect(x - d, y0 + 46 * d, x + d, y0 + 46 * d + h, mark);
             if (!top) continue;
             // Un nombre est effacé avant de toucher le bord, jamais coupé (« 10 » pour 102), et avant de passer sous l'aiguille
-            String s = String.valueOf(am ? f : f / 1000);
+            int mhz = f / 1000;
+            String s = am ? String.valueOf(f) : (mhz >= 87 && mhz <= 108 ? FM_MHZ[mhz - 87] : String.valueOf(mhz));
             float half = label.measureText(s) / 2, clear = (Math.abs(x - mid) - half) / (8 * d);
             label.setColor(faded(edge(Skin.second, x < mid ? x - half : x + half, w), clear));
-            c.drawText(s, x, Fit.middle(label, y0 + 25 * d), label);
+            c.drawText(s, x, labelY, label);
         }
         for (Integer f : favorites) {
             float x = mid + (f - at) * k;
@@ -266,21 +273,26 @@ final class Tuner extends View {
 
     private final Bubble bubble;
     private ViewGroup host;
+    private final int[] meLoc = new int[2], hostLoc = new int[2];
+    private int bubbleAim = -1;
+    private boolean bubbleAm;
 
     /** Fréquence visée, sur le calque du contenu de l'écran : elle passe par-dessus les stations, hors du doigt. */
     private void showBubble() {
         if (aim < 0) return;
+        if (host != null && aim == bubbleAim && am == bubbleAm) return;
         if (host == null) {
             View root = getRootView().findViewById(android.R.id.content);
             if (!(root instanceof ViewGroup)) return;
             host = (ViewGroup) root;
             host.getOverlay().add(bubble);
         }
-        int[] me = new int[2], on = new int[2];
-        getLocationInWindow(me);
-        host.getLocationInWindow(on);
+        bubbleAim = aim;
+        bubbleAm = am;
+        getLocationInWindow(meLoc);
+        host.getLocationInWindow(hostLoc);
         bubble.text = Names.frequency(aim, am) + " " + Names.unit(am);
-        float w = bubble.ink.measureText(bubble.text) + 56 * d, cx = me[0] - on[0] + getWidth() / 2f, bottom = me[1] - on[1] - 4 * d;
+        float w = bubble.ink.measureText(bubble.text) + 56 * d, cx = meLoc[0] - hostLoc[0] + getWidth() / 2f, bottom = meLoc[1] - hostLoc[1] - 4 * d;
         bubble.setBounds(Math.round(cx - w / 2), Math.round(bottom - 84 * d), Math.round(cx + w / 2), Math.round(bottom));
         bubble.invalidateSelf();
     }
@@ -288,11 +300,21 @@ final class Tuner extends View {
     private void hideBubble() {
         if (host != null) host.getOverlay().remove(bubble);
         host = null;
+        bubbleAim = -1;
+    }
+
+    void cancel() {
+        removeCallbacks(settle);
+        scroller.forceFinished(true);
+        endSpeed();
+        aim = -1;
+        dragging = flung = false;
+        hideBubble();
+        invalidate();
     }
 
     @Override protected void onDetachedFromWindow() {
-        removeCallbacks(settle);
-        hideBubble();
+        cancel();
         super.onDetachedFromWindow();
     }
 

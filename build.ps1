@@ -82,6 +82,8 @@ if ($manifest -notmatch 'app\.mg4dash\.radiodash\.BridgeReceiver') { throw "réc
 foreach ($p in $perms) {
     if (-not $manifest.Contains('<uses-permission android:name="' + $p + '"/>')) { throw "droit $p non ajouté au manifeste" }
 }
+$manifest = $manifest.Replace('android:theme="@style/TransparentTheme"', 'android:theme="@style/RadioDashTheme"')
+if (-not $manifest.Contains('android:theme="@style/RadioDashTheme"')) { throw "thème RadioDashTheme non appliqué au manifeste" }
 [IO.File]::WriteAllText($manifestPath, $manifest)
 Write-Host "Version Radio Dash : $version, pont $bridgeN"
 New-Item -ItemType Directory -Force "$app\smali\app\mg4dash\radiodash" | Out-Null

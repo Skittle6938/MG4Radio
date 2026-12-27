@@ -104,7 +104,16 @@ final class BridgeInstall {
     /** Installation en attente de la lecture de Radio Dash. */
     private static volatile boolean waiting;
     private static MediaController watched;
-    private static final SecureRandom RANDOM = new SecureRandom();
+    private static volatile SecureRandom random;
+
+    private static SecureRandom random() {
+        SecureRandom r = random;
+        if (r == null) {
+            r = new SecureRandom();
+            random = r;
+        }
+        return r;
+    }
 
     // ── Décisions, sans Android ──────────────────────────────────────────────
 
@@ -472,10 +481,14 @@ final class BridgeInstall {
                 s.fsync(out);
             }
             final Result r = new Result(c);
-            s.commit(r.sender());
-            String err = r.await();
-            Log.i(TAG, "pont radio : installation de " + asset + " → " + (err == null ? "faite" : err));
-            return err;
+            try {
+                s.commit(r.sender());
+                String err = r.await();
+                Log.i(TAG, "pont radio : installation de " + asset + " → " + (err == null ? "faite" : err));
+                return err;
+            } finally {
+                r.close();
+            }
         } catch (Throwable t) {
             if (s != null) {
                 try { s.abandon(); } catch (Throwable ignored) { }
@@ -493,10 +506,14 @@ final class BridgeInstall {
     private static String uninstall(Context c, String pkg) {
         try {
             final Result r = new Result(c);
-            c.getPackageManager().getPackageInstaller().uninstall(pkg, r.sender());
-            String err = r.await();
-            Log.i(TAG, "pont radio : retrait de " + pkg + " → " + (err == null ? "fait" : err));
-            return err;
+            try {
+                c.getPackageManager().getPackageInstaller().uninstall(pkg, r.sender());
+                String err = r.await();
+                Log.i(TAG, "pont radio : retrait de " + pkg + " → " + (err == null ? "fait" : err));
+                return err;
+            } finally {
+                r.close();
+            }
         } catch (Throwable t) {
             Log.w(TAG, "pont radio : retrait de " + pkg + " : " + t);
             return String.valueOf(t);
@@ -509,7 +526,7 @@ final class BridgeInstall {
      */
     private static final class Result extends BroadcastReceiver {
         private final Context c;
-        private final String token = Long.toHexString(RANDOM.nextLong());
+        private final String token = Long.toHexString(random().nextLong());
         private final CountDownLatch done = new CountDownLatch(1);
         private volatile int status = PackageInstaller.STATUS_FAILURE;
         private volatile String message;
@@ -539,14 +556,22 @@ final class BridgeInstall {
             done.countDown();
         }
 
+        private volatile boolean closed;
+
         /** Nul si c'est fait, sinon la raison. */
         String await() throws InterruptedException {
             try {
                 if (!done.await(RESULT_TIMEOUT_S, TimeUnit.SECONDS)) return "pas de réponse du système";
                 return status == PackageInstaller.STATUS_SUCCESS ? null : "statut " + status + (message == null ? "" : " : " + message);
             } finally {
-                try { c.unregisterReceiver(this); } catch (Throwable ignored) { }
+                close();
             }
+        }
+
+        void close() {
+            if (closed) return;
+            closed = true;
+            try { c.unregisterReceiver(this); } catch (Throwable ignored) { }
         }
     }
 

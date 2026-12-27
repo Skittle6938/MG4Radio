@@ -49,7 +49,9 @@ final class Stations {
     /** Contexte de l'appli quand l'appelant n'en a pas (service : seulement RadioStorage sous la main). */
     static Context app() {
         try {
-            return (Context) Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);
+            Class<?> at = Reflect.cls("android.app.ActivityThread");
+            Method m = Reflect.method(at, "currentApplication");
+            return m == null ? null : (Context) m.invoke(null);
         } catch (Throwable t) {
             return null;
         }
@@ -138,7 +140,8 @@ final class Stations {
         if (storage == null) return null;
         try {
             if (band == 4) return (List<?>) call(storage, "getDabFavorite");
-            return (List<?>) storage.getClass().getMethod("getFavoriteForBand", int.class).invoke(storage, band == 0 ? 0 : 1);
+            Method m = Reflect.method(storage.getClass(), "getFavoriteForBand", int.class);
+            return m == null ? null : (List<?>) m.invoke(storage, band == 0 ? 0 : 1);
         } catch (Throwable t) {
             return null;
         }
@@ -445,15 +448,19 @@ final class Stations {
                 for (Object o : dabList(storage).stations) if (seen.add(serviceId(o))) out.add(o);
                 List<?> f = favorites(c, storage, 4);
                 if (f != null) for (Object o : f) if (seen.add(serviceId(o))) out.add(o);
+                // Pré-extrait le libellé une fois par station (transformée de Schwartz : évite O(N log N) appels de réflexion)
+                final Map<Object, String> labels = new java.util.IdentityHashMap<>(out.size());
+                for (Object o : out) labels.put(o, dabLabel(o));
                 Collections.sort(out, new Comparator<Object>() {
-                    @Override public int compare(Object x, Object y) { return dabLabel(x).compareToIgnoreCase(dabLabel(y)); }
+                    @Override public int compare(Object x, Object y) { return labels.get(x).compareToIgnoreCase(labels.get(y)); }
                 });
                 return out;
             }
             int key = band == 0 ? 0 : 1;
             Set<Integer> hidden = c == null ? Collections.<Integer>emptySet() : channels(c, hiddenKey(key));
             TreeMap<Integer, Object> map = new TreeMap<>();
-            List<?> pre = (List<?>) storage.getClass().getMethod("getPreScannedStationsForBand", int.class).invoke(storage, key);
+            Method preM = Reflect.method(storage.getClass(), "getPreScannedStationsForBand", int.class);
+            List<?> pre = preM == null ? null : (List<?>) preM.invoke(storage, key);
             if (pre != null) for (Object o : pre) {
                 int ch = channel(o);
                 if (inBand(ch, key) && !hidden.contains(ch)) map.put(ch, o);
@@ -747,11 +754,11 @@ final class Stations {
 
     /** Station FM / AM construite pour une fréquence trouvée par Radio Dash, avec son dernier nom connu. */
     static Object station(Context c, int ch, int key) throws Exception {
-        Class<?> rs = Class.forName("com.android.car.radio.service.RadioStation");
-        Class<?> rdsCls = Class.forName("com.android.car.radio.service.RadioRds");
+        Class<?> rs = Reflect.cls("com.android.car.radio.service.RadioStation");
+        Class<?> rdsCls = Reflect.cls("com.android.car.radio.service.RadioRds");
         String kept = key == 1 ? prefs(c).getString(NAME_KEY + ch, "").trim() : "";
-        Object rds = kept.length() >= 2 ? rdsCls.getConstructor(String.class, String.class, String.class).newInstance(kept, null, null) : null;
-        return rs.getConstructor(int.class, int.class, int.class, rdsCls).newInstance(ch, 0, key, rds);
+        Object rds = kept.length() >= 2 ? Reflect.ctor(rdsCls, String.class, String.class, String.class).newInstance(kept, null, null) : null;
+        return Reflect.ctor(rs, int.class, int.class, int.class, rdsCls).newInstance(ch, 0, key, rds);
     }
 
     static TreeSet<Integer> channels(Context c, String key) {
@@ -770,7 +777,8 @@ final class Stations {
 
     static int currentChannel(Object storage, int band) {
         try {
-            return ((Number) storage.getClass().getMethod("getStoredRadioChannel", int.class).invoke(storage, band == 0 ? 0 : 1)).intValue();
+            Method m = Reflect.method(storage.getClass(), "getStoredRadioChannel", int.class);
+            return m == null ? -1 : ((Number) m.invoke(storage, band == 0 ? 0 : 1)).intValue();
         } catch (Throwable t) {
             return -1;
         }
@@ -805,11 +813,13 @@ final class Stations {
     }
 
     private static Object call(Object target, String name) throws Exception {
-        return target.getClass().getMethod(name).invoke(target);
+        java.lang.reflect.Method m = Reflect.method(target.getClass(), name);
+        if (m == null) throw new NoSuchMethodException(name);
+        return m.invoke(target);
     }
 
     private static Object callQuiet(Object target, String name) {
-        try { return target == null ? null : call(target, name); } catch (Throwable t) { return null; }
+        return Reflect.call(target, name);
     }
 
     private static Object callArg(Object target, String name, Object arg) {

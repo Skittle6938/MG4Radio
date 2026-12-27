@@ -35,6 +35,8 @@
 
 .field private mBandFmFragment:Lcom/saicmotor/radio/view/fragment/FmFragment;
 
+.field private final mBandLock:Ljava/lang/Object;
+
 .field private mDabListFragment:Lcom/saicmotor/radio/view/fragment/DabListFragment;
 
 .field private mDabListFrameLayout:Landroid/widget/FrameLayout;
@@ -42,6 +44,8 @@
 .field private mFmAmListFragment:Lcom/saicmotor/radio/view/fragment/FmAmListFragment;
 
 .field private mFmAmListFrameLayout:Landroid/widget/FrameLayout;
+
+.field private mLastBandFragment:Lcom/saicmotor/radio/base/BaseFragment;
 
 .field private mRadioCardFragment:Lcom/saicmotor/radio/view/fragment/RadioCardFragment;
 
@@ -73,6 +77,12 @@
 
     .line 42
     invoke-direct {p0}, Lcom/saicmotor/radio/base/BaseActivity;-><init>()V
+
+    new-instance v0, Ljava/lang/Object;
+
+    invoke-direct {v0}, Ljava/lang/Object;-><init>()V
+
+    iput-object v0, p0, Lcom/saicmotor/radio/view/RadioMainActivity;->mBandLock:Ljava/lang/Object;
 
     .line 155
     new-instance v0, Lcom/saicmotor/radio/view/RadioMainActivity$2;
@@ -274,34 +284,64 @@
 .end method
 
 .method private startRadioBandFragment(Lcom/saicmotor/radio/base/BaseFragment;)V
-    .locals 2
+    .locals 3
+
+    if-eqz p1, :cond_ret
+
+    iget-object v0, p0, Lcom/saicmotor/radio/view/RadioMainActivity;->mBandLock:Ljava/lang/Object;
+
+    monitor-enter v0
+
+    :try_start_0
+    iget-object v1, p0, Lcom/saicmotor/radio/view/RadioMainActivity;->mLastBandFragment:Lcom/saicmotor/radio/base/BaseFragment;
+
+    if-eq v1, p1, :cond_unlock
 
     .line 495
-    sget-object v0, Lcom/saicmotor/radio/view/RadioMainActivity;->LOG:Lcom/saicmotor/radio/utils/log/Logger;
+    sget-object v1, Lcom/saicmotor/radio/view/RadioMainActivity;->LOG:Lcom/saicmotor/radio/utils/log/Logger;
 
-    const-string v1, "startRadioBandFragment()"
+    const-string v2, "startRadioBandFragment()"
 
-    invoke-virtual {v0, v1}, Lcom/saicmotor/radio/utils/log/Logger;->i(Ljava/lang/String;)V
+    invoke-virtual {v1, v2}, Lcom/saicmotor/radio/utils/log/Logger;->i(Ljava/lang/String;)V
 
     .line 497
     invoke-virtual {p0}, Lcom/saicmotor/radio/view/RadioMainActivity;->getFragmentManager()Landroid/app/FragmentManager;
 
-    move-result-object v0
+    move-result-object v1
 
-    invoke-virtual {v0}, Landroid/app/FragmentManager;->beginTransaction()Landroid/app/FragmentTransaction;
+    if-eqz v1, :cond_unlock
 
-    move-result-object v0
+    invoke-virtual {v1}, Landroid/app/FragmentManager;->beginTransaction()Landroid/app/FragmentTransaction;
 
-    const v1, 0x7f0800b0
+    move-result-object v1
+
+    const v2, 0x7f0800b0
 
     .line 498
-    invoke-virtual {v0, v1, p1}, Landroid/app/FragmentTransaction;->replace(ILandroid/app/Fragment;)Landroid/app/FragmentTransaction;
+    invoke-virtual {v1, v2, p1}, Landroid/app/FragmentTransaction;->replace(ILandroid/app/Fragment;)Landroid/app/FragmentTransaction;
 
-    move-result-object p1
+    move-result-object v1
 
     .line 499
-    invoke-virtual {p1}, Landroid/app/FragmentTransaction;->commitAllowingStateLoss()I
+    invoke-virtual {v1}, Landroid/app/FragmentTransaction;->commitAllowingStateLoss()I
 
+    iput-object p1, p0, Lcom/saicmotor/radio/view/RadioMainActivity;->mLastBandFragment:Lcom/saicmotor/radio/base/BaseFragment;
+
+    :cond_unlock
+    monitor-exit v0
+
+    goto :cond_ret
+
+    :catchall_0
+    move-exception p1
+
+    monitor-exit v0
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    throw p1
+
+    :cond_ret
     return-void
 .end method
 
@@ -418,11 +458,14 @@
 
     iput-object v0, p0, Lcom/saicmotor/radio/view/RadioMainActivity;->mFmAmListFragment:Lcom/saicmotor/radio/view/fragment/FmAmListFragment;
 
+    if-eqz v0, :cond_no_fm_list
+
     .line 98
     iget-object v1, p0, Lcom/saicmotor/radio/view/RadioMainActivity;->mUIRequestListener:Lcom/saicmotor/radio/listener/UIRequestListener;
 
     invoke-virtual {v0, v1}, Lcom/saicmotor/radio/view/fragment/FmAmListFragment;->setUIRequestListener(Lcom/saicmotor/radio/listener/UIRequestListener;)V
 
+    :cond_no_fm_list
     const v0, 0x7f0800a9
 
     .line 100
@@ -449,11 +492,14 @@
 
     iput-object v0, p0, Lcom/saicmotor/radio/view/RadioMainActivity;->mDabListFragment:Lcom/saicmotor/radio/view/fragment/DabListFragment;
 
+    if-eqz v0, :cond_no_dab_list
+
     .line 102
     iget-object v1, p0, Lcom/saicmotor/radio/view/RadioMainActivity;->mUIRequestListener:Lcom/saicmotor/radio/listener/UIRequestListener;
 
     invoke-virtual {v0, v1}, Lcom/saicmotor/radio/view/fragment/DabListFragment;->setUIRequestListener(Lcom/saicmotor/radio/listener/UIRequestListener;)V
 
+    :cond_no_dab_list
     .line 104
     invoke-virtual {p0}, Lcom/saicmotor/radio/view/RadioMainActivity;->getApplicationContext()Landroid/content/Context;
 

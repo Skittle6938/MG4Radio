@@ -51,7 +51,7 @@ public class StationLogoTest {
     /** Ce logo est arrivé de la collection. */
     private void logo(int code) throws Exception {
         assertTrue(file(String.format("FR_%04X.png", code)).createNewFile());
-        Statics.set(FmLogo.class, "stamp", FmLogo.stamp() + 1);
+        ((java.util.concurrent.atomic.AtomicInteger) Statics.get(FmLogo.class, "stamp")).incrementAndGet();
     }
 
     private String tile(int sid) { return Art.tileKey(car.app, sid); }

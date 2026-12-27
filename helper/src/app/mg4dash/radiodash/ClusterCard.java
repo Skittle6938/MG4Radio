@@ -153,6 +153,10 @@ final class ClusterCard {
         view.release();
     }
 
+    private static Bitmap sharedFadeMask;
+    private static int sharedMaskW, sharedMaskH;
+    private static float sharedMaskScale;
+
     final class CardView extends FrameLayout {
         private int cardBgColor = BACKGROUND;
         private boolean fadedEdges;
@@ -214,6 +218,13 @@ final class ClusterCard {
 
         private Bitmap ensureFadeMask(int w, int h) {
             if (fadeMask != null && !fadeMask.isRecycled() && maskW == w && maskH == h) return fadeMask;
+            if (sharedFadeMask != null && !sharedFadeMask.isRecycled()
+                    && sharedMaskW == w && sharedMaskH == h && sharedMaskScale == scale) {
+                fadeMask = sharedFadeMask;
+                maskW = w;
+                maskH = h;
+                return fadeMask;
+            }
             recycleMask();
             int side = Math.min(w, h);
             float fadeRadius = ClusterPolicy.FADE_CORNER_RADIUS * scale;
@@ -227,6 +238,10 @@ final class ClusterCard {
             }
             Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             bmp.setPixels(pixels, 0, w, 0, 0, w, h);
+            sharedFadeMask = bmp;
+            sharedMaskW = w;
+            sharedMaskH = h;
+            sharedMaskScale = scale;
             fadeMask = bmp;
             maskW = w;
             maskH = h;

@@ -58,7 +58,7 @@ public final class RadioDash {
     private static final String DASH = "app.mg4dash";
 
     private static final Handler main = new Handler(Looper.getMainLooper());
-    private static Activity current;
+    private static volatile Activity current;
     /** Entre onResume et onPause (fil principal) : le rafraîchissement ne tourne qu'avec la radio devant. */
     private static boolean resumed;
     private static MediaBrowser browser;
@@ -70,10 +70,129 @@ public final class RadioDash {
 
     // ── Cycle de vie ─────────────────────────────────────────────────────────
 
+    private static final java.util.concurrent.atomic.AtomicBoolean bgPrewarmed = new java.util.concurrent.atomic.AtomicBoolean();
+    private static volatile Runnable prewarmTask;
+
+    /**
+     * Préchargement silencieux quand la radio tourne déjà en arrière-plan (RadioMBService.onCreate → Bands.session).
+     * Décalé de 1,5 s pour ne jamais concurrencer un démarrage à froid simultané de l'activité.
+     */
+    static void prewarmInBackground(Context ctx) {
+        if (ctx == null || current != null || !bgPrewarmed.compareAndSet(false, true)) return;
+        final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        Runnable task = new Runnable() {
+            @Override public void run() {
+                prewarmTask = null;
+                if (current != null) return;
+                try {
+                    if (!Palette.isLoaded()) Palette.load(app);
+                } catch (Throwable ignored) {}
+                if (current != null) return;
+                Art.IO.execute(new Runnable() {
+                    @Override public void run() {
+                        if (current != null) return;
+                        try {
+                            Stations.prefs(app);
+                            if (current != null) return;
+                            FmLogo.prewarmSync(app);
+                            if (current != null) return;
+                        } catch (Throwable ignored) {
+                            return;
+                        }
+                        int prevPrio = android.os.Process.THREAD_PRIORITY_DEFAULT;
+                        boolean changedPrio = false;
+                        try {
+                            prevPrio = android.os.Process.getThreadPriority(android.os.Process.myTid());
+                            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                            changedPrio = true;
+                        } catch (Throwable ignored) {}
+                        try {
+                            if (current != null) return;
+                            // Pré-résout les classes/IDs les plus utilisés à l'ouverture
+                            Reflect.cls("com.saicmotor.radio.model.RadioStorage");
+                            Reflect.cls("com.android.car.radio.service.RadioStation");
+                            Reflect.cls("com.android.car.radio.service.RadioRds");
+                            Reflect.cls("com.android.car.radio.service.RadioDabStation");
+                            for (String id : new String[]{"fragment_container", "fragment_container_card",
+                                    "ll_dab_base_function", "layout_tab_dab", "layout_tab_fm", "layout_tab_am",
+                                    "btn_dab_rds_setting", "tv_dab_program_name", "tv_dab_frequency_name",
+                                    "tv_dab_radio_ensemble_name", "tx_radio_hz_number", "tv_radio_channel_name"}) {
+                                if (current != null) return;
+                                Reflect.id(app, id, "id");
+                            }
+                            for (String ic : new String[]{"rd_ic_home", "rd_ic_car", "rd_ic_bolt", "rd_ic_fan",
+                                    "rd_ic_phone", "rd_ic_projection", "rd_ic_settings", "rd_ic_all",
+                                    "rd_ic_search", "rd_ic_minus", "rd_ic_plus", "radio_btn_collection"}) {
+                                if (current != null) return;
+                                Reflect.id(app, ic, "drawable");
+                            }
+                            if (current != null) return;
+                            // Pré-décode en RAM les logos déjà présents sur disque pour les favoris de la bande active (0 réseau)
+                            Object st = storage(app);
+                            if (st == null || current != null) return;
+                            Object bObj = callQuiet(st, "getStoredRadioBand");
+                            int band = bObj instanceof Number ? ((Number) bObj).intValue() : 1;
+                            if (band == 4) {
+                                List<?> favs = Stations.favorites(app, st, 4);
+                                if (favs != null) {
+                                    int limit = Math.min(favs.size(), 12);
+                                    for (int i = 0; i < limit; i++) {
+                                        if (current != null) return;
+                                        Object f = favs.get(i);
+                                        Stations.label(f);
+                                        Object sidObj = callQuiet(f, "getServiceId");
+                                        if (sidObj instanceof Number) {
+                                            long sid = ((Number) sidObj).longValue();
+                                            if (FmLogo.hasSid(app, sid)) {
+                                                Bitmap bmp = FmLogo.forSid(app, sid);
+                                                if (bmp != null) { Pixels.shapeOf(bmp); Pixels.shades(bmp); }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (band == 1) {
+                                List<Follow.Fm> fm = Stations.fmFavorites(app, st);
+                                if (fm != null) {
+                                    int limit = Math.min(fm.size(), 12);
+                                    for (int i = 0; i < limit; i++) {
+                                        if (current != null) return;
+                                        Follow.Fm f = fm.get(i);
+                                        Bitmap bmp = f.other ? null : FmLogo.forChannel(app, f.khz);
+                                        if (bmp == null && f.pi > 0) bmp = FmLogo.forCode(app, f.pi);
+                                        if (bmp != null) { Pixels.shapeOf(bmp); Pixels.shades(bmp); }
+                                    }
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        } finally {
+                            if (changedPrio) {
+                                try { android.os.Process.setThreadPriority(prevPrio); } catch (Throwable ignored) {}
+                            }
+                        }
+                    }
+                });
+            }
+        };
+        prewarmTask = task;
+        main.postDelayed(task, 1500);
+    }
+
     public static void onCreate(Activity a) {
         try {
             current = a;
+            Runnable pt = prewarmTask;
+            if (pt != null) {
+                main.removeCallbacks(pt);
+                prewarmTask = null;
+            }
             createdAt = android.os.SystemClock.uptimeMillis();
+            drawnBand = -2;
+            drawnStationBand = -2;
+            drawnStationId = -1;
+            lastClockText = "";
+            lastDateText = "";
+            // Précharge SharedPreferences hors fil principal dès le début d'onCreate
+            Stations.prefs(a);
             Palette.load(a);
             themePending = false;
             watchTheme(a);
@@ -82,12 +201,49 @@ public final class RadioDash {
             installDock(a);
             watchSquare(a);
             watchSwipe(a);
-            connectSession(a);
             bindRadioService(a);
-            BridgeInstall.check(a, "écran", null);
+            deferStartupWork(a);
         } catch (Throwable t) {
             Log.w(TAG, "onCreate : " + t);
         }
+    }
+
+    /** Diffère les tâches hors première image (session média, préchargement logos, pont) après le premier rendu. */
+    private static void deferStartupWork(final Activity a) {
+        final boolean[] fastRan = {false};
+        final Runnable fast = new Runnable() {
+            @Override public void run() {
+                if (fastRan[0]) return;
+                fastRan[0] = true;
+                try {
+                    if (!a.isFinishing() && !a.isDestroyed()) {
+                        connectSession(a);
+                        FmLogo.prewarm(a);
+                    }
+                } catch (Throwable t) { Log.w(TAG, "démarrage différé : " + t); }
+            }
+        };
+        final boolean[] bridgeRan = {false};
+        final Runnable bridge = new Runnable() {
+            @Override public void run() {
+                if (bridgeRan[0]) return;
+                bridgeRan[0] = true;
+                try {
+                    if (!a.isFinishing() && !a.isDestroyed()) BridgeInstall.check(a, "écran", null);
+                } catch (Throwable t) { Log.w(TAG, "BridgeInstall : " + t); }
+            }
+        };
+        try {
+            Looper.myQueue().addIdleHandler(new android.os.MessageQueue.IdleHandler() {
+                @Override public boolean queueIdle() {
+                    main.post(fast);
+                    main.postDelayed(bridge, 400);
+                    return false;
+                }
+            });
+        } catch (Throwable ignored) {}
+        main.postDelayed(fast, 500);
+        main.postDelayed(bridge, 2500);
     }
 
     /**
@@ -105,6 +261,7 @@ public final class RadioDash {
                     android.provider.Settings.Global.getUriFor("mg4dash_theme"), false, new android.database.ContentObserver(main) {
                         @Override public void onChange(boolean selfChange) {
                             Activity a = current;
+                            Palette.invalidateCache();
                             if (a == null || a.isFinishing() || !Palette.load(a)) return;
                             if (resumed) a.recreate(); else themePending = true;
                         }
@@ -137,6 +294,43 @@ public final class RadioDash {
     /** Heure affichée, mise à jour par le rafraîchissement (toutes les 2 s). */
     private static String hour = "";
 
+    private static String lastClockText = "", lastDateText = "";
+
+    private static void updateClock() {
+        Date now = new Date();
+        Locale l = Locale.getDefault();
+        if (!l.equals(formatLocale)) {
+            formatLocale = l;
+            hourFormat = new SimpleDateFormat("HH:mm", l);
+            dayFormat = new SimpleDateFormat("EEE d MMM", l);
+        }
+        hour = hourFormat.format(now);
+        if (clock != null) {
+            if (!hour.equals(lastClockText)) { lastClockText = hour; clock.setText(hour); }
+            String d = dayFormat.format(now).replace(".", "");
+            if (!d.equals(lastDateText)) { lastDateText = d; date.setText(d); }
+        }
+    }
+
+    private static final Runnable resumeSync = new Runnable() {
+        @Override public void run() {
+            Activity a = current;
+            if (a == null || !resumed || a.isFinishing() || a.isDestroyed()) return;
+            try {
+                int band = shownBand(a);
+                scanUi(a);
+                show(a, band);
+                if (favsDirty && !draggingFav) {
+                    favsDirty = false;
+                    try { renderFavorites(a); } catch (Throwable ignored) {}
+                }
+                Reception.viewing(band == 4 && resumed);
+            } catch (Throwable t) {
+                Log.w(TAG, "reprise : " + t);
+            }
+        }
+    };
+
     public static void onResume(Activity a) {
         current = a;
         resumed = true;
@@ -146,9 +340,13 @@ public final class RadioDash {
             themePending = false;
             if (changed) { a.recreate(); return; }
             fullscreen(a);
-            scrolledContext = "";   // retour dans l'appli : la liste repart du haut (station écoutée visible)
+            boolean cold = drawnBand < 0;
+            if (cold) scrolledContext = "";
+            updateClock();
+            main.removeCallbacks(resumeSync);
+            main.post(resumeSync);
             main.removeCallbacks(tick);
-            main.post(tick);
+            main.postDelayed(tick, cold ? 400 : 2000);
             BridgeInstall.offerReboot(a);
         } catch (Throwable t) {
             Log.w(TAG, "onResume : " + t);
@@ -158,8 +356,10 @@ public final class RadioDash {
     public static void onPause(Activity a) {
         resumed = false;
         main.removeCallbacks(tick);
+        main.removeCallbacks(resumeSync);
         main.removeCallbacks(pendingRecreate);
         draggingFav = false;
+        BottomRow.cancelTuner(a);
         if (scan != null) scan.stop(true, "radio en arrière-plan");
         dabScanGen++;
         dabRefreshUntil = 0;
@@ -177,23 +377,13 @@ public final class RadioDash {
                 // Thème auto : MG4Dash republie le thème quand les feux s'allument ou s'éteignent,
                 // même si la radio reste affichée ; on le relit ici et on redessine l'écran.
                 if (Palette.load(a)) { a.recreate(); return; }
-                Date now = new Date();
-                Locale l = Locale.getDefault();
-                if (!l.equals(formatLocale)) {
-                    formatLocale = l;
-                    hourFormat = new SimpleDateFormat("HH:mm", l);
-                    dayFormat = new SimpleDateFormat("EEE d MMM", l);
-                }
-                hour = hourFormat.format(now);
-                if (clock != null) {
-                    clock.setText(hour);
-                    date.setText(dayFormat.format(now).replace(".", ""));
-                }
+                updateClock();
+                int band = shownBand(a);
                 fixLayout(a);
-                rdsFavoriteName(a);
+                if (band == 1) rdsFavoriteName(a); else rdsChannel = -1;
                 renderFavorites(a);
                 scanUi(a);
-                dabInfo(a);
+                if (band == 4) dabInfo(a);
                 // #1 : mémorise le texte DLS seulement quand la radio est réellement en DAB+ (hors pendingBand)
                 Object realBand = callQuiet(storage(a), "getStoredRadioBand");
                 if (realBand instanceof Number && ((Number) realBand).intValue() == 4) {
@@ -204,10 +394,11 @@ public final class RadioDash {
                 // Lecteur DAB+ à l'écran et radio devant : le journal du tuner est lu pour l'indicateur de réception
                 // (MG4Radio #22) ; sinon la lecture s'arrête, sauf relevé ou bascule allumés
                 Reception.viewing(shownBand(a) == 4 && resumed);
-                dialFavorites(a);
-                Palette.recolor(a.getWindow().getDecorView());
-                Palette.tintStars(a.getWindow().getDecorView());
-                artOf = null;   // image du lecteur relue
+                if (band != 4 && Stations.favOnly(a)) dialFavorites(a);
+                View decor = a.getWindow().getDecorView();
+                Palette.recolor(decor);
+                Palette.tintStars(decor);
+                artOf = null;   // image du lecteur relue (toutes les 2 s, hits cache mémoire)
                 show(a, shownBand(a));
             } catch (Throwable t) {
                 Log.w(TAG, "rafraîchissement : " + t);
@@ -235,6 +426,8 @@ public final class RadioDash {
         final View decor = a.getWindow().getDecorView();
         final int flags = BARS_HIDDEN;
         decor.setSystemUiVisibility(flags);
+        if (decor.getTag(BARS_KEY) != null) return;
+        decor.setTag(BARS_KEY, Boolean.TRUE);
         decor.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
             @Override public void onSystemUiVisibilityChange(int visibility) {
                 if ((visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) {
@@ -389,7 +582,7 @@ public final class RadioDash {
             cell.setFocusable(true);
             cell.setBackground(dockCellBg(a));
             ImageView icon = new ImageView(a);
-            int res = a.getResources().getIdentifier(it[0], "drawable", a.getPackageName());
+            int res = Reflect.id(a, it[0], "drawable");
             android.graphics.drawable.Drawable own = it[0].equals("rd_ic_projection") ? projectionIcon(a) : null;
             if (own != null) icon.setImageDrawable(own);
             else {
@@ -469,7 +662,7 @@ public final class RadioDash {
             cell.setFocusable(true);
             cell.setBackground(dockCellBg(a));
             ImageView icon = new ImageView(a);
-            int res = a.getResources().getIdentifier(it[0], "drawable", a.getPackageName());
+            int res = Reflect.id(a, it[0], "drawable");
             android.graphics.drawable.Drawable own = it[0].equals("rd_ic_projection") ? projectionIcon(a) : null;
             if (own != null) icon.setImageDrawable(own);
             else {
@@ -512,20 +705,43 @@ public final class RadioDash {
         content.addView(bar, blp);
     }
 
+    private static final android.graphics.ColorMatrixColorFilter GRAYSCALE_FILTER;
+    static {
+        android.graphics.ColorMatrix m = new android.graphics.ColorMatrix();
+        m.setSaturation(0f);
+        GRAYSCALE_FILTER = new android.graphics.ColorMatrixColorFilter(m);
+    }
+    private static String cachedProjIconKey;
+    private static android.graphics.drawable.Drawable cachedProjIcon;
+    private static String cachedProjLabelKey;
+    private static String cachedProjLabel;
+
     /**
      * Icon of the Android Auto button (#5, #38): as on MG4Dash's bar, Android Auto and CarPlay share the bar's neutral
      * pictogram (null); another app keeps its own icon, in greyscale like the bar's other icons.
      */
     static android.graphics.drawable.Drawable projectionIcon(Activity a) {
         if (Palette.aaChoice != 2 || Palette.aaApp == null) return null;
+        String key = Palette.aaChoice + "|" + Palette.aaApp;
+        if (key.equals(cachedProjIconKey)) {
+            if (cachedProjIcon == null) return null;
+            android.graphics.drawable.Drawable copy = cachedProjIcon.getConstantState() == null
+                    ? cachedProjIcon : cachedProjIcon.getConstantState().newDrawable(a.getResources()).mutate();
+            copy.setColorFilter(GRAYSCALE_FILTER);
+            return copy;
+        }
         ComponentName cn = ComponentName.unflattenFromString(Palette.aaApp);
         if (cn == null || cn.getPackageName().equals("com.allgo.carplay.service")
-                || cn.getPackageName().startsWith("com.allgo.app.androidauto")) return null;
+                || cn.getPackageName().startsWith("com.allgo.app.androidauto")) {
+            cachedProjIconKey = key;
+            cachedProjIcon = null;
+            return null;
+        }
         try {
             android.graphics.drawable.Drawable d = a.getPackageManager().getActivityIcon(cn).mutate();
-            android.graphics.ColorMatrix m = new android.graphics.ColorMatrix();
-            m.setSaturation(0f);
-            d.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));
+            d.setColorFilter(GRAYSCALE_FILTER);
+            cachedProjIconKey = key;
+            cachedProjIcon = d;
             return d;
         } catch (Throwable t) {
             return null;
@@ -536,9 +752,16 @@ public final class RadioDash {
     static String projectionLabel(Activity a) {
         if (Palette.aaChoice == 1) return "CarPlay";
         if (Palette.aaChoice == 2 && Palette.aaApp != null) {
+            String key = Palette.aaChoice + "|" + Palette.aaApp;
+            if (key.equals(cachedProjLabelKey) && cachedProjLabel != null) return cachedProjLabel;
             try {
                 ComponentName cn = ComponentName.unflattenFromString(Palette.aaApp);
-                if (cn != null) return a.getPackageManager().getApplicationLabel(a.getPackageManager().getApplicationInfo(cn.getPackageName(), 0)).toString();
+                if (cn != null) {
+                    String lbl = a.getPackageManager().getApplicationLabel(a.getPackageManager().getApplicationInfo(cn.getPackageName(), 0)).toString();
+                    cachedProjLabelKey = key;
+                    cachedProjLabel = lbl;
+                    return lbl;
+                }
             } catch (Throwable ignored) {}
         }
         return "Android Auto";
@@ -582,10 +805,8 @@ public final class RadioDash {
         if (root.getTag(SQUARE_TAG) != null) return;
         android.view.ViewTreeObserver.OnPreDrawListener l = new android.view.ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
-                // Ouverture (et changement de thème, qui recrée l'écran) : chaque vue prend les couleurs du thème
-                // avant d'être dessinée. Sinon le fond, les panneaux et les cases changeaient l'un après l'autre,
-                // au gré de leur arrivée et du rafraîchissement de fond. Les vues déjà traitées sont ignorées.
-                if (android.os.SystemClock.uptimeMillis() - createdAt < 4000) Palette.recolor(root);
+                // Pendant un glissement ou une inertie de la molette de fréquence, ne pas surcharger le rendu à 60 Hz
+                if (BottomRow.tunerBusy(a) && pendingBand < 0 && !favsDirty) return true;
                 int band = shownBand(a);
                 // Changement de bande : le rafraîchissement de fond n'a lieu que toutes les 2 s, d'où un écran
                 // redimensionné puis rempli bien plus tard. On le lance aussitôt.
@@ -601,19 +822,32 @@ public final class RadioDash {
                     favsDirty = true;
                 }
                 staleText(a, band);
-                // Nouveau lecteur (la radio change de fragment avec la bande) : boutons, couleurs et image
-                // sont posés avant sa première image, pas au rafraîchissement suivant
-                View player = byName(a, "fragment_container");
-                if (player instanceof ViewGroup) {
-                    ViewGroup g = (ViewGroup) player;
-                    boolean fresh = false;
-                    for (int i = 0; i < g.getChildCount(); i++) {
-                        View page = g.getChildAt(i);
-                        if (page.getTag(STYLED_TAG) == null) { page.setTag(STYLED_TAG, Boolean.TRUE); fresh = true; }
-                    }
-                    if (fresh) { tick.run(); return false; }
-                }
                 boolean moved = place(a) | controlsRow(a);
+                // Nouveau lecteur ou volet (la radio change de fragment avec la bande) : boutons, couleurs et image
+                // sont posés avant sa première image, pas au rafraîchissement suivant
+                boolean fresh = false;
+                for (String boxName : new String[]{"fragment_container", "fragment_container_card"}) {
+                    View box = byName(a, boxName);
+                    if (box instanceof ViewGroup) {
+                        ViewGroup g = (ViewGroup) box;
+                        for (int i = 0; i < g.getChildCount(); i++) {
+                            View page = g.getChildAt(i);
+                            if (page.getTag(STYLED_TAG) == null) { page.setTag(STYLED_TAG, Boolean.TRUE); fresh = true; }
+                        }
+                    }
+                }
+                if (fresh) {
+                    Palette.recolor(root);
+                    fixLayout(a);
+                    show(a, band);
+                    if (!moved && !draggingFav) {
+                        favsDirty = false;
+                        try { renderFavorites(a); } catch (Throwable t) { Log.w(TAG, "favoris : " + t); }
+                    } else {
+                        favsDirty = true;
+                    }
+                    return false;
+                }
                 if (band == 4) dabInfo(a);   // canal posé dès que la radio écrit le multiplex, pas au rafraîchissement suivant
                 moved |= show(a, band);
                 // Dimensions changées : on saute cette image, la suivante est juste. Jamais plus de 8 de suite : une
@@ -625,8 +859,9 @@ public final class RadioDash {
                 // sans attendre le rafraîchissement de fond (sinon l'ancienne grille s'affichait étirée)
                 if (favsDirty && !draggingFav) {
                     favsDirty = false;
-                    try { renderFavorites(a); } catch (Throwable t) { Log.w(TAG, "favoris : " + t); }
-                    return false;
+                    try {
+                        if (renderFavorites(a)) return false;
+                    } catch (Throwable t) { Log.w(TAG, "favoris : " + t); }
                 }
                 // Case de la station écoutée amenée à l'écran une fois la mise en page stable (avant, le défilement
                 // était calculé sur l'ancienne hauteur et la liste s'ouvrait décalée, première rangée coupée)
@@ -895,11 +1130,17 @@ public final class RadioDash {
 
     // ── Écran : lecteur, stations et rangée du bas ───────────────────────────
 
+    private static Panes cachedPanes;
+    private static String cachedPanesKey;
+
     /** Volets et rangée du bas à leur place (Panes) ; vrai si la mise en page change. */
     private static boolean place(Activity a) {
         View c = a.findViewById(android.R.id.content);
         if (!(c instanceof FrameLayout) || c.getWidth() <= 0 || c.getHeight() <= 0) return false;
-        FrameLayout content = (FrameLayout) c;
+        return placeAt(a, (FrameLayout) c, c.getWidth(), c.getHeight());
+    }
+
+    private static boolean placeAt(Activity a, FrameLayout content, int w, int h) {
         View app = content.getChildAt(0);
         if (app == null || !(app.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return false;
         ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) app.getLayoutParams();
@@ -907,8 +1148,15 @@ public final class RadioDash {
         boolean dialBar = !simple && shownBand(a) != 4 && Stations.favOnly(a);
         boolean fogTopLeft = !Palette.fogHidden && (!Palette.verticalDock || Palette.rightBar);
         boolean hasGear = offered(a, "btn_dab_rds_setting");
-        Panes p = Panes.of(c.getWidth(), c.getHeight(), a.getResources().getDisplayMetrics().density,
-                Palette.verticalDock ? barDp() : 0, Palette.rightBar, simple, dialBar, fogTopLeft, hasGear);
+        float dens = a.getResources().getDisplayMetrics().density;
+        int bdp = Palette.verticalDock ? barDp() : 0;
+        String pk = w + "x" + h + "|" + dens + "|" + bdp + "|" + Palette.rightBar + "|" + simple + "|" + dialBar + "|" + fogTopLeft + "|" + hasGear;
+        Panes p = pk.equals(cachedPanesKey) ? cachedPanes : null;
+        if (p == null) {
+            p = Panes.of(w, h, dens, bdp, Palette.rightBar, simple, dialBar, fogTopLeft, hasGear);
+            cachedPanes = p;
+            cachedPanesKey = pk;
+        }
         boolean moved = put(byName(a, "fragment_container"), p.player, m);
         boolean stMoved = put(byName(a, "fragment_container_card"), p.stations, m);
         if (stMoved) favsDirty = true;
@@ -1280,7 +1528,7 @@ public final class RadioDash {
      * la case de la liste, logo téléchargé ou diffusé, puis dernière image même ancienne). FM : le logo de la station.
      */
     private static void readArt(Activity a, int band, long station) {
-        String of = band + ":" + station;
+        String of = band + ":" + station + ":" + (band == 4 ? Art.slideStamp() + ":" + FmLogo.stamp() : FmLogo.stamp());
         if (of.equals(artOf)) return;
         artOf = of;
         Bitmap b = band == 4 ? Art.forPlayer(a, station) : band == 1 ? FmLogo.shown(a) : null;
@@ -1432,8 +1680,7 @@ public final class RadioDash {
      * @return true si la mise en page a changé
      */
     private static boolean controlsRow(Activity a) {
-        int id = a.getResources().getIdentifier("ll_dab_base_function", "id", a.getPackageName());
-        View v = id == 0 ? null : a.findViewById(id);
+        View v = byName(a, "ll_dab_base_function");
         if (v == null || !(v.getLayoutParams() instanceof LinearLayout.LayoutParams)) return false;
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) v.getLayoutParams();
         if (lp.leftMargin == 0 && lp.topMargin == 0 && lp.rightMargin == 0 && lp.bottomMargin == 0
@@ -1948,31 +2195,64 @@ public final class RadioDash {
     private static void watchSwipe(final Activity a) {
         final android.view.Window w = a.getWindow();
         final android.view.Window.Callback orig = w.getCallback();
-        if (orig == null || java.lang.reflect.Proxy.isProxyClass(orig.getClass())) return;
-        final float[] down = new float[2];
-        final long[] downAt = {0};
-        final boolean[] tracking = {false};
-        Object proxy = java.lang.reflect.Proxy.newProxyInstance(RadioDash.class.getClassLoader(),
-                new Class<?>[]{android.view.Window.Callback.class}, new java.lang.reflect.InvocationHandler() {
-                    @Override public Object invoke(Object p, Method m, Object[] args) throws Throwable {
-                        if ("dispatchTouchEvent".equals(m.getName()) && args != null && args.length == 1
-                                && args[0] instanceof android.view.MotionEvent) {
-                            android.view.MotionEvent e = (android.view.MotionEvent) args[0];
-                            boolean swiped = false;
-                            try { swiped = swipe(a, e, down, downAt, tracking); } catch (Throwable t) { Log.w(TAG, "glissé : " + t); }
-                            if (swiped) {
-                                android.view.MotionEvent c = android.view.MotionEvent.obtain(e);
-                                c.setAction(android.view.MotionEvent.ACTION_CANCEL);
-                                try { orig.dispatchTouchEvent(c); } finally { c.recycle(); }
-                                return true;
-                            }
-                        }
-                        try { return m.invoke(orig, args); }
-                        catch (java.lang.reflect.InvocationTargetException ex) { throw ex.getCause(); }
-                    }
-                });
-        w.setCallback((android.view.Window.Callback) proxy);
+        if (orig == null || orig instanceof SwipeWindowCallback) return;
+        w.setCallback(new SwipeWindowCallback(a, orig));
     }
+
+    /** Wrapper direct de Window.Callback (évite java.lang.reflect.Proxy sur chaque événement tactile). */
+    private static final class SwipeWindowCallback implements android.view.Window.Callback {
+        private final Activity a;
+        private final android.view.Window.Callback orig;
+        private final float[] down = new float[2];
+        private final long[] downAt = {0};
+        private final boolean[] tracking = {false};
+
+        SwipeWindowCallback(Activity a, android.view.Window.Callback orig) {
+            this.a = a;
+            this.orig = orig;
+        }
+
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+            boolean swiped = false;
+            try { swiped = swipe(a, e, down, downAt, tracking); } catch (Throwable t) { Log.w(TAG, "glissé : " + t); }
+            if (swiped) {
+                android.view.MotionEvent c = android.view.MotionEvent.obtain(e);
+                c.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                try { orig.dispatchTouchEvent(c); } finally { c.recycle(); }
+                return true;
+            }
+            return orig.dispatchTouchEvent(e);
+        }
+
+        @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) { return orig.dispatchKeyEvent(e); }
+        @Override public boolean dispatchKeyShortcutEvent(android.view.KeyEvent e) { return orig.dispatchKeyShortcutEvent(e); }
+        @Override public boolean dispatchTrackballEvent(android.view.MotionEvent e) { return orig.dispatchTrackballEvent(e); }
+        @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) { return orig.dispatchGenericMotionEvent(e); }
+        @Override public boolean dispatchPopulateAccessibilityEvent(android.view.accessibility.AccessibilityEvent e) { return orig.dispatchPopulateAccessibilityEvent(e); }
+        @Override public View onCreatePanelView(int f) { return orig.onCreatePanelView(f); }
+        @Override public boolean onCreatePanelMenu(int f, android.view.Menu m) { return orig.onCreatePanelMenu(f, m); }
+        @Override public boolean onPreparePanel(int f, View v, android.view.Menu m) { return orig.onPreparePanel(f, v, m); }
+        @Override public boolean onMenuOpened(int f, android.view.Menu m) { return orig.onMenuOpened(f, m); }
+        @Override public boolean onMenuItemSelected(int f, android.view.MenuItem i) { return orig.onMenuItemSelected(f, i); }
+        @Override public void onWindowAttributesChanged(android.view.WindowManager.LayoutParams a) { orig.onWindowAttributesChanged(a); }
+        @Override public void onContentChanged() { orig.onContentChanged(); }
+        @Override public void onWindowFocusChanged(boolean h) { orig.onWindowFocusChanged(h); }
+        @Override public void onAttachedToWindow() { orig.onAttachedToWindow(); }
+        @Override public void onDetachedFromWindow() { orig.onDetachedFromWindow(); }
+        @Override public void onPanelClosed(int f, android.view.Menu m) { orig.onPanelClosed(f, m); }
+        @Override public boolean onSearchRequested() { return orig.onSearchRequested(); }
+        @Override public boolean onSearchRequested(android.view.SearchEvent e) { return orig.onSearchRequested(e); }
+        @Override public android.view.ActionMode onWindowStartingActionMode(android.view.ActionMode.Callback c) { return orig.onWindowStartingActionMode(c); }
+        @Override public android.view.ActionMode onWindowStartingActionMode(android.view.ActionMode.Callback c, int t) { return orig.onWindowStartingActionMode(c, t); }
+        @Override public void onActionModeStarted(android.view.ActionMode m) { orig.onActionModeStarted(m); }
+        @Override public void onActionModeFinished(android.view.ActionMode m) { orig.onActionModeFinished(m); }
+        @Override public void onProvideKeyboardShortcuts(java.util.List<android.view.KeyboardShortcutGroup> data, android.view.Menu menu, int deviceId) {
+            orig.onProvideKeyboardShortcuts(data, menu, deviceId);
+        }
+        @Override public void onPointerCaptureChanged(boolean hasCapture) { orig.onPointerCaptureChanged(hasCapture); }
+    }
+
+    private static final int[] insidePos = new int[2];
 
     private static boolean swipe(Activity a, android.view.MotionEvent e, float[] down, long[] downAt, boolean[] tracking) {
         switch (e.getActionMasked()) {
@@ -2001,10 +2281,9 @@ public final class RadioDash {
 
     private static boolean inside(View v, android.view.MotionEvent e) {
         if (v == null || !v.isShown() || v.getWidth() == 0) return false;
-        int[] p = new int[2];
-        v.getLocationOnScreen(p);
+        v.getLocationOnScreen(insidePos);
         float x = e.getRawX(), y = e.getRawY();
-        return x >= p[0] && y >= p[1] && x < p[0] + v.getWidth() && y < p[1] + v.getHeight();
+        return x >= insidePos[0] && y >= insidePos[1] && x < insidePos[0] + v.getWidth() && y < insidePos[1] + v.getHeight();
     }
 
     // ── Volet des stations : favoris ou toutes les stations ──────────────────
@@ -2025,6 +2304,8 @@ public final class RadioDash {
      * de la ScrollView elle-même pouvaient laisser la liste à moitié défilée), sauf si le doigt touche l'écran.
      * Changement de station : défilement minimal, en douceur.
      */
+    private static int scrollSettled;
+
     private static void scrollToSelected() {
         ScrollView sv = scrollRef.get();
         if (sv == null || !sv.isAttachedToWindow() || sv.getHeight() <= 0) return;
@@ -2032,11 +2313,18 @@ public final class RadioDash {
         if (sel != null && (sel.getParent() == null || ((View) sel.getParent()).getParent() != sv)) sel = null;
         int h = sv.getHeight() - sv.getPaddingTop() - sv.getPaddingBottom();
         long now = android.os.SystemClock.uptimeMillis();
-        if (now < followUntil && lastTouch < followUntil - 2500) {
+        if (now < followUntil && lastTouch < followUntil - 1000) {
             scrollPending = false;
             int target = sel != null && sel.getHeight() > 0 && sel.getBottom() > h ? sel.getBottom() - h : 0;
-            if (Math.abs(sv.getScrollY() - target) > 1) sv.scrollTo(0, target);
-            sv.postInvalidateDelayed(300);   // une image stable de plus, jusqu'à la fin de la fenêtre
+            if (Math.abs(sv.getScrollY() - target) > 1) {
+                sv.scrollTo(0, target);
+                scrollSettled = 0;
+                sv.postInvalidateDelayed(120);
+            } else if (++scrollSettled < 2) {
+                sv.postInvalidateDelayed(250);
+            } else {
+                followUntil = 0;
+            }
             return;
         }
         if (!scrollPending || sel == null || sel.getHeight() <= 0) return;
@@ -2046,37 +2334,45 @@ public final class RadioDash {
         else if (sel.getBottom() > y + h) sv.smoothScrollTo(0, sel.getBottom() - h);
     }
 
+    private static final int GRID_STRUCT_TAG = 0x7f7a0031;
+    private static final int TILE_ID_TAG = 0x7f7a0032;
+    private static final int TILE_OWNS_TAG = 0x7f7a0033;
+    private static final int[] dragPos = new int[2], dragScrollPos = new int[2];
+    private static int dragGen;
+
     /**
      * Volet des stations (conteneur android:tag="rd_favs_grid") : les favoris de la bande en cours, ou toutes ses stations,
      * chacune avec son logo et son nom (Tile). Toucher une case accorde la station. Dans « Toutes », le coin de l'étoile, et
      * lui seul, ajoute ou retire le favori ; les cases des favoris n'ont pas d'étoile (elle est sur le lecteur).
+     * @return true si la grille a été reconstruite (l'image attend la nouvelle mise en page)
      */
-    private static void renderFavorites(final Activity a) throws Exception {
-        if (draggingFav) { favsDirty = true; return; }
+    private static boolean renderFavorites(final Activity a) throws Exception {
+        if (draggingFav) { favsDirty = true; return false; }
         View root = a.getWindow().getDecorView().findViewWithTag("rd_favs_grid");
-        if (!(root instanceof LinearLayout)) return;
+        if (!(root instanceof LinearLayout)) return false;
         LinearLayout grid = (LinearLayout) root;
-        if (grid.getWidth() <= 0) { main.postDelayed(tick, 250); return; }   // pas encore mis en page
+        if (grid.getWidth() <= 0) { favsDirty = true; main.postDelayed(tick, 250); return false; }   // pas encore mis en page
         // Volet pas encore à sa place (Panes) : on attend sa largeur finale, sinon les colonnes changeraient aussitôt
         View favCard = byName(a, "fragment_container_card");
         if (favCard != null && favCard.getLayoutParams() != null
                 && ((favCard.getLayoutParams().width > 0 && favCard.getWidth() != favCard.getLayoutParams().width)
                 || (favCard.getLayoutParams().height > 0 && favCard.getHeight() != favCard.getLayoutParams().height))) {
+            favsDirty = true;
             main.postDelayed(tick, 50);
-            return;
+            return false;
         }
         final Object storage = storage(a);
-        if (storage == null) return;
+        if (storage == null) return false;
         int shown = shownBand(a);
         final int band = shown < 0 ? 1 : shown;
         final boolean dab = band == 4;
         final boolean favOnly = Stations.favOnly(a);
-        List<?> favs = Stations.favorites(a, storage, band);
         // Favoris FM : une case par favori, avec la fréquence, le nom et le logo de sa station ici (Follow, MG4Radio #33)
         final List<Follow.Fm> own = band == 1 && favOnly ? Stations.fmFavorites(a, storage) : null;
+        List<?> favs = own != null ? null : Stations.favorites(a, storage, band);
         List<Object> list;
         if (own != null) {
-            list = new ArrayList<>();
+            list = new ArrayList<>(own.size());
             for (Follow.Fm f : own) list.add(Stations.station(a, f));
         } else list = favOnly ? (favs == null ? new ArrayList<Object>() : new ArrayList<Object>(favs)) : Stations.all(a, storage, band);
         // Colonnes et rangées visibles : jusqu'à 8 stations, 2 rangées de 4 grandes cases (MG4Radio #21)
@@ -2087,11 +2383,44 @@ public final class RadioDash {
         if (dab && !hasService(list, curDab)) curDab = Stations.tileSid(storage, callQuiet(storage, "getCurrentDabStation"));
         int curFm = dab ? -1 : currentFmChannel(storage, band == 0 ? 0 : 1);
         boolean noStations = list.isEmpty() && (!favOnly || Stations.all(a, storage, band).isEmpty());
-        String key = band + "|" + favOnly + "|" + noStations + "|" + signature(list, dab) + "|" + signature(favs, dab) + "|" + curDab + "|" + curFm
+        String favSig = own != null ? "-" : signature(favs, dab);
+        String structKey = band + "|" + favOnly + "|" + noStations + "|" + signature(list, dab) + "|" + favSig
                 + "|" + grid.getWidth() + "x" + visible + (dab ? "|" + artStamp(a, list) : "|" + rdsStamp(a, list, own))
                 + "|" + Stations.favoriteOrderStamp(a, band) + "|" + Palette.isLight();   // ordre des favoris et fond des logos
-        if (key.equals(grid.getContentDescription())) return;   // rien n'a changé
+        String key = structKey + "|" + curDab + "|" + curFm;
+        if (key.equals(grid.getContentDescription())) return false;   // rien n'a changé
+        // Voie rapide : seule la station sélectionnée a changé (appui sur une case ou molette) → mise à jour sur place sans removeAllViews
+        if (!list.isEmpty() && structKey.equals(grid.getTag(GRID_STRUCT_TAG)) && grid.getChildCount() > 0 && favOnly) {
+            grid.setContentDescription(key);
+            long wanted = dab ? curDab : curFm;
+            View selectedRow = null;
+            for (int r = 0; r < grid.getChildCount(); r++) {
+                View rowView = grid.getChildAt(r);
+                if (!(rowView instanceof ViewGroup)) continue;
+                ViewGroup rowGroup = (ViewGroup) rowView;
+                for (int c = 0; c < rowGroup.getChildCount(); c++) {
+                    View cell = rowGroup.getChildAt(c);
+                    if (!(cell instanceof ViewGroup) || ((ViewGroup) cell).getChildCount() == 0) continue;
+                    View tv = ((ViewGroup) cell).getChildAt(0);
+                    if (!(tv instanceof Tile)) continue;
+                    Object tid = tv.getTag(TILE_ID_TAG);
+                    boolean ownsTile = !Boolean.FALSE.equals(tv.getTag(TILE_OWNS_TAG));
+                    boolean sel = tid instanceof Long && ((Long) tid).longValue() == wanted && ownsTile;
+                    ((Tile) tv).setPlaying(sel);
+                    if (sel) selectedRow = rowView;
+                }
+            }
+            String now = band + ":" + curDab + ":" + curFm + ":" + favOnly;
+            selectedRowRef = new java.lang.ref.WeakReference<>(selectedRow);
+            if (scroll instanceof ScrollView && selectedRow != null && !now.equals(scrolledFor)) {
+                scrolledFor = now;
+                scrollPending = true;
+                grid.invalidate();
+            }
+            return false;
+        }
         grid.setContentDescription(key);
+        grid.setTag(GRID_STRUCT_TAG, structKey);
         grid.removeAllViews();
         if (list.isEmpty()) {
             // Premier démarrage : la radio ne connaît encore aucune station, on dit où les chercher
@@ -2101,7 +2430,7 @@ public final class RadioDash {
             empty.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);   // deux lignes de même longueur, pas un mot seul
             empty.setPadding(dp(a, 120), 0, dp(a, 120), 0);
             grid.addView(empty, new LinearLayout.LayoutParams(-1, Math.max(dp(a, 120), visible)));
-            return;
+            return true;
         }
         java.util.Set<String> favKeys = new java.util.HashSet<>();
         if (favs != null) for (Object f : favs) favKeys.add(String.valueOf(callQuiet(f, dab ? "getServiceId" : "getChannelNumber")));
@@ -2139,22 +2468,50 @@ public final class RadioDash {
             String label, freq = "", unit = "";
             Bitmap image;
             final int amCh;
+            final long tileId;
+            final boolean ownsTile;
+            final Tile[] tileHolder = new Tile[1];
+            boolean needFmAsync = false;
+            int fmAsyncCh = 0, fmAsyncPi = 0;
+            boolean fmAsyncOther = false;
             if (dab) {
                 long id = ((Number) call(st, "getServiceId")).longValue();
+                tileId = id;
+                ownsTile = true;
                 selected = id == curDab;
                 label = Stations.dabLabel(st);
                 // Logo (celui de la FM, sinon celui que la station diffuse), sinon la dernière image du diaporama, sinon ses initiales
                 Stations.label(st);   // le nom relie la station à son logo FM quand son code DAB+ diffère
-                image = Art.forTile(a, id);
+                Art.setAsyncTileCallback(new Art.TileReady() {
+                    @Override public void onReady(Bitmap b, boolean isLogo) {
+                        Tile t = tileHolder[0];
+                        if (t != null && t.isAttachedToWindow() && b != null && !b.isRecycled()) {
+                            t.setImage(b, isLogo);
+                        }
+                    }
+                });
+                try {
+                    image = Art.forTile(a, id);
+                } finally {
+                    Art.setAsyncTileCallback(null);
+                }
                 logo = image != null && Art.isLogo(image);
                 if (label.trim().isEmpty()) label = "DAB+";
                 amCh = -1;
             } else {
                 int ch = ((Number) call(st, "getChannelNumber")).intValue();
-                selected = ch == curFm && (mine == null || Follow.owns(own, i));
+                tileId = ch;
+                ownsTile = mine == null || Follow.owns(own, i);
+                selected = ch == curFm && ownsTile;
                 label = mine != null ? Stations.name(a, mine) : Stations.name(a, st);
-                image = mine != null && mine.other ? null : FmLogo.forChannel(a, ch);
-                if (image == null && mine != null && mine.pi > 0) image = FmLogo.forCode(a, mine.pi);
+                image = mine != null && mine.other ? null : FmLogo.forChannelCached(a, ch);
+                if (image == null && mine != null && mine.pi > 0) image = FmLogo.forCodeCached(a, mine.pi);
+                if (image == null && FmLogo.hasFmLogo(a, ch, mine != null ? mine.pi : 0, mine != null && mine.other)) {
+                    needFmAsync = true;
+                    fmAsyncCh = ch;
+                    fmAsyncPi = mine != null ? mine.pi : 0;
+                    fmAsyncOther = mine != null && mine.other;
+                }
                 logo = true;
                 freq = Names.frequency(ch, ch < 30000);
                 unit = Names.unit(ch < 30000);
@@ -2163,7 +2520,17 @@ public final class RadioDash {
             final boolean on = mine != null || favKeys.contains(String.valueOf(callQuiet(st, dab ? "getServiceId" : "getChannelNumber")));
             FrameLayout cell = new FrameLayout(a);
             String shownLabel = !dab && band == 0 && amCh > 0 && !Stations.amName(a, amCh).isEmpty() ? label : Names.pretty(label);
-            Tile tile = new Tile(a, look, image, logo, shownLabel, freq, unit, selected, !favOnly, on);
+            final Tile tile = new Tile(a, look, image, logo, shownLabel, freq, unit, selected, !favOnly, on);
+            tile.setTag(TILE_ID_TAG, tileId);
+            tile.setTag(TILE_OWNS_TAG, ownsTile);
+            tileHolder[0] = tile;
+            if (needFmAsync) {
+                FmLogo.decodeFmAsync(a, fmAsyncCh, fmAsyncPi, fmAsyncOther, new FmLogo.Ready() {
+                    @Override public void onReady(Bitmap b) {
+                        if (tile.isAttachedToWindow() && b != null && !b.isRecycled()) tile.setImage(b, true);
+                    }
+                });
+            }
             tile.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (scan != null) scan.stop(false, "station choisie");
@@ -2180,6 +2547,7 @@ public final class RadioDash {
                         boolean started = v.startDragAndDrop(cd, new View.DragShadowBuilder(v), Integer.valueOf(idx), 0);
                         if (started) {
                             draggingFav = true;
+                            dragGen++;
                             v.setAlpha(0.35f);
                         }
                         return started;
@@ -2200,10 +2568,9 @@ public final class RadioDash {
                                 return true;
                             case android.view.DragEvent.ACTION_DRAG_LOCATION:
                                 if (scrollRefLocal instanceof ScrollView) {
-                                    int[] pos = new int[2], spos = new int[2];
-                                    v.getLocationOnScreen(pos);
-                                    scrollRefLocal.getLocationOnScreen(spos);
-                                    float y = pos[1] + e.getY() - spos[1];
+                                    v.getLocationOnScreen(dragPos);
+                                    scrollRefLocal.getLocationOnScreen(dragScrollPos);
+                                    float y = dragPos[1] + e.getY() - dragScrollPos[1];
                                     int edge = dp(a, 72);
                                     if (y < edge) ((ScrollView) scrollRefLocal).scrollBy(0, -dp(a, 12));
                                     else if (y > scrollRefLocal.getHeight() - edge) ((ScrollView) scrollRefLocal).scrollBy(0, dp(a, 12));
@@ -2226,8 +2593,10 @@ public final class RadioDash {
                                 v.setScaleY(1f);
                                 if (favsDirty) {
                                     favsDirty = false;
+                                    final int gen = dragGen;
                                     main.post(new Runnable() {
                                         @Override public void run() {
+                                            if (gen != dragGen) return;
                                             try { renderFavorites(a); } catch (Throwable ignored) {}
                                         }
                                     });
@@ -2269,7 +2638,8 @@ public final class RadioDash {
             if (!context.equals(scrolledContext)) {
                 scrolledContext = context;
                 scrolledFor = now;
-                followUntil = android.os.SystemClock.uptimeMillis() + 2500;
+                scrollSettled = 0;
+                followUntil = android.os.SystemClock.uptimeMillis() + 1000;
                 grid.invalidate();
             } else if (selectedRow != null && !now.equals(scrolledFor)) {
                 scrolledFor = now;
@@ -2277,6 +2647,7 @@ public final class RadioDash {
                 grid.invalidate();
             }
         }
+        return true;
     }
 
     /** Empreinte des images DAB+ des cases : redessine quand un logo arrive, qu'une image arrive ou qu'elle a 5 minutes. */
@@ -2420,25 +2791,37 @@ public final class RadioDash {
         return sb.toString();
     }
 
+    private static volatile Method cachedDabTune, cachedFmTune;
+
     private static void tune(Object station, boolean dab) {
         try {
+            if (current != null) BottomRow.cancelTuner(current);
             Object rm = radioManager;
             if (rm == null) { Log.w(TAG, "service radio non lié"); return; }
-            for (Method m : rm.getClass().getMethods()) {
-                if (m.getName().equals(dab ? "dabTune" : "tune") && m.getParameterTypes().length == 1) {
-                    m.invoke(rm, station);
-                    Log.i(TAG, "favori accordé (" + (dab ? "DAB" : "FM") + ")");
-                    break;
+            Method tm = dab ? cachedDabTune : cachedFmTune;
+            if (tm == null || !tm.getDeclaringClass().isInstance(rm)) {
+                for (Method m : rm.getClass().getMethods()) {
+                    if (m.getName().equals(dab ? "dabTune" : "tune") && m.getParameterTypes().length == 1) {
+                        tm = m;
+                        if (dab) cachedDabTune = m; else cachedFmTune = m;
+                        break;
+                    }
                 }
             }
+            if (tm != null) {
+                tm.invoke(rm, station);
+                Log.i(TAG, "favori accordé (" + (dab ? "DAB" : "FM") + ")");
+            }
             if (current != null) {
+                favsDirty = true;
                 main.postDelayed(new Runnable() {
                     @Override public void run() {
-                        if (current != null && resumed) current.getWindow().getDecorView().invalidate();
+                        if (current != null && resumed) {
+                            favsDirty = true;
+                            current.getWindow().getDecorView().invalidate();
+                        }
                     }
                 }, 150);
-                main.postDelayed(tick, 400);
-                main.postDelayed(tick, 750);
             }
         } catch (Throwable t) {
             Log.w(TAG, "accord favori : " + t);
@@ -2466,17 +2849,13 @@ public final class RadioDash {
 
     private static Object storage(Context c) {
         try {
-            if (storageInstance == null) {
-                Class<?> cls = Class.forName("com.saicmotor.radio.model.RadioStorage");
-                storageInstance = cls.getMethod("getInstance", Context.class);
-            }
-            return storageInstance.invoke(null, c.getApplicationContext());
+            Class<?> cls = Reflect.cls("com.saicmotor.radio.model.RadioStorage");
+            Method m = Reflect.method(cls, "getInstance", Context.class);
+            return m == null ? null : m.invoke(null, c.getApplicationContext());
         } catch (Throwable t) {
             return null;
         }
     }
-
-    private static java.lang.reflect.Method storageInstance;
 
     private static long currentDabServiceId(Context c) {
         try {
@@ -2534,24 +2913,18 @@ public final class RadioDash {
 
     /** Id de la radio par son nom (0 si la radio ne l'a pas), gardé en cache. */
     private static int idOf(Activity a, String name) {
-        Integer id = ids.get(name);
-        if (id == null) { id = a.getResources().getIdentifier(name, "id", a.getPackageName()); ids.put(name, id); }
-        return id;
+        return Reflect.id(a, name, "id");
     }
-    private static final java.util.Map<String, Integer> ids = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Méthode sans argument de la radio, par réflexion ; la recherche (getMethod) est gardée en cache, appelée à chaque image. */
     private static Object call(Object target, String name) throws Exception {
-        Class<?> c = target.getClass();
-        String key = c.getName() + '#' + name;
-        java.lang.reflect.Method m = methods.get(key);
-        if (m == null) { m = c.getMethod(name); methods.put(key, m); }
+        Method m = Reflect.method(target.getClass(), name);
+        if (m == null) throw new NoSuchMethodException(name);
         return m.invoke(target);
     }
-    private static final java.util.Map<String, java.lang.reflect.Method> methods = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static Object callQuiet(Object target, String name) {
-        try { return call(target, name); } catch (Throwable t) { return null; }
+        return Reflect.call(target, name);
     }
 
     private static GradientDrawable panel(Context c, int fill, int radiusDp, int stroke) {

@@ -100,6 +100,37 @@ public final class FmLogo {
         };
     }
 
+    /** Ensemble O(1) des bitmaps de logos téléchargés (références faibles : libérés avec le Bitmap). */
+    private static final java.util.WeakHashMap<Bitmap, Boolean> logoBitmaps = new java.util.WeakHashMap<>();
+
+    private static void putMemory(String key, Bitmap b) {
+        if (b == null) return;
+        synchronized (logoBitmaps) { logoBitmaps.put(b, Boolean.TRUE); }
+        Run.memory.put(key, b);
+    }
+
+    /** Précharge index, noms, écoutes, liste du dossier cache et pays hors fil principal dès onCreate. */
+    static void prewarm(Context ctx) {
+        if (ctx == null) return;
+        final Context c = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        Art.IO.execute(new Runnable() {
+            @Override public void run() { prewarmSync(c); }
+        });
+    }
+
+    /** Variante synchrone (appelée depuis un fil IO). */
+    static void prewarmSync(Context c) {
+        if (c == null) return;
+        try {
+            init(c);
+            country(c);
+            synchronized (FmLogo.class) { index(c); }
+            synchronized (FmLogo.class) { names(c); }
+            synchronized (FmLogo.class) { heardAt(c); }
+            onDisk(c, "");
+        } catch (Throwable ignored) {}
+    }
+
     /** Station suivie : fréquence (kHz) et PI vus en dernier, numéro de recherche (une réponse d'avant est jetée). */
     private static int wantKhz, wantPi;
     private static int generation;
@@ -121,8 +152,8 @@ public final class FmLogo {
         try {
             init(c);
             if (info == null) return;
-            Object f = info.getClass().getMethod("getFrequency").invoke(info);
-            Object pi = info.getClass().getMethod("getPiCode").invoke(info);
+            Object f = Reflect.call(info, "getFrequency");
+            Object pi = Reflect.call(info, "getPiCode");
             if (f instanceof Number && pi instanceof Number && rds(c, ((Number) f).intValue(), ((Number) pi).intValue()))
                 named(c, khz(((Number) f).intValue()), ((Number) pi).intValue(), psOf(info));
         } catch (Throwable t) {
@@ -139,7 +170,7 @@ public final class FmLogo {
         try {
             heardKhz = 0;
             if (info == null) return;
-            Object f = info.getClass().getMethod("getFrequency").invoke(info);
+            Object f = Reflect.call(info, "getFrequency");
             if (!(f instanceof Number)) return;
             int khz = khz(((Number) f).intValue());
             if (khz <= 0) return;
@@ -162,14 +193,18 @@ public final class FmLogo {
         return sameName(n, name);
     }
 
+    private static final Pattern NON_ALNUM = Pattern.compile("[^\\p{L}\\p{N}]");
+    private static final Pattern KEY_PATTERN = Pattern.compile("[A-Z]{2}_[0-9A-F]{4}");
+    private static final Pattern ISO_PATTERN = Pattern.compile("[A-Z]{2}");
+
     static boolean sameName(String a, String b) {
         if (a == null || b == null) return false;
-        String x = a.replaceAll("[^\\p{L}\\p{N}]", "").toUpperCase(Locale.ROOT), y = b.replaceAll("[^\\p{L}\\p{N}]", "").toUpperCase(Locale.ROOT);
+        String x = NON_ALNUM.matcher(a).replaceAll("").toUpperCase(Locale.ROOT), y = NON_ALNUM.matcher(b).replaceAll("").toUpperCase(Locale.ROOT);
         return !x.isEmpty() && x.equals(y);
     }
 
     private static String psOf(Object info) throws Exception {
-        Object ps = info.getClass().getMethod("getPsName").invoke(info);
+        Object ps = Reflect.call(info, "getPsName");
         return ps instanceof char[] ? Rds.decode(new String((char[]) ps)).replace('\0', ' ').trim() : ps == null ? "" : ps.toString().trim();
     }
 
@@ -262,7 +297,7 @@ public final class FmLogo {
                 String key = cacheKey(cc, e.getValue());
                 changed |= !key.equals(m.put(e.getKey(), key));
             }
-            if (changed) { writeIndex(c, m); stamp++; }
+            if (changed) { writeIndex(c, m); stamp.incrementAndGet(); }
             heardAt(c, codes.keySet(), nowMin);
         }
     }
@@ -287,7 +322,9 @@ public final class FmLogo {
             // Station déjà identifiée mais encore sans logo (téléchargement raté, logo ajouté depuis) : nouvel essai
             // sans attendre le tuner, qui ne renvoie pas toujours le code en revenant sur une fréquence.
             if (tuned && known == null) {
-                final int pi = piOf(index(svc).get(khz));
+                String key;
+                synchronized (FmLogo.class) { key = index(svc).get(khz); }
+                final int pi = piOf(key);
                 final int k = khz;
                 final Context app = svc;
                 if (pi > 0) Run.main.post(new Runnable() {
@@ -317,6 +354,20 @@ public final class FmLogo {
                     new android.database.ContentObserver(Run.main) {
                         @Override public void onChange(boolean self) { checkClear(c); }
                     });
+            c.getContentResolver().registerContentObserver(Settings.Global.getUriFor(COUNTRY_KEY), false,
+                    new android.database.ContentObserver(Run.main) {
+                        @Override public void onChange(boolean self) {
+                            synchronized (countryLock) {
+                                cachedCountry = null;
+                                countryGen++;
+                            }
+                        }
+                    });
+            synchronized (countryLock) {
+                countryObserved = true;
+                cachedCountry = null;
+                countryGen++;
+            }
             Run.main.post(new Runnable() { @Override public void run() { checkClear(c); } });
         } catch (Throwable t) { Log.w(TAG, "logo FM (réglages) : " + t); }
     }
@@ -331,12 +382,12 @@ public final class FmLogo {
             Run.net.execute(new Runnable() {
                 @Override public void run() {
                     wipe(dir(c));
-                    synchronized (FmLogo.class) { index = new HashMap<>(); names = new HashMap<>(); }
+                    synchronized (FmLogo.class) { index = new HashMap<>(); names = new HashMap<>(); namesByBrand = null; }
                     Run.memory.evictAll();
                     synchronized (askedSids) { askedSids.clear(); }
                     try (FileOutputStream o = new FileOutputStream(done)) { o.write(asked.trim().getBytes(StandardCharsets.UTF_8)); }
                     catch (Throwable t) { Log.w(TAG, "logo FM (effacement) : " + t); }
-                    stamp++;
+                    stamp.incrementAndGet();
                     publishCache(c);
                     Run.main.post(new Runnable() {
                         @Override public void run() {
@@ -419,7 +470,7 @@ public final class FmLogo {
             File f = new File(dir(c), key + ".png");
             if (f.isFile()) {
                 b = BitmapFactory.decodeFile(f.getPath());
-                if (b != null) Run.memory.put(key, b);
+                if (b != null) putMemory(key, b);
             }
         }
         // Cette fréquence portait une autre station (autre région) : son logo ne reste pas affiché. Le code de la
@@ -454,8 +505,8 @@ public final class FmLogo {
                     final Bitmap bmp = png == null ? null : square(decode(png));
                     if (bmp == null) return;
                     store(c, key, bmp, miss);
-                    Run.memory.put(key, bmp);
-                    stamp++;
+                    putMemory(key, bmp);
+                    stamp.incrementAndGet();
                     Run.main.post(new Runnable() { @Override public void run() { if (fresh(gen, generation)) show(gen, khz, bmp); } });
                 }
             });
@@ -473,8 +524,8 @@ public final class FmLogo {
                 store(c, key, bmp, miss);
                 note(c, khz, pi, bmp == null ? "none" : "ok");
                 if (bmp == null) { Log.i(TAG, "logo FM " + key + " : aucun"); return; }
-                Run.memory.put(key, bmp);
-                stamp++;
+                putMemory(key, bmp);
+                stamp.incrementAndGet();
                 final Bitmap fb = bmp;
                 Run.main.post(new Runnable() { @Override public void run() { show(gen, khz, fb); } });
             }
@@ -550,8 +601,24 @@ public final class FmLogo {
             Bitmap b = Run.memory.get(key);
             if (b != null) return b;
             b = BitmapFactory.decodeFile(new File(dir(c), key + ".png").getPath());
-            if (b != null) Run.memory.put(key, b);
+            if (b != null) putMemory(key, b);
             return b;
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Variante mémoire seule (0 décodage disque sur le fil UI). */
+    static Bitmap forSidCached(Context c, long sid) {
+        try {
+            String key = sidKey(c, sid);
+            return key == null ? null : Run.memory.get(key);
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Variante mémoire seule pour le logo du réseau (0 décodage disque sur le fil UI). */
+    static Bitmap forNetworkCached(Context c, long sid) {
+        try {
+            String key = country(c) == null ? null : networkLink(c, sid);
+            return key == null ? null : Run.memory.get(key);
         } catch (Throwable t) { return null; }
     }
 
@@ -587,10 +654,20 @@ public final class FmLogo {
      * qu'ils aient été écoutés en FM.
      */
     private static final Map<String, String> MEASURED = new HashMap<>();
+    private static final Map<String, Set<String>> MEASURED_BY_BRAND = new HashMap<>();
     static {
         String[] m = {"F211", "RTL", "F215", "RTL2", "F216", "RMC", "F217", "FUN RADIO", "F21D", "OUI FM", "F220", "NRJ",
                 "F221", "RADIO CLASSIQUE", "F224", "CHERIE FM", "F225", "M RADIO", "F2E2", "EUROPE 2"};
-        for (int i = 0; i < m.length; i += 2) MEASURED.put("FR_" + m[i], m[i + 1]);
+        for (int i = 0; i < m.length; i += 2) {
+            String key = "FR_" + m[i], val = m[i + 1];
+            MEASURED.put(key, val);
+            String b = brand(val);
+            if (!b.isEmpty()) {
+                Set<String> ks = MEASURED_BY_BRAND.get(b);
+                if (ks == null) MEASURED_BY_BRAND.put(b, ks = new HashSet<>());
+                ks.add(key);
+            }
+        }
     }
 
     /** Une station DAB+ vue (liste des stations, station écoutée) : les marques qui la relient à la FM. */
@@ -653,7 +730,7 @@ public final class FmLogo {
 
     /** Stations FM dont le nom est connu, et leurs logos déjà cherchés par marque ; refait quand le cache ou un nom change, et toutes les minutes. */
     private static final class Links {
-        final int of = stamp;
+        final int of = stamp.get();
         final long at = android.os.SystemClock.elapsedRealtime();
         /** Entrée du cache → nom : celui que la voiture a reçu, sinon celui relevé (MEASURED). */
         final Map<String, String> names;
@@ -700,7 +777,7 @@ public final class FmLogo {
     private static Links links(Context c) {
         Links l = links;
         long now = android.os.SystemClock.elapsedRealtime();
-        if (l == null || l.of != stamp || now - l.at > LINK_TTL_MS || now < l.at) links = l = new Links(c);
+        if (l == null || l.of != stamp.get() || now - l.at > LINK_TTL_MS || now < l.at) links = l = new Links(c);
         return l;
     }
 
@@ -809,6 +886,11 @@ public final class FmLogo {
         // Fréquence sans code connu (aucun RDS reçu, comme NRJ 100.3 dans un parking couvert) : le nom d'une station connue
         // ailleurs n'est pas le sien non plus, tant que le tuner ne l'a pas donné pour elle
         if (b.isEmpty() || fmNames == null) return false;
+        Set<String> indexed = fmNames == MEASURED ? MEASURED_BY_BRAND.get(b)
+                : fmNames == names ? namesByBrand(fmNames).get(b) : null;
+        if (fmNames == MEASURED || fmNames == names) {
+            return indexed != null && !indexed.isEmpty() && (key == null || !indexed.contains(key));
+        }
         boolean other = false;
         for (Map.Entry<String, String> e : fmNames.entrySet()) {
             if (!b.equals(brand(e.getValue()))) continue;
@@ -816,6 +898,22 @@ public final class FmLogo {
             other = true;
         }
         return other;
+    }
+
+    private static Map<String, Set<String>> namesByBrand;
+    private static Map<String, Set<String>> namesByBrand(Map<String, String> fmNames) {
+        if (namesByBrand == null) {
+            Map<String, Set<String>> m = new HashMap<>();
+            for (Map.Entry<String, String> e : fmNames.entrySet()) {
+                String b = brand(e.getValue());
+                if (b.isEmpty()) continue;
+                Set<String> ks = m.get(b);
+                if (ks == null) m.put(b, ks = new HashSet<>());
+                ks.add(e.getKey());
+            }
+            namesByBrand = m;
+        }
+        return namesByBrand;
     }
 
     /** Entrée du cache → nom RDS reçu avec ce code PI ; "" : perdu par une version d'avant la 1.6.6. Fichier « names ». */
@@ -838,7 +936,7 @@ public final class FmLogo {
     }
 
     private static synchronized Map<String, String> names(Context c) {
-        if (names == null) names = parseNames(readText(new File(dir(c), "names")));
+        if (names == null) { names = parseNames(readText(new File(dir(c), "names"))); namesByBrand = null; }
         return names;
     }
 
@@ -848,7 +946,7 @@ public final class FmLogo {
             int eq = line.indexOf('=');
             if (eq <= 0) continue;
             String key = line.substring(0, eq).trim();
-            if (key.matches("[A-Z]{2}_[0-9A-F]{4}")) m.put(key, line.substring(eq + 1).trim());
+            if (KEY_PATTERN.matcher(key).matches()) m.put(key, line.substring(eq + 1).trim());
         }
         return m;
     }
@@ -907,7 +1005,8 @@ public final class FmLogo {
     /** En DAB+, une quinzaine de noms arrivent ensemble : ils sont écrits en une fois. */
     private static void keepName(final Context c, String key, String name) {
         names(c).put(key, name);
-        stamp++;   // les liens DAB+ sont refaits
+        namesByBrand = null;
+        stamp.incrementAndGet();   // les liens DAB+ sont refaits
         if (savingNames) return;
         savingNames = true;
         Run.main.postDelayed(new Runnable() { @Override public void run() { writeNames(c); } }, SETTLE_MS);
@@ -922,24 +1021,28 @@ public final class FmLogo {
         } catch (Throwable t) { Log.w(TAG, "logo FM (noms) : " + t); }
     }
 
-    /** Présence du fichier, retenue jusqu'au prochain changement du cache : pas d'accès disque à chaque rafraîchissement. */
+    /** Présence du fichier, retenue par un seul list() du dossier jusqu'au prochain changement du cache. */
     private static boolean onDisk(Context c, String key) {
-        synchronized (seen) {
-            if (seenStamp != stamp) { seen.clear(); seenStamp = stamp; }
-            Boolean known = seen.get(key);
-            if (known != null) return known;
-            boolean there = new File(dir(c), key + ".png").isFile();
-            seen.put(key, there);
-            return there;
+        synchronized (diskPngs) {
+            int cur = stamp.get();
+            if (seenStamp != cur) {
+                diskPngs.clear();
+                String[] list = dir(c).list();
+                if (list != null) for (String name : list) {
+                    if (name.endsWith(".png")) diskPngs.add(name.substring(0, name.length() - 4));
+                }
+                seenStamp = cur;
+            }
+            return !key.isEmpty() && diskPngs.contains(key);
         }
     }
-    private static final Map<String, Boolean> seen = new HashMap<>();
+    private static final Set<String> diskPngs = new HashSet<>();
     private static int seenStamp = -1;
 
     /** Vrai si cette image est un logo téléchargé (fond transparent), pas une image diffusée par la station. */
     static boolean isLogo(Bitmap b) {
         if (b == null) return false;
-        try { return Run.memory.snapshot().containsValue(b); } catch (Throwable t) { return false; }
+        synchronized (logoBitmaps) { return logoBitmaps.containsKey(b); }
     }
 
     /**
@@ -1005,8 +1108,8 @@ public final class FmLogo {
         if (bmp == null && netError) return false;
         store(c, key, bmp, miss);
         if (bmp == null) return false;
-        Run.memory.put(key, bmp);
-        stamp++;
+        putMemory(key, bmp);
+        stamp.incrementAndGet();
         return true;
     }
 
@@ -1044,17 +1147,71 @@ public final class FmLogo {
         } catch (Throwable t) { return null; }
     }
 
+    interface Ready { void onReady(Bitmap b); }
+
+    /** Variante mémoire seule (0 décodage disque sur le fil UI). */
+    static Bitmap forChannelCached(Context c, int channel) {
+        try {
+            String key;
+            synchronized (FmLogo.class) { key = index(c).get(khz(channel)); }
+            return key == null ? null : Run.memory.get(key);
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Variante mémoire seule (0 décodage disque sur le fil UI). */
+    static Bitmap forCodeCached(Context c, int pi) {
+        try {
+            String cc = country(c);
+            return cc == null || !validPi(pi) ? null : Run.memory.get(cacheKey(cc, pi));
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Vrai si le logo de cette station FM est sur disque (décodage asynchrone utile). */
+    static boolean hasFmLogo(Context c, int ch, int pi, boolean other) {
+        try {
+            if (!other) {
+                String key;
+                synchronized (FmLogo.class) { key = index(c).get(khz(ch)); }
+                if (key != null && (Run.memory.get(key) != null || onDisk(c, key))) return true;
+            }
+            if (pi > 0) {
+                String cc = country(c);
+                if (cc != null && validPi(pi)) {
+                    String key = cacheKey(cc, pi);
+                    return Run.memory.get(key) != null || onDisk(c, key);
+                }
+            }
+            return false;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** Décode un logo FM hors fil principal puis appelle cb sur le fil principal. */
+    static void decodeFmAsync(final Context c, final int ch, final int pi, final boolean other, final Ready cb) {
+        if (c == null || cb == null) return;
+        final Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
+        Art.IO.execute(new Runnable() {
+            @Override public void run() {
+                Bitmap b = other ? null : forChannel(app, ch);
+                if (b == null && pi > 0) b = forCode(app, pi);
+                final Bitmap out = b;
+                if (out != null) Run.main.post(new Runnable() {
+                    @Override public void run() { cb.onReady(out); }
+                });
+            }
+        });
+    }
+
     private static Bitmap cached(Context c, String key) {
         Bitmap b = Run.memory.get(key);
         if (b != null || !onDisk(c, key)) return b;
         b = BitmapFactory.decodeFile(new File(dir(c), key + ".png").getPath());
-        if (b != null) Run.memory.put(key, b);
+        if (b != null) putMemory(key, b);
         return b;
     }
 
     /** Change quand un logo arrive : les cases FM sont redessinées. */
-    static int stamp() { return stamp; }
-    private static volatile int stamp;
+    static int stamp() { return stamp.get(); }
+    private static final java.util.concurrent.atomic.AtomicInteger stamp = new java.util.concurrent.atomic.AtomicInteger();
 
     /** Fréquence (kHz) → logo du cache : une ligne « 104300=FR_F211 » par station déjà trouvée. */
     private static Map<Integer, String> index;
@@ -1069,7 +1226,8 @@ public final class FmLogo {
         try {
             synchronized (FmLogo.class) {
                 Map<Integer, String> idx = index(c);
-                if (codes == null || codesOf != idx || codesStamp != stamp) {
+                int curStamp = stamp.get();
+                if (codes == null || codesOf != idx || codesStamp != curStamp) {
                     Map<Integer, Integer> m = new HashMap<>();
                     for (Map.Entry<Integer, String> e : idx.entrySet()) {
                         int pi = piOf(e.getValue());
@@ -1077,7 +1235,7 @@ public final class FmLogo {
                     }
                     codes = m;
                     codesOf = idx;
-                    codesStamp = stamp;
+                    codesStamp = curStamp;
                 }
                 return codes;
             }
@@ -1128,7 +1286,7 @@ public final class FmLogo {
 
     /** Code PI d'une entrée de l'index (« FR_F21D » → 0xF21D), 0 si illisible. */
     static int piOf(String key) {
-        if (key == null || !key.matches("[A-Z]{2}_[0-9A-F]{4}")) return 0;
+        if (key == null || !KEY_PATTERN.matcher(key).matches()) return 0;
         return Integer.parseInt(key.substring(3), 16);
     }
 
@@ -1138,7 +1296,7 @@ public final class FmLogo {
             int eq = line.indexOf('=');
             if (eq <= 0) continue;
             String key = line.substring(eq + 1).trim();
-            if (!key.matches("[A-Z]{2}_[0-9A-F]{4}")) continue;
+            if (!KEY_PATTERN.matcher(key).matches()) continue;
             try { m.put(Integer.parseInt(line.substring(0, eq).trim()), key); } catch (NumberFormatException ignored) {}
         }
         return m;
@@ -1150,7 +1308,7 @@ public final class FmLogo {
         if (key.equals(m.get(khz))) return;
         m.put(khz, key);
         writeIndex(c, m);
-        stamp++;
+        stamp.incrementAndGet();
     }
 
     /** Oublie le logo d'une fréquence s'il n'est pas celui de la station reçue ; true s'il y en avait un autre. */
@@ -1160,7 +1318,7 @@ public final class FmLogo {
         if (had == null || had.equals(key)) return false;
         m.remove(khz);
         writeIndex(c, m);
-        stamp++;
+        stamp.incrementAndGet();
         return true;
     }
 
@@ -1440,6 +1598,7 @@ public final class FmLogo {
     static synchronized void reset() {
         index = null;
         names = null;
+        namesByBrand = null;
         heardAt = null;
         codes = null;
         nameChanges.clear();
@@ -1448,7 +1607,12 @@ public final class FmLogo {
         savingNames = false;
         synchronized (dabStations) { dabStations.clear(); }
         links = null;
-        synchronized (seen) { seen.clear(); }
+        synchronized (diskPngs) { diskPngs.clear(); seenStamp = -1; }
+        synchronized (logoBitmaps) { logoBitmaps.clear(); }
+        synchronized (countryLock) {
+            countryGen++;
+            cachedCountry = null;
+        }
         wantKhz = wantPi = heardKhz = 0;
         synchronized (livePi) { livePi.clear(); liveAt.clear(); }
         synchronized (heardNames) { heardNames.clear(); }
@@ -1613,12 +1777,33 @@ public final class FmLogo {
         return b.length > 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
     }
 
-    /** Pays de réception : MG4Dash (relu à chaque recherche), sinon le réseau mobile. */
+    private static final Object countryLock = new Object();
+    private static volatile boolean countryObserved;
+    private static int countryGen;
+    private static volatile String cachedCountry;
+
+    /** Pays de réception : MG4Dash (mis en cache via ContentObserver quand défini), sinon le réseau mobile. */
     static String country(Context c) {
+        int gen;
+        boolean observed;
+        synchronized (countryLock) {
+            if (countryObserved && cachedCountry != null) return cachedCountry;
+            observed = countryObserved;
+            gen = countryGen;
+        }
         String v = null;
         try { v = Settings.Global.getString(c.getContentResolver(), COUNTRY_KEY); } catch (Throwable ignored) {}
         v = iso(v);
-        if (v != null) return v;
+        if (v != null) {
+            synchronized (countryLock) {
+                if (observed && countryObserved && countryGen == gen) cachedCountry = v;
+            }
+            return v;
+        }
+        // Fallback réseau mobile non observé : ne jamais figer null ni un pays mobile définitivement
+        synchronized (countryLock) {
+            if (countryGen == gen) cachedCountry = null;
+        }
         try {
             TelephonyManager t = (TelephonyManager) c.getSystemService(Context.TELEPHONY_SERVICE);
             if (t != null) v = iso(t.getNetworkCountryIso());
@@ -1629,7 +1814,7 @@ public final class FmLogo {
     static String iso(String v) {
         if (v == null) return null;
         v = v.trim().toUpperCase(Locale.ROOT);
-        return v.matches("[A-Z]{2}") ? v : null;
+        return ISO_PATTERN.matcher(v).matches() ? v : null;
     }
 
     // ── Image ────────────────────────────────────────────────────────────────
@@ -1738,13 +1923,15 @@ public final class FmLogo {
     private static int currentKhz(Context c) { return band(c) == 1 ? lastFm(c) : -1; }
 
     private static Object storage(Context c) throws Exception {
-        return Class.forName("com.saicmotor.radio.model.RadioStorage").getMethod("getInstance", Context.class).invoke(null, c.getApplicationContext());
+        Class<?> cls = Reflect.cls("com.saicmotor.radio.model.RadioStorage");
+        Method m = Reflect.method(cls, "getInstance", Context.class);
+        return m == null ? null : m.invoke(null, c.getApplicationContext());
     }
 
     /** Bande de la radio : 4 = DAB+, 1 = FM, 0 = AM ; -1 si elle ne se lit pas. */
     private static int band(Context c) {
         try {
-            Object st = storage(c), band = st.getClass().getMethod("getStoredRadioBand").invoke(st);
+            Object st = storage(c), band = Reflect.call(st, "getStoredRadioBand");
             return band instanceof Number ? ((Number) band).intValue() : -1;
         } catch (Throwable t) { return -1; }
     }
@@ -1752,15 +1939,15 @@ public final class FmLogo {
     /** Dernière fréquence FM de la radio (kHz), même si elle est maintenant sur une autre bande ; -1 si elle ne se lit pas. */
     private static int lastFm(Context c) {
         try {
-            Object st = storage(c), ch = st.getClass().getMethod("getStoredRadioChannel", int.class).invoke(st, 1);
+            Object st = storage(c);
+            Method m = st == null ? null : Reflect.method(st.getClass(), "getStoredRadioChannel", int.class);
+            Object ch = m == null ? null : m.invoke(st, 1);
             return ch instanceof Number ? khz(((Number) ch).intValue()) : -1;
         } catch (Throwable t) { return -1; }
     }
 
     private static MediaSession session(Context svc) throws Exception {
-        Field f = svc.getClass().getDeclaredField("mSession");
-        f.setAccessible(true);
-        return (MediaSession) f.get(svc);
+        return (MediaSession) Reflect.fieldValue(svc, "mSession");
     }
 
     /** Requêtes DNS minimales (CNAME, SRV) pour RadioDNS : Android 9 n'a pas d'API pour ces types. */

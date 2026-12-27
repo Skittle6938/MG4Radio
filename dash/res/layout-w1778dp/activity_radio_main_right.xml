@@ -6,10 +6,6 @@
   xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
     <FrameLayout android:id="@id/fragment_container" android:layout_width="587.0dip" android:layout_height="587.0dip" android:layout_marginLeft="9.0dip" android:layout_marginTop="12.0dip" app:layout_constraintLeft_toLeftOf="parent" app:layout_constraintTop_toTopOf="parent" />
     <FrameLayout android:id="@id/fragment_container_card" android:background="@android:color/transparent" android:layout_width="1187.0dip" android:layout_height="587.0dip" android:layout_marginLeft="609.0dip" android:layout_marginTop="12.0dip" app:layout_constraintLeft_toLeftOf="parent" app:layout_constraintTop_toTopOf="parent" />
-    <FrameLayout android:id="@id/fl_fm_am_list" android:visibility="gone" android:background="#F20B0F17" android:layout_width="fill_parent" android:layout_height="fill_parent">
-        <fragment android:name="com.saicmotor.radio.view.fragment.FmAmListFragment" android:id="@id/fm_am_list_fragment" android:layout_width="fill_parent" android:layout_height="fill_parent" />
-    </FrameLayout>
-    <FrameLayout android:id="@id/fl_dab_list" android:visibility="gone" android:background="#F20B0F17" android:layout_width="fill_parent" android:layout_height="fill_parent">
-        <fragment android:name="com.saicmotor.radio.view.fragment.DabListFragment" android:id="@id/dab_list_fragment" android:layout_width="fill_parent" android:layout_height="fill_parent" />
-    </FrameLayout>
+    <FrameLayout android:id="@id/fl_fm_am_list" android:visibility="gone" android:background="#F20B0F17" android:layout_width="fill_parent" android:layout_height="fill_parent" />
+    <FrameLayout android:id="@id/fl_dab_list" android:visibility="gone" android:background="#F20B0F17" android:layout_width="fill_parent" android:layout_height="fill_parent" />
 </androidx.constraintlayout.widget.ConstraintLayout>

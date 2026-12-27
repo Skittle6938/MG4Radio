@@ -21,6 +21,11 @@ final class ScanStatus extends View {
     /** Avancement de 0 à 1, -1 sans barre ; ou une durée connue, de [from] à [to] (uptimeMillis). */
     private float progress = -1;
     private long from, to;
+    private StaticLayout cachedBlock;
+    private String blockKey;
+    private String cachedLine;
+    private float cachedRightW;
+    private String lineKey;
 
     ScanStatus(Context c) {
         super(c);
@@ -52,21 +57,35 @@ final class ScanStatus extends View {
         boolean compact = h < 80 * d;
         if (p < 0) {
             // Résultat : une ligne, ou deux dans les langues longues
-            main.setTextSize((compact ? 24 : 30) * d);
-            StaticLayout t = Fit.block(main, left, w, 2);
-            if (t.getLineCount() > 1) { main.setTextSize((compact ? 20 : 26) * d); t = Fit.block(main, left, w, 2); }
+            lineKey = null;
+            cachedLine = null;
+            String bk = left + "|" + Math.round(w) + "|" + compact;
+            if (!bk.equals(blockKey) || cachedBlock == null) {
+                blockKey = bk;
+                main.setTextScaleX(1f);
+                main.setTextSize((compact ? 24 : 30) * d);
+                StaticLayout t = Fit.block(main, left, w, 2);
+                if (t.getLineCount() > 1) { main.setTextSize((compact ? 20 : 26) * d); t = Fit.block(main, left, w, 2); }
+                cachedBlock = t;
+            }
             c.save();
-            c.translate(0, (h - t.getHeight()) / 2);
-            t.draw(c);
+            c.translate(0, (h - cachedBlock.getHeight()) / 2);
+            cachedBlock.draw(c);
             c.restore();
             return;
         }
-        side.setTextSize((compact ? 22 : 26) * d);
-        float rightW = right.isEmpty() ? 0 : side.measureText(right) + 16 * d;
-        String s = Fit.line(main, left, (compact ? 26 : 34) * d, (compact ? 20 : 24) * d, w - rightW);
+        blockKey = null;
+        cachedBlock = null;
+        String lk = left + "|" + right + "|" + Math.round(w) + "|" + compact;
+        if (!lk.equals(lineKey) || cachedLine == null) {
+            lineKey = lk;
+            side.setTextSize((compact ? 22 : 26) * d);
+            cachedRightW = right.isEmpty() ? 0 : side.measureText(right) + 16 * d;
+            cachedLine = Fit.line(main, left, (compact ? 26 : 34) * d, (compact ? 20 : 24) * d, w - cachedRightW);
+        }
         float base = h / 2 + (compact ? 1 : 2) * d;
-        c.drawText(s, 0, base, main);
-        if (!right.isEmpty()) c.drawText(right, w - rightW + 16 * d, base, side);
+        c.drawText(cachedLine, 0, base, main);
+        if (!right.isEmpty()) c.drawText(right, w - cachedRightW + 16 * d, base, side);
         bar.set(0, base + (compact ? 12 : 17) * d, w, base + (compact ? 19 : 25) * d);
         fill.setColor(Skin.track);
         c.drawRoundRect(bar, 4 * d, 4 * d, fill);

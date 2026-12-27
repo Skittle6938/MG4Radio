@@ -14,7 +14,6 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
 
-import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -128,6 +127,8 @@ public final class Palette {
     public static int radioLayout = 0;
     static final String LAYOUT_KEY = "radiodash_layout", STYLE_KEY = "radiodash_style";
     static final String LIGHT_KEY = "radiodash_light", BG_KEY = "radiodash_bg", ACC_KEY = "radiodash_acc";
+    /** Bande AM autorisée par MG4Dash (8e champ de mg4dash_theme). */
+    public static volatile boolean amAllowed = false;
     /** Réglage local de disposition dans Radio Dash : 0 auto (suit MG4Dash), 1 simple, 2 complet. */
     public static int layoutOverride = 0;
     /** Réglage local de style dans Radio Dash : 0 auto (suit MG4Dash), 1 doux (Soft), 2 classique. */
@@ -138,6 +139,63 @@ public final class Palette {
     public static int bgOverride = -1;
     /** Réglage local de boutons dans Radio Dash : -1 auto (suit MG4Dash), 0..23 index ACC. */
     public static int accOverride = -1;
+
+    private static final java.util.concurrent.atomic.AtomicInteger settingsGen = new java.util.concurrent.atomic.AtomicInteger();
+    private static volatile boolean settingsDirty = true;
+    private static volatile boolean overridesLoaded = false;
+    private static volatile boolean observerRegistered = false;
+    private static volatile int cachedLayoutOv = 0, cachedStyleOv = 0, cachedLightOv = 0, cachedBgOv = -1, cachedAccOv = -1;
+
+    static boolean isLoaded() { return loaded != null && !settingsDirty && observerRegistered; }
+
+    static void invalidateCache() {
+        settingsGen.incrementAndGet();
+        settingsDirty = true;
+        overridesLoaded = false;
+    }
+
+    private static synchronized void ensureObserver(Context c) {
+        if (observerRegistered || c == null) return;
+        try {
+            android.content.ContentResolver cr = c.getApplicationContext().getContentResolver();
+            android.database.ContentObserver obs = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
+                @Override public void onChange(boolean selfChange) {
+                    settingsGen.incrementAndGet();
+                    settingsDirty = true;
+                    overridesLoaded = false;
+                }
+            };
+            for (String k : new String[]{"mg4dash_theme", LAYOUT_KEY, STYLE_KEY, LIGHT_KEY, BG_KEY, ACC_KEY}) {
+                cr.registerContentObserver(Settings.Global.getUriFor(k), false, obs);
+            }
+            observerRegistered = true;
+        } catch (Throwable ignored) {
+            observerRegistered = false;
+        }
+    }
+
+    private static void ensureOverrides(Context c) {
+        if ((overridesLoaded && observerRegistered) || c == null) return;
+        ensureObserver(c);
+        boolean canCache = observerRegistered;
+        int gen = settingsGen.get();
+        try {
+            android.content.ContentResolver cr = c.getContentResolver();
+            int lo = overrideChoice(Settings.Global.getString(cr, LAYOUT_KEY));
+            int so = overrideChoice(Settings.Global.getString(cr, STYLE_KEY));
+            int lio = overrideChoice(Settings.Global.getString(cr, LIGHT_KEY));
+            int bgo = colorOverrideChoice(Settings.Global.getString(cr, BG_KEY), BG.length);
+            int aco = colorOverrideChoice(Settings.Global.getString(cr, ACC_KEY), ACC.length);
+            cachedLayoutOv = lo;
+            cachedStyleOv = so;
+            cachedLightOv = lio;
+            cachedBgOv = bgo;
+            cachedAccOv = aco;
+            overridesLoaded = canCache && settingsGen.get() == gen;
+        } catch (Throwable ignored) {
+            overridesLoaded = false;
+        }
+    }
 
     static int overrideChoice(String v) {
         if (v == null) return 0;
@@ -160,58 +218,93 @@ public final class Palette {
     }
 
     public static int layoutOverride(Context c) {
-        try { return overrideChoice(Settings.Global.getString(c.getContentResolver(), LAYOUT_KEY)); }
-        catch (Throwable ignored) { return 0; }
+        ensureOverrides(c);
+        return cachedLayoutOv;
     }
 
     public static void setLayoutOverride(Context c, int v) {
         int clamped = v >= 0 && v <= 2 ? v : 0;
-        try { Settings.Global.putString(c.getContentResolver(), LAYOUT_KEY, String.valueOf(clamped)); }
-        catch (Throwable t) { Log.w(TAG, "setLayoutOverride : " + t); }
+        try {
+            Settings.Global.putString(c.getContentResolver(), LAYOUT_KEY, String.valueOf(clamped));
+            cachedLayoutOv = clamped;
+            settingsGen.incrementAndGet();
+            settingsDirty = true;
+        } catch (Throwable t) {
+            overridesLoaded = false;
+            Log.w(TAG, "setLayoutOverride : " + t);
+        }
     }
 
     public static int styleOverride(Context c) {
-        try { return overrideChoice(Settings.Global.getString(c.getContentResolver(), STYLE_KEY)); }
-        catch (Throwable ignored) { return 0; }
+        ensureOverrides(c);
+        return cachedStyleOv;
     }
 
     public static void setStyleOverride(Context c, int v) {
         int clamped = v >= 0 && v <= 2 ? v : 0;
-        try { Settings.Global.putString(c.getContentResolver(), STYLE_KEY, String.valueOf(clamped)); }
-        catch (Throwable t) { Log.w(TAG, "setStyleOverride : " + t); }
+        try {
+            Settings.Global.putString(c.getContentResolver(), STYLE_KEY, String.valueOf(clamped));
+            cachedStyleOv = clamped;
+            settingsGen.incrementAndGet();
+            settingsDirty = true;
+        } catch (Throwable t) {
+            overridesLoaded = false;
+            Log.w(TAG, "setStyleOverride : " + t);
+        }
     }
 
     public static int lightOverride(Context c) {
-        try { return overrideChoice(Settings.Global.getString(c.getContentResolver(), LIGHT_KEY)); }
-        catch (Throwable ignored) { return 0; }
+        ensureOverrides(c);
+        return cachedLightOv;
     }
 
     public static void setLightOverride(Context c, int v) {
         int clamped = v >= 0 && v <= 2 ? v : 0;
-        try { Settings.Global.putString(c.getContentResolver(), LIGHT_KEY, String.valueOf(clamped)); }
-        catch (Throwable t) { Log.w(TAG, "setLightOverride : " + t); }
+        try {
+            Settings.Global.putString(c.getContentResolver(), LIGHT_KEY, String.valueOf(clamped));
+            cachedLightOv = clamped;
+            settingsGen.incrementAndGet();
+            settingsDirty = true;
+        } catch (Throwable t) {
+            overridesLoaded = false;
+            Log.w(TAG, "setLightOverride : " + t);
+        }
     }
 
     public static int bgOverride(Context c) {
-        try { return colorOverrideChoice(Settings.Global.getString(c.getContentResolver(), BG_KEY), BG.length); }
-        catch (Throwable ignored) { return -1; }
+        ensureOverrides(c);
+        return cachedBgOv;
     }
 
     public static void setBgOverride(Context c, int v) {
         int clamped = v >= 0 && v < BG.length ? v : -1;
-        try { Settings.Global.putString(c.getContentResolver(), BG_KEY, String.valueOf(clamped)); }
-        catch (Throwable t) { Log.w(TAG, "setBgOverride : " + t); }
+        try {
+            Settings.Global.putString(c.getContentResolver(), BG_KEY, String.valueOf(clamped));
+            cachedBgOv = clamped;
+            settingsGen.incrementAndGet();
+            settingsDirty = true;
+        } catch (Throwable t) {
+            overridesLoaded = false;
+            Log.w(TAG, "setBgOverride : " + t);
+        }
     }
 
     public static int accOverride(Context c) {
-        try { return colorOverrideChoice(Settings.Global.getString(c.getContentResolver(), ACC_KEY), ACC.length); }
-        catch (Throwable ignored) { return -1; }
+        ensureOverrides(c);
+        return cachedAccOv;
     }
 
     public static void setAccOverride(Context c, int v) {
         int clamped = v >= 0 && v < ACC.length ? v : -1;
-        try { Settings.Global.putString(c.getContentResolver(), ACC_KEY, String.valueOf(clamped)); }
-        catch (Throwable t) { Log.w(TAG, "setAccOverride : " + t); }
+        try {
+            Settings.Global.putString(c.getContentResolver(), ACC_KEY, String.valueOf(clamped));
+            cachedAccOv = clamped;
+            settingsGen.incrementAndGet();
+            settingsDirty = true;
+        } catch (Throwable t) {
+            overridesLoaded = false;
+            Log.w(TAG, "setAccOverride : " + t);
+        }
     }
 
     /** 24 pastilles de fond (identiques à Themes.backgroundDots de MG4Dash : couleur de bouton au repos, sombre ou clair). */
@@ -319,7 +412,7 @@ public final class Palette {
     public static String projectionTarget() {
         return aaChoice >= 0 ? "app.mg4dash/.ui.OpenProjectionActivity" : "com.allgo.app.androidauto/.ProjectionActivity";
     }
-    private static String loaded = null;
+    private static volatile String loaded = null;
     private static boolean identity = true;
     private static boolean dashAbsent = true;
     private static boolean origBackground = true;
@@ -363,11 +456,20 @@ public final class Palette {
         }
     }
 
-    /** Relit le thème choisi dans MG4Dash ; renvoie true s'il a changé. */
+    /** Relit le thème choisi dans MG4Dash ; renvoie true s'il a changé (0 IPC si aucun changement observé). */
     public static boolean load(Context c) {
+        ensureObserver(c);
+        if (loaded != null && !settingsDirty && observerRegistered) return false;
+        int gen = settingsGen.get();
         String v = null;
-        try { v = Settings.Global.getString(c.getContentResolver(), "mg4dash_theme"); } catch (Throwable ignored) {}
-        return apply(v, layoutOverride(c), styleOverride(c), lightOverride(c), bgOverride(c), accOverride(c));
+        boolean readOk = false;
+        try {
+            v = Settings.Global.getString(c.getContentResolver(), "mg4dash_theme");
+            readOk = true;
+        } catch (Throwable ignored) {}
+        boolean changed = apply(v, layoutOverride(c), styleOverride(c), lightOverride(c), bgOverride(c), accOverride(c));
+        if (readOk && observerRegistered && settingsGen.get() == gen) settingsDirty = false;
+        return changed;
     }
 
     /**
@@ -417,7 +519,6 @@ public final class Palette {
         accOv = accOv >= 0 && accOv < ACC.length ? accOv : -1;
         String key = (none ? "<null>" : v) + "|" + layoutOv + "|" + styleOv + "|" + lightOv + "|" + bgOv + "|" + accOv;
         if (key.equals(loaded)) return false;
-        loaded = key;
         int b = 0, a = 0;
         boolean dashLight = false, dashSoft = false;
         softStyle = false;
@@ -437,6 +538,7 @@ public final class Palette {
             mediaStyle = p.length > 4 && "1".equals(p[4].trim()) ? 1 : 0;
             wideBar = p.length > 5 && "1".equals(p[5].trim());
             rightBar = p.length > 6 && "1".equals(p[6].trim());
+            amAllowed = p.length > 7 && "1".equals(p[7].trim());
             bigDisplay = p.length > 11 && "1".equals(p[11].trim());
             dashSoft = p.length > 12 && "1".equals(p[12].trim());
             simpleHome = p.length > 13 && "1".equals(p[13].trim());
@@ -485,6 +587,8 @@ public final class Palette {
         MAP.put(0x0D2A66, shade(act, 0.32f));
         MAP.put(0x4A8CFF, light(act, 0.18f));
         Skin.apply(origTheme, effectiveSoft, lm, finalBg, finalAcc, origBg ? ORIG : n, act, origTheme ? 0x00D2FF : sel);
+        // Publié en dernier (volatile) pour garantir que amAllowed et tous les champs sont visibles avant loaded != null
+        loaded = key;
         Log.i(TAG, "thème " + key);
         return true;
     }
@@ -502,16 +606,22 @@ public final class Palette {
     /** Vue (et ses enfants) déjà colorée aux couleurs exactes du thème (ex. barre verticale) : ignorée par recolor(). */
     public static final int SKIP_RECOLOR_TAG = 0x7f7a0012;
 
-    /** Étoile des listes de stations d'origine (img_radio_list_item_favorite) à la couleur du thème ; appelé à chaque rafraîchissement. */
+    /** Étoile des listes de stations d'origine (img_radio_list_item_favorite) à la couleur du thème ; ignore SKIP_RECOLOR_TAG et les vues cachées. */
     public static void tintStars(View v) {
-        if (v == null) return;
+        if (v == null || v.getVisibility() == View.GONE) return;
+        if (Boolean.TRUE.equals(v.getTag(SKIP_RECOLOR_TAG))) return;
         try {
             if (v instanceof ImageView && v.getId() != View.NO_ID) {
                 String name = name(v);
                 if (name.equals("img_radio_list_item_favorite")) {
-                    ColorStateList tint = ColorStateList.valueOf(accent());
-                    v.setBackgroundTintList(tint);
-                    ((ImageView) v).setImageTintList(tint);
+                    int want = accent();
+                    ImageView iv = (ImageView) v;
+                    ColorStateList cur = iv.getImageTintList();
+                    if (cur == null || cur.getDefaultColor() != want) {
+                        ColorStateList tint = ColorStateList.valueOf(want);
+                        v.setBackgroundTintList(tint);
+                        iv.setImageTintList(tint);
+                    }
                 }
             }
             if (v instanceof ViewGroup) {
@@ -622,17 +732,7 @@ public final class Palette {
     }
 
     private static Object field(Object o, String name) {
-        for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
-            try {
-                Field f = c.getDeclaredField(name);
-                f.setAccessible(true);
-                return f.get(o);
-            } catch (NoSuchFieldException ignored) {
-            } catch (Throwable t) {
-                return null;
-            }
-        }
-        return null;
+        return Reflect.fieldValue(o, name);
     }
 
     private static int shade(int rgb, float f) {

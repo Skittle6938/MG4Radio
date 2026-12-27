@@ -208,6 +208,7 @@ public final class DabFallback {
     private static volatile boolean on;
     private static WeakReference<Context> service = new WeakReference<>(null);
     private static WeakReference<MediaSession> session = new WeakReference<>(null);
+    private static volatile android.media.session.MediaController cachedController;
     private static Handler main;
     private static int fmKhz;
     /** Service DAB+ perdu au moment de la bascule, et station FM enregistrée avant elle (0 = rien à remettre). */
@@ -226,6 +227,7 @@ public final class DabFallback {
     static void attach(Context mbService, MediaSession s) {
         service = new WeakReference<>(mbService);
         session = new WeakReference<>(s);
+        try { cachedController = s == null ? null : s.getController(); } catch (Throwable t) { cachedController = null; }
         if (main == null) main = new Handler(Looper.getMainLooper());
         loadPending(mbService);
     }
@@ -448,7 +450,10 @@ public final class DabFallback {
         int ch = userFmChannel;
         dropPending();
         if (ch <= 0) return;
-        try { storage.getClass().getMethod("storeRadioChannel", int.class, int.class).invoke(storage, 1, ch); }
+        try {
+            java.lang.reflect.Method m = Reflect.method(storage.getClass(), "storeRadioChannel", int.class, int.class);
+            if (m != null) m.invoke(storage, 1, ch);
+        }
         catch (Throwable t) { Log.w(TAG, "bascule FM (station d'avant) : " + t); }
     }
 
@@ -575,8 +580,10 @@ public final class DabFallback {
     /** Station DAB+ enregistrée comme celle en cours, sans l'accorder. */
     private static boolean store(Object storage, Object dab) {
         try {
-            storage.getClass().getMethod("storeCurrentDabStation", Class.forName("com.android.car.radio.service.RadioDabStation"))
-                    .invoke(storage, dab);
+            Class<?> dabCls = Reflect.cls("com.android.car.radio.service.RadioDabStation");
+            java.lang.reflect.Method m = Reflect.method(storage.getClass(), "storeCurrentDabStation", dabCls);
+            if (m == null) return false;
+            m.invoke(storage, dab);
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "bascule DAB/FM (station DAB+) : " + t);
@@ -599,9 +606,7 @@ public final class DabFallback {
         try {
             Context mbService = service.get();
             if (mbService == null || station == null) return false;
-            java.lang.reflect.Field f = mbService.getClass().getDeclaredField("mRadioManager");
-            f.setAccessible(true);
-            Object rm = f.get(mbService);
+            Object rm = Reflect.fieldValue(mbService, "mRadioManager");
             if (rm == null) return false;
             for (java.lang.reflect.Method m : rm.getClass().getMethods()) {
                 if (!m.getName().equals(method) || m.getParameterTypes().length != 1) continue;
@@ -631,15 +636,21 @@ public final class DabFallback {
     /** Vrai si la radio est en lecture (n'importe quelle bande). */
     static boolean playing() {
         try {
-            MediaSession s = session.get();
-            PlaybackState p = s == null ? null : s.getController().getPlaybackState();
+            android.media.session.MediaController mc = cachedController;
+            if (mc == null) {
+                MediaSession s = session.get();
+                mc = s == null ? null : s.getController();
+                cachedController = mc;
+            }
+            PlaybackState p = mc == null ? null : mc.getPlaybackState();
             return p != null && p.getState() == PlaybackState.STATE_PLAYING;
         } catch (Throwable t) { return false; }
     }
 
     private static Object storage(Context c) throws Exception {
-        return Class.forName("com.saicmotor.radio.model.RadioStorage").getMethod("getInstance", Context.class)
-                .invoke(null, c.getApplicationContext());
+        Class<?> cls = Reflect.cls("com.saicmotor.radio.model.RadioStorage");
+        java.lang.reflect.Method m = Reflect.method(cls, "getInstance", Context.class);
+        return m == null ? null : m.invoke(null, c.getApplicationContext());
     }
 
     /** Base de la radio, null si elle ne se lit pas (radio pas encore prête). */
@@ -660,11 +671,12 @@ public final class DabFallback {
 
     private static int channel(Object storage, int band) {
         try {
-            return ((Number) storage.getClass().getMethod("getStoredRadioChannel", int.class).invoke(storage, band)).intValue();
+            java.lang.reflect.Method m = Reflect.method(storage.getClass(), "getStoredRadioChannel", int.class);
+            return m == null ? -1 : ((Number) m.invoke(storage, band)).intValue();
         } catch (Throwable t) { return -1; }
     }
 
     private static Object call(Object target, String name) {
-        try { return target == null ? null : target.getClass().getMethod(name).invoke(target); } catch (Throwable t) { return null; }
+        return Reflect.call(target, name);
     }
 }

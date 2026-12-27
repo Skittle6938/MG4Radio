@@ -45,17 +45,26 @@ final class Pixels {
             if (known != null) return known;
         }
         int w = logo.getWidth(), h = logo.getHeight(), step = Math.max(1, Math.max(w, h) / 40);
-        int[] lumas = new int[((w + step - 1) / step) * ((h + step - 1) / step)];
-        int cols = (w + step - 1) / step, k = 0;
-        for (int y = 0; y < h; y += step) for (int x = 0; x < w; x += step) {
-            int c = logo.getPixel(x, y);
-            lumas[k++] = (c >>> 24) < 128 ? -1 : luma(c);
+        int cols = (w + step - 1) / step, rows = (h + step - 1) / step;
+        int[] px = new int[w * h];
+        logo.getPixels(px, 0, w, 0, 0, w, h);
+        int[] lumas = new int[cols * rows];
+        int k = 0;
+        for (int y = 0; y < h; y += step) {
+            int rowOff = y * w;
+            for (int x = 0; x < w; x += step) {
+                int c = px[rowOff + x];
+                lumas[k++] = (c >>> 24) < 128 ? -1 : luma(c);
+            }
         }
         int[] out = shades(lumas, cols);
         synchronized (shadesOf) { shadesOf.put(logo, out); }
         return out;
     }
     private static final java.util.Map<Bitmap, int[]> shadesOf = new java.util.WeakHashMap<>();
+    private static final java.util.Map<Bitmap, Boolean> blanks = new java.util.WeakHashMap<>();
+    private static final java.util.Map<Bitmap, Integer> vivids = new java.util.WeakHashMap<>();
+    private static final Integer NO_VIVID = 0;
 
     /**
      * Sous cette part (en %) de points transparents dans son cadre, un logo est plein : des coins arrondis
@@ -104,12 +113,23 @@ final class Pixels {
 
     /** Image presque uniformément noire. */
     static boolean isBlank(Bitmap b) {
-        int step = Math.max(1, b.getWidth() / 24), bright = 0, n = 0;
-        for (int x = 0; x < b.getWidth(); x += step) for (int y = 0; y < b.getHeight(); y += step) {
-            int c = b.getPixel(x, y); n++;
-            if (Color.red(c) > 24 || Color.green(c) > 24 || Color.blue(c) > 24) bright++;
+        synchronized (blanks) {
+            Boolean known = blanks.get(b);
+            if (known != null) return known;
         }
-        return n > 0 && bright * 50 < n;
+        int w = b.getWidth(), h = b.getHeight();
+        int step = Math.max(1, w / 24), bright = 0, n = 0;
+        int[] row = new int[w];
+        for (int y = 0; y < h; y += step) {
+            b.getPixels(row, 0, w, 0, y, w, 1);
+            for (int x = 0; x < w; x += step) {
+                int c = row[x]; n++;
+                if (((c >> 16) & 0xFF) > 24 || ((c >> 8) & 0xFF) > 24 || (c & 0xFF) > 24) bright++;
+            }
+        }
+        boolean res = n > 0 && bright * 50 < n;
+        synchronized (blanks) { blanks.put(b, res); }
+        return res;
     }
 
     /** Image sans ses bandes noires en haut et en bas (au plus 35 % retirés de chaque côté). */
@@ -117,8 +137,9 @@ final class Pixels {
         int h = b.getHeight(), w = b.getWidth();
         if (h < 20 || w < 20) return b;
         int max = h * 35 / 100, top = 0, bottom = 0;
-        while (top < max && darkRow(b, top)) top++;
-        while (bottom < max && darkRow(b, h - 1 - bottom)) bottom++;
+        int[] row = new int[w];
+        while (top < max && darkRow(b, top, row, w)) top++;
+        while (bottom < max && darkRow(b, h - 1 - bottom, row, w)) bottom++;
         if (top + bottom < h / 20) return b;
         // Pas plus que ce qui garde l'image agrandie dans la largeur du panneau (jamais rognée sur les côtés)
         int minH = (int) (((long) w * frameH + frameW - 1) / frameW);
@@ -129,29 +150,41 @@ final class Pixels {
         return Bitmap.createBitmap(b, 0, cutTop, w, newH);
     }
 
-    private static boolean darkRow(Bitmap b, int y) {
-        int step = Math.max(1, b.getWidth() / 60), n = 0, bright = 0;
-        for (int x = 0; x < b.getWidth(); x += step) {
-            int c = b.getPixel(x, y); n++;
-            if (Color.red(c) > 28 || Color.green(c) > 28 || Color.blue(c) > 28) bright++;
+    private static boolean darkRow(Bitmap b, int y, int[] row, int w) {
+        b.getPixels(row, 0, w, 0, y, w, 1);
+        int step = Math.max(1, w / 60), n = 0, bright = 0;
+        for (int x = 0; x < w; x += step) {
+            int c = row[x]; n++;
+            if (((c >> 16) & 0xFF) > 28 || ((c >> 8) & 0xFF) > 28 || (c & 0xFF) > 28) bright++;
         }
         return bright * 20 <= n;   // au plus 5 % de pixels clairs
     }
 
     /** Couleur vive dominante : la teinte (par tranches de 30°) qui pèse le plus en saturation × luminosité. */
     static Integer vividColor(Bitmap b) {
+        synchronized (vivids) {
+            Integer known = vivids.get(b);
+            if (known != null) return known == NO_VIVID ? null : known;
+        }
+        int bw = b.getWidth(), bh = b.getHeight();
         float[] w = new float[12], hsv = new float[3];
         float[][] sum = new float[12][3];
-        int step = Math.max(1, b.getWidth() / 80);
-        for (int x = 0; x < b.getWidth(); x += step) for (int y = 0; y < b.getHeight(); y += step) {
-            Color.colorToHSV(b.getPixel(x, y), hsv);
-            if (hsv[1] < 0.35f || hsv[2] < 0.45f) continue;
-            int k = ((int) (hsv[0] / 30f)) % 12; float wt = hsv[1] * hsv[2];
-            w[k] += wt; sum[k][0] += hsv[0] * wt; sum[k][1] += hsv[1] * wt; sum[k][2] += hsv[2] * wt;
+        int step = Math.max(1, bw / 80);
+        int[] row = new int[bw];
+        for (int y = 0; y < bh; y += step) {
+            b.getPixels(row, 0, bw, 0, y, bw, 1);
+            for (int x = 0; x < bw; x += step) {
+                Color.colorToHSV(row[x], hsv);
+                if (hsv[1] < 0.35f || hsv[2] < 0.45f) continue;
+                int k = ((int) (hsv[0] / 30f)) % 12; float wt = hsv[1] * hsv[2];
+                w[k] += wt; sum[k][0] += hsv[0] * wt; sum[k][1] += hsv[1] * wt; sum[k][2] += hsv[2] * wt;
+            }
         }
         int best = 0;
         for (int k = 1; k < 12; k++) if (w[k] > w[best]) best = k;
-        if (w[best] == 0f) return null;
-        return Color.HSVToColor(new float[]{sum[best][0] / w[best], Math.max(0.65f, sum[best][1] / w[best]), Math.max(0.85f, sum[best][2] / w[best])});
+        Integer out = w[best] == 0f ? null
+                : Color.HSVToColor(new float[]{sum[best][0] / w[best], Math.max(0.65f, sum[best][1] / w[best]), Math.max(0.85f, sum[best][2] / w[best])});
+        synchronized (vivids) { vivids.put(b, out == null ? NO_VIVID : out); }
+        return out;
     }
 }

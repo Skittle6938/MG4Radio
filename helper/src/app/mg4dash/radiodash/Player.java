@@ -162,22 +162,36 @@ final class Player extends View {
     }
 
     /** Station sans image : ses initiales dans un rond, ou l'icône radio si son nom n'est pas connu. */
+    private Drawable radioIcon;
+    private int radioIconColor;
+    private TextPaint initialsPaint;
+    private float initialsSize;
+    private int initialsColor;
+
     private void drawInitials(Canvas c) {
         float r = Math.min(74 * d, card.height() * 0.36f), x = card.centerX(), y = card.centerY();
         fill.setColor(Skin.lit);
         c.drawCircle(x, y, r, fill);
         String s = Names.initials(name);
         if (s.isEmpty()) {
-            Drawable radio = Skin.icon(getContext(), "rd_ic_radio", Skin.onLit);
-            if (radio == null) return;
+            if (radioIcon == null || radioIconColor != Skin.onLit) {
+                radioIcon = Skin.icon(getContext(), "rd_ic_radio", Skin.onLit);
+                radioIconColor = Skin.onLit;
+            }
+            if (radioIcon == null) return;
             int half = Math.round(r * 0.56f);
-            radio.setBounds(Math.round(x) - half, Math.round(y) - half, Math.round(x) + half, Math.round(y) + half);
-            radio.draw(c);
+            radioIcon.setBounds(Math.round(x) - half, Math.round(y) - half, Math.round(x) + half, Math.round(y) + half);
+            radioIcon.draw(c);
             return;
         }
-        TextPaint p = Fit.paint(Fit.MEDIUM, r * 0.76f, Skin.onLit);
-        p.setTextAlign(Paint.Align.CENTER);
-        c.drawText(s, x, Fit.middle(p, y), p);
+        float sz = r * 0.76f;
+        if (initialsPaint == null || initialsSize != sz || initialsColor != Skin.onLit) {
+            initialsPaint = Fit.paint(Fit.MEDIUM, sz, Skin.onLit);
+            initialsPaint.setTextAlign(Paint.Align.CENTER);
+            initialsSize = sz;
+            initialsColor = Skin.onLit;
+        }
+        c.drawText(s, x, Fit.middle(initialsPaint, y), initialsPaint);
     }
 
     // ── Mise en place ────────────────────────────────────────────────────────
@@ -297,14 +311,54 @@ final class Player extends View {
 
     // ── Image de la station ──────────────────────────────────────────────────
 
-    /** Image du volet entier, préparée une fois par image reçue. */
+    private static final java.util.concurrent.ExecutorService COVER_IO = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile int coverGen;
+
+    /** Image du volet entier, préparée une fois par image reçue (flou calculé hors thread UI). */
     private void cover(int w, int h) {
         if (coverPaint != null && coverOf == art && coverW == w && coverH == h) return;
         coverOf = art;
         coverW = w;
         coverH = h;
+        final int gen = ++coverGen;
+        final Bitmap art = this.art;
+        final int fw = w, fh = h;
+        final float fd = d;
+        // Aperçu immédiat sans flou logiciel sur le thread UI, remplacé dès que render() termine en tâche de fond
         coverPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        coverPaint.setShader(new BitmapShader(render(art, w, h, d), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        if (art != null && !art.isRecycled()) {
+            float k = Math.max(fw / (float) Math.max(1, art.getWidth()), fh / (float) Math.max(1, art.getHeight()));
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.setScale(k, k);
+            m.postTranslate((fw - art.getWidth() * k) / 2f, (fh - art.getHeight() * k) / 2f);
+            BitmapShader fast = new BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            fast.setLocalMatrix(m);
+            coverPaint.setShader(fast);
+        }
+        COVER_IO.execute(new Runnable() {
+            @Override public void run() {
+                if (gen != coverGen || art == null || art.isRecycled()) return;
+                final Bitmap rendered;
+                try {
+                    rendered = render(art, fw, fh, fd);
+                } catch (Throwable ignored) {
+                    return;
+                }
+                if (rendered == null) return;
+                post(new Runnable() {
+                    @Override public void run() {
+                        if (gen != coverGen || coverOf != art || coverW != fw || coverH != fh) {
+                            rendered.recycle();
+                            return;
+                        }
+                        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                        p.setShader(new BitmapShader(rendered, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+                        coverPaint = p;
+                        invalidate();
+                    }
+                });
+            }
+        });
     }
 
     /**
@@ -350,9 +404,14 @@ final class Player extends View {
 
     private static Bitmap blur(Bitmap b) {
         Bitmap s = b;
-        while (s.getWidth() > 24 && s.getHeight() > 24)
-            s = Bitmap.createScaledBitmap(s, Math.max(1, s.getWidth() / 2), Math.max(1, s.getHeight() / 2), true);
-        return Bitmap.createScaledBitmap(s, s.getWidth() * 6, s.getHeight() * 6, true);
+        while (s.getWidth() > 24 && s.getHeight() > 24) {
+            Bitmap next = Bitmap.createScaledBitmap(s, Math.max(1, s.getWidth() / 2), Math.max(1, s.getHeight() / 2), true);
+            if (s != b) s.recycle();
+            s = next;
+        }
+        Bitmap out = Bitmap.createScaledBitmap(s, s.getWidth() * 6, s.getHeight() * 6, true);
+        if (s != b) s.recycle();
+        return out;
     }
 
     // ── Boutons de la radio ──────────────────────────────────────────────────

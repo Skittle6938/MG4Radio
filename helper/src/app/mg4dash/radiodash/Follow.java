@@ -110,9 +110,11 @@ final class Follow {
         @Override public long liveAge(int khz) { return FmLogo.liveAge(khz); }
         @Override public boolean regional(Context c) {
             try {
-                Class<?> p = Class.forName("com.saicmotor.radio.utils.RadioSharedPreference");
-                Object prefs = p.getMethod("getInstance", Context.class).invoke(null, c);
-                return (((Number) p.getMethod("getRdsInfo").invoke(prefs)).intValue() & 1) != 0;
+                Class<?> p = Reflect.cls("com.saicmotor.radio.utils.RadioSharedPreference");
+                java.lang.reflect.Method gi = Reflect.method(p, "getInstance", Context.class);
+                Object prefs = gi == null ? null : gi.invoke(null, c);
+                Object v = Reflect.call(prefs, "getRdsInfo");
+                return !(v instanceof Number) || (((Number) v).intValue() & 1) != 0;
             } catch (Throwable t) { return true; }
         }
         @Override public void tune(int khz) {
@@ -552,7 +554,6 @@ final class Follow {
     }
 
     private static Object callQuiet(Object target, String name) {
-        if (target == null) return null;
-        try { return target.getClass().getMethod(name).invoke(target); } catch (Throwable t) { return null; }
+        return Reflect.call(target, name);
     }
 }

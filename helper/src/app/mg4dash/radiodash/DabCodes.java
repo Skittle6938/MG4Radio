@@ -81,9 +81,10 @@ final class DabCodes {
         /** Station de la radio pour ce code, à accorder même si la liste du tuner ne l'a pas ; null si la classe a changé. */
         Object station() {
             try {
-                return Class.forName("com.android.car.radio.service.RadioDabStation")
-                        .getConstructor(int.class, String.class, long.class, String.class, int.class, int.class, int.class, int.class)
-                        .newInstance(pty, name, sid, ensemble, ensembleId, frequencyIndex, type, frequencyChannel);
+                Class<?> cls = Reflect.cls("com.android.car.radio.service.RadioDabStation");
+                java.lang.reflect.Constructor<?> c = Reflect.ctor(cls,
+                        int.class, String.class, long.class, String.class, int.class, int.class, int.class, int.class);
+                return c == null ? null : c.newInstance(pty, name, sid, ensemble, ensembleId, frequencyIndex, type, frequencyChannel);
             } catch (Throwable t) {
                 return null;
             }
@@ -221,7 +222,6 @@ final class DabCodes {
     }
 
     private static Object callQuiet(Object target, String name) {
-        if (target == null) return null;
-        try { return target.getClass().getMethod(name).invoke(target); } catch (Throwable t) { return null; }
+        return Reflect.call(target, name);
     }
 }

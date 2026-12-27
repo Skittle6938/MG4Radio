@@ -85,6 +85,9 @@ uses = ''.join('<uses-permission android:name="%s"/>\n    ' % p for p in perms)
 m, n = re.subn(r'<application\b', lambda g: uses + g.group(0), m, count=1)
 if n != 1:
     sys.exit('rights to install, remove and restart not added to the manifest')
+m, n = re.subn(r'android:theme="@style/TransparentTheme"', 'android:theme="@style/RadioDashTheme"', m, count=1)
+if n != 1:
+    sys.exit('RadioDashTheme not applied to the manifest')
 open(path, 'w', encoding='utf-8').write(m)
 PY
 echo "Radio Dash version: $version, bridge $bridge_n"

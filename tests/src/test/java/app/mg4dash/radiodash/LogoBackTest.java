@@ -218,6 +218,6 @@ public class LogoBackTest {
         assertTrue(tile.contains("return l != null ? l : lastSlide(c, sid);"));
         String isLogo = body(src, "static boolean isLogo(Bitmap b) {");
         assertTrue(isLogo.contains("if (FmLogo.isLogo(b)) return true;"));
-        assertTrue(isLogo.contains("logos.snapshot().values()"));   // logo diffusé (SPI), gardé par Art.logo
+        assertTrue(isLogo.contains("spiLogoBitmaps.contains(b)"));   // logo diffusé (SPI), gardé par Art.logo (O(1))
     }
 }

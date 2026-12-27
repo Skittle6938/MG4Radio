@@ -35,6 +35,8 @@ public final class Bands {
         try { BridgeInstall.attach(service, session); } catch (Throwable ignored) {}
         // Combiné d'instrumentation : pochette/logo radio sur la page média (inactif sans écran secondaire)
         try { ClusterOverlay.attach(service, session); } catch (Throwable ignored) {}
+        // Préchargement silencieux en tâche de fond (thème, préférences, index et logos des favoris)
+        try { RadioDash.prewarmInBackground(service); } catch (Throwable ignored) {}
         if (original == null) { session.setCallback(null); return; }
         try {
             wrap(service, session, original);
@@ -93,7 +95,9 @@ public final class Bands {
         List<Integer> out = new java.util.ArrayList<>();
         boolean configured = false;
         try {
-            Object l = Class.forName("com.saicmotor.radio.utils.FeatureUtil").getMethod("getRadioBands").invoke(null);
+            Class<?> fu = Reflect.cls("com.saicmotor.radio.utils.FeatureUtil");
+            java.lang.reflect.Method m = Reflect.method(fu, "getRadioBands");
+            Object l = m == null ? null : m.invoke(null);
             if (l instanceof List) for (Object o : (List<?>) l) {
                 if (!(o instanceof Number)) continue;
                 int b = ((Number) o).intValue();
@@ -117,6 +121,7 @@ public final class Bands {
     /** Option « bande AM » de MG4Dash (8e champ de Settings.Global mg4dash_theme) : éteinte si absente. */
     static boolean amAllowed(Context c) {
         if (c == null) return false;
+        if (Palette.isLoaded()) return Palette.amAllowed;
         try {
             return amOption(android.provider.Settings.Global.getString(c.getContentResolver(), "mg4dash_theme"));
         } catch (Throwable t) {

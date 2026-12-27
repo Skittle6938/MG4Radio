@@ -244,9 +244,9 @@ final class Skin {
         return (299 * ((c >> 16) & 0xFF) + 587 * ((c >> 8) & 0xFF) + 114 * (c & 0xFF)) / 1000;
     }
 
-    /** Icône rd_… teintée. */
+    /** Icône rd_… teintée (id mis en cache via Reflect.id). */
     static Drawable icon(Context c, String res, int color) {
-        int id = c.getResources().getIdentifier(res, "drawable", c.getPackageName());
+        int id = Reflect.id(c, res, "drawable");
         if (id == 0) return null;
         Drawable d = c.getDrawable(id);
         if (d == null) return null;
