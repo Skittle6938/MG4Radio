@@ -179,6 +179,8 @@ public final class Art {
     /** La dernière image publiée en DAB+ est un logo : son fond suit le thème. */
     private static volatile boolean logoOut;
 
+    static boolean isLogoOut() { return logoOut; }
+
     /** Thème de MG4Dash changé (phares, réglage) : le fond du logo publié suit, même si l'écran de la radio est fermé. */
     private static void watchTheme(Context c) {
         if (themeWatched) return;

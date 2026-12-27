@@ -177,6 +177,29 @@ public final class RadioDash {
         main.postDelayed(task, 1500);
     }
 
+    /**
+     * Si MG4Dash héberge la page Radio intégrée (Settings.Global « mg4dash_radio_integrated » = 1) et que l'écran
+     * n'a pas été demandé en mode autonome (« rd_standalone »), redirige immédiatement vers MG4Dash et ferme l'activité.
+     */
+    public static boolean redirectToDashIfIntegrated(Activity a) {
+        if (a == null) return false;
+        try {
+            Intent src = a.getIntent();
+            if (src != null && src.getBooleanExtra("rd_standalone", false)) return false;
+            if (android.provider.Settings.Global.getInt(a.getContentResolver(), "mg4dash_radio_integrated", 0) != 1) return false;
+            Intent i = new Intent("app.mg4dash.ACTION_OPEN_RADIO");
+            i.setPackage(DASH);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            if (i.resolveActivity(a.getPackageManager()) == null) return false;
+            a.startActivity(i);
+            a.overridePendingTransition(0, 0);
+            a.finish();
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static void onCreate(Activity a) {
         try {
             current = a;
@@ -332,6 +355,7 @@ public final class RadioDash {
     };
 
     public static void onResume(Activity a) {
+        if (a == null || a.isFinishing()) return;
         current = a;
         resumed = true;
         try {

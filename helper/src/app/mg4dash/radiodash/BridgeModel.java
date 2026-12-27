@@ -45,16 +45,38 @@ final class BridgeModel {
      */
     static Bundle station(Context c, Object storage, Object current, boolean playing, boolean source) {
         Bundle b = new Bundle();
+        int band = 1;
         if (storage != null) {
-            int band = band(storage);
+            band = band(storage);
             if (band == 4) {
                 Object dab = callQuiet(storage, "getCurrentDabStation");
                 if (dab != null) b = dab(storage, dab);
+                if (c != null && b.getInt(BridgeProtocol.TYPE) != 0) {
+                    String lk = dabTileKey(c, b.getLong(BridgeProtocol.SID));
+                    if (!lk.isEmpty()) b.putString(BridgeProtocol.LOGO_KEY, lk);
+                }
             } else {
                 int key = band == 0 ? 0 : 1;
                 int ch = Stations.currentChannel(storage, key);
-                if (ch > 0) b = fm(c, storage, current != null && channelOf(current) == ch ? current : null, ch, key);
+                if (ch > 0) {
+                    Object cur = current != null && channelOf(current) == ch ? current : null;
+                    b = fm(c, storage, cur, ch, key);
+                    if (cur != null) {
+                        String rt = radioText(cur);
+                        if (!rt.isEmpty()) b.putString(BridgeProtocol.RT, rt);
+                    }
+                    if (c != null && key == 1 && FmLogo.hasFmLogo(c, ch, 0, false)) {
+                        b.putString(BridgeProtocol.LOGO_KEY, "fm:" + ch + ":" + FmLogo.stamp());
+                    }
+                }
             }
+        }
+        b.putInt(BridgeProtocol.BAND, band);
+        b.putBoolean(BridgeProtocol.FAV_ONLY, Stations.favOnly(c));
+        if (band == 4) {
+            int[] sig = Signal.now(android.os.SystemClock.elapsedRealtime());
+            b.putInt(BridgeProtocol.SIGNAL_STATE, sig[0]);
+            b.putInt(BridgeProtocol.SIGNAL_BARS, sig[1]);
         }
         b.putInt(BridgeProtocol.STATE_KEY, playing ? BridgeProtocol.STATE_PLAYING : BridgeProtocol.STATE_STOPPED);
         b.putBoolean(BridgeProtocol.SOURCE, source);
@@ -83,11 +105,112 @@ final class BridgeModel {
             } else if (type == BridgeProtocol.TYPE_FM || type == BridgeProtocol.TYPE_AM || type == BridgeProtocol.TYPE_DAB) {
                 int band = type == BridgeProtocol.TYPE_DAB ? 4 : type == BridgeProtocol.TYPE_AM ? 0 : 1;
                 for (Object st : Stations.cycle(c, storage, band)) out.add(item(c, storage, st, band));
+            } else if (type == BridgeProtocol.TYPE_FM_ALL || type == BridgeProtocol.TYPE_AM_ALL || type == BridgeProtocol.TYPE_DAB_ALL) {
+                int band = type == BridgeProtocol.TYPE_DAB_ALL ? 4 : type == BridgeProtocol.TYPE_AM_ALL ? 0 : 1;
+                for (Object st : Stations.all(c, storage, band)) out.add(richItem(c, storage, st, band));
+            } else if (type == BridgeProtocol.TYPE_FM_FAVS) {
+                List<Follow.Fm> fm = Stations.fmFavorites(c, storage);
+                if (fm != null) for (Follow.Fm f : fm) out.add(fmFollowItem(c, storage, f));
+            } else if (type == BridgeProtocol.TYPE_DAB_FAVS || type == BridgeProtocol.TYPE_AM_FAVS) {
+                int band = type == BridgeProtocol.TYPE_DAB_FAVS ? 4 : 0;
+                List<?> f = Stations.favorites(c, storage, band);
+                if (f != null) for (Object st : f) out.add(richItem(c, storage, st, band));
             }
         } catch (Throwable ignored) {
             // liste partielle plutôt que rien
         }
         return out;
+    }
+
+    private static Bundle richItem(Context c, Object storage, Object st, int band) {
+        Bundle b = item(c, storage, st, band);
+        b.putInt(BridgeProtocol.BAND, band);
+        if (band == 4) {
+            long sid = b.getLong(BridgeProtocol.SID);
+            b.putLong(BridgeProtocol.ORDER_KEY, Stations.dabFavoriteOrderKey(storage, st));
+            if (c != null && sid > 0) {
+                String lk = dabTileKey(c, sid);
+                if (!lk.isEmpty()) b.putString(BridgeProtocol.LOGO_KEY, lk);
+            }
+        } else {
+            int ch = b.getInt(BridgeProtocol.KHZ);
+            b.putLong(BridgeProtocol.ORDER_KEY, ch);
+            if (c != null && band == 1 && FmLogo.hasFmLogo(c, ch, 0, false)) {
+                b.putString(BridgeProtocol.LOGO_KEY, "fm:" + ch + ":" + FmLogo.stamp());
+            }
+        }
+        return b;
+    }
+
+    private static Bundle fmFollowItem(Context c, Object storage, Follow.Fm f) {
+        Bundle b = new Bundle();
+        b.putInt(BridgeProtocol.TYPE, BridgeProtocol.TYPE_FM);
+        b.putInt(BridgeProtocol.BAND, 1);
+        b.putInt(BridgeProtocol.KHZ, f.khz);
+        b.putInt(BridgeProtocol.PI, f.pi);
+        b.putBoolean(BridgeProtocol.OTHER_CITY, f.other);
+        b.putBoolean(BridgeProtocol.FAVORITE, true);
+        b.putLong(BridgeProtocol.ORDER_KEY, f.saved > 0 ? f.saved : f.khz);
+        String n = Stations.name(c, f);
+        if (n != null && !n.trim().isEmpty()) b.putString(BridgeProtocol.NAME, n.trim());
+        if (c != null) {
+            if (!f.other && FmLogo.hasFmLogo(c, f.khz, 0, false)) b.putString(BridgeProtocol.LOGO_KEY, "fm:" + f.khz + ":" + FmLogo.stamp());
+            else if (f.pi > 0 && FmLogo.hasFmLogo(c, 0, f.pi, true)) b.putString(BridgeProtocol.LOGO_KEY, "pi:" + f.pi + ":" + FmLogo.stamp());
+        }
+        return b;
+    }
+
+    private static String dabTileKey(Context c, long sid) {
+        if (c == null || sid <= 0) return "";
+        try {
+            String k = Art.tileKey(c, sid);
+            if (k == null || k.isEmpty() || "-".equals(k)) return "";
+            return "dab:" + sid + ":" + k + (("F".equals(k) || "N".equals(k)) ? ":" + FmLogo.stamp() : "");
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static String radioText(Object st) {
+        try {
+            Object rds = callQuiet(st, "getRds");
+            if (rds == null) return "";
+            Object aObj = callQuiet(rds, "getSongArtist");
+            Object tObj = callQuiet(rds, "getSongTitle");
+            String artist = aObj == null ? "" : aObj.toString().trim();
+            String title = tObj == null ? "" : tObj.toString().trim();
+            if (!artist.isEmpty() && !title.isEmpty()) return artist + " - " + title;
+            if (!title.isEmpty()) return title;
+            if (!artist.isEmpty()) return artist;
+            Object rt = callQuiet(rds, "getRadioText");
+            return rt == null ? "" : rt.toString().trim();
+        } catch (Throwable ignored) { return ""; }
+    }
+
+    /** Retourne {Bitmap, Boolean isLogo} pour une case de la grille MG4Dash (sans réseau bloquant). */
+    static Object[] tileLogo(Context c, int band, int khz, long sid, int pi, int maxPx) {
+        if (c == null) return null;
+        try {
+            android.graphics.Bitmap b = null;
+            boolean isLogo = true;
+            if (band == 4 && sid > 0) {
+                b = Art.forTile(c, sid);
+                isLogo = b != null && Art.isLogo(b);
+            } else if (band == 1) {
+                if (khz > 0) b = FmLogo.forChannel(c, khz);
+                if (b == null && pi > 0) b = FmLogo.forCode(c, pi);
+                isLogo = true;
+            }
+            if (b == null || b.isRecycled()) return null;
+            int w = b.getWidth(), h = b.getHeight();
+            if (maxPx > 0 && (w > maxPx || h > maxPx)) {
+                float k = (float) maxPx / Math.max(w, h);
+                b = android.graphics.Bitmap.createScaledBitmap(b, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), true);
+            }
+            return new Object[] {b, isLogo};
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static Bundle item(Context c, Object storage, Object st, int band) {
@@ -162,7 +285,26 @@ final class BridgeModel {
     static String signature(Bundle b) {
         if (b == null) return "-";
         StringBuilder s = new StringBuilder();
-        for (String k : new TreeSet<>(b.keySet())) s.append(k).append('=').append(b.get(k)).append(';');
+        for (String k : new TreeSet<>(b.keySet())) {
+            Object v = b.get(k);
+            s.append(k).append('=').append(v instanceof int[] ? java.util.Arrays.toString((int[]) v) : v).append(';');
+        }
+        return s.toString();
+    }
+
+    private static final String[] CORE_KEYS = {
+            BridgeProtocol.ANNOUNCEMENT, BridgeProtocol.EID, BridgeProtocol.ENSEMBLE, BridgeProtocol.FAVORITE,
+            BridgeProtocol.INDEX, BridgeProtocol.KHZ, BridgeProtocol.NAME, BridgeProtocol.SID,
+            BridgeProtocol.SOURCE, BridgeProtocol.STATE_KEY, BridgeProtocol.TYPE
+    };
+
+    /** Empreinte SAIC seule (SWI68/SWI133) : ignore les champs MG4Dash volatils (RT, barres signal, scan). */
+    static String coreSignature(Bundle b) {
+        if (b == null) return "-";
+        StringBuilder s = new StringBuilder();
+        for (String k : CORE_KEYS) {
+            if (b.containsKey(k)) s.append(k).append('=').append(b.get(k)).append(';');
+        }
         return s.toString();
     }
 

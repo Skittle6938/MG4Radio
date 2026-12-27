@@ -81,6 +81,8 @@ public final class BridgeService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     /** Binders des événements des ponts reliés (en général un seul). */
     private final CopyOnWriteArrayList<IBinder> events = new CopyOnWriteArrayList<>();
+    /** Sous-ensemble des clients étendus (MG4Dash radio intégrée) recevant aussi les listes 11..24. */
+    private final CopyOnWriteArrayList<IBinder> extendedEvents = new CopyOnWriteArrayList<>();
     private final Set<Integer> trusted = Collections.synchronizedSet(new HashSet<Integer>());
 
     // Fil principal seulement, à partir d'ici
@@ -91,10 +93,22 @@ public final class BridgeService extends Service {
     private Object storage;
     private final List<Object[]> storageListeners = new ArrayList<>();
     private String stationSig;
+    private String coreStationSig;
     private String artSig = "";
     private Bitmap art;
     private final Map<Integer, String> listSigs = new HashMap<>();
     private boolean destroyed;
+    private boolean dashViewing;
+    private boolean scanning;
+    private int scanGen;
+    private final Runnable stopScanFlag = new Runnable() {
+        @Override public void run() {
+            if (scanning) {
+                scanning = false;
+                refreshSoon();
+            }
+        }
+    };
 
     @Override public void onCreate() {
         super.onCreate();
@@ -103,12 +117,17 @@ public final class BridgeService extends Service {
         watchStorage();
         bindRadio();
         connectSession();
+        try { RadioDash.prewarmInBackground(this); } catch (Throwable ignored) {}
     }
 
     @Override public IBinder onBind(Intent intent) { return server; }
 
     @Override public void onDestroy() {
         destroyed = true;
+        if (dashViewing) {
+            dashViewing = false;
+            try { Reception.viewing(false); } catch (Throwable ignored) {}
+        }
         main.removeCallbacksAndMessages(null);
         for (Object[] l : storageListeners) {
             try { storage.getClass().getMethod((String) l[0], (Class<?>) l[1]).invoke(storage, l[2]); } catch (Throwable ignored) { }
@@ -123,6 +142,7 @@ public final class BridgeService extends Service {
             radioBound = false;
         }
         events.clear();
+        extendedEvents.clear();
         Log.i(TAG, "pont radio : service de Radio Dash arrêté");
         super.onDestroy();
     }
@@ -132,7 +152,7 @@ public final class BridgeService extends Service {
     private final Binder server = new Binder() {
         @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
             if (code == INTERFACE_TRANSACTION) { reply.writeString(BridgeProtocol.DESCRIPTOR); return true; }
-            if (code < BridgeProtocol.HELLO || code > BridgeProtocol.COMMAND) return super.onTransact(code, data, reply, flags);
+            if (code < BridgeProtocol.HELLO || code > BridgeProtocol.TILE_LOGO) return super.onTransact(code, data, reply, flags);
             if (reply == null) return false;   // le pont attend toujours une réponse
             data.enforceInterface(BridgeProtocol.DESCRIPTOR);
             if (!trusted(Binder.getCallingUid())) throw new SecurityException("appelant non signé de la même clé que Radio Dash");
@@ -140,7 +160,7 @@ public final class BridgeService extends Service {
                 switch (code) {
                     case BridgeProtocol.HELLO: {
                         int version = data.readInt();
-                        hello(data.readStrongBinder(), version);
+                        hello(data.readStrongBinder(), version, isDashCaller(Binder.getCallingUid(), Binder.getCallingPid()));
                         reply.writeNoException();
                         reply.writeInt(BridgeProtocol.VERSION);
                         return true;
@@ -175,17 +195,31 @@ public final class BridgeService extends Service {
                         }
                         return true;
                     }
+                    case BridgeProtocol.TILE_LOGO: {
+                        int band = data.readInt();
+                        int khz = data.readInt();
+                        long sid = data.readLong();
+                        int pi = data.readInt();
+                        Object[] res = BridgeModel.tileLogo(BridgeService.this, band, khz, sid, pi, LOGO_MAX);
+                        reply.writeNoException();
+                        if (res == null || !(res[0] instanceof Bitmap)) {
+                            reply.writeInt(0);
+                        } else {
+                            reply.writeInt(1);
+                            reply.writeInt(Boolean.TRUE.equals(res[1]) ? 1 : 0);
+                            ((Bitmap) res[0]).writeToParcel(reply, 0);
+                        }
+                        return true;
+                    }
                     default: {
                         final String name = data.readString();
                         Bundle in = data.readBundle(BridgeService.class.getClassLoader());
                         final Bundle args = in != null ? in : new Bundle();
-                        Boolean ok = onMain(new Callable<Boolean>() {
-                            @Override public Boolean call() { return command(name == null ? "" : name, args); }
+                        Bundle r = onMain(new Callable<Bundle>() {
+                            @Override public Bundle call() { return commandResult(name == null ? "" : name, args); }
                         });
-                        Bundle r = new Bundle();
-                        r.putBoolean(BridgeProtocol.OK, ok != null && ok);
                         reply.writeNoException();
-                        reply.writeBundle(r);
+                        reply.writeBundle(r != null ? r : new Bundle());
                         return true;
                     }
                 }
@@ -202,9 +236,36 @@ public final class BridgeService extends Service {
 
     private boolean trusted(int uid) {
         if (uid == Process.myUid() || trusted.contains(uid)) return true;
-        boolean ok = getPackageManager().checkSignatures(uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH;
+        boolean ok = getPackageManager().checkSignatures(uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH
+                || isDashUid(uid);
         if (ok) trusted.add(uid);
         return ok;
+    }
+
+    private boolean isDashUid(int uid) {
+        String[] pkgs = getPackageManager().getPackagesForUid(uid);
+        if (pkgs == null) return false;
+        for (String p : pkgs) {
+            if ("app.mg4dash".equals(p) || "app.mg4dash.emu".equals(p)) return true;
+        }
+        return false;
+    }
+
+    /** Sur SWI133, app.mg4dash et com.saicmotor.service.radio partagent l'UID système : on distingue par PID. */
+    private boolean isDashCaller(int uid, int pid) {
+        if (!isDashUid(uid)) return false;
+        String[] pkgs = getPackageManager().getPackagesForUid(uid);
+        if (pkgs == null || pkgs.length <= 1) return true;
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            List<android.app.ActivityManager.RunningAppProcessInfo> procs = am == null ? null : am.getRunningAppProcesses();
+            if (procs != null) {
+                for (android.app.ActivityManager.RunningAppProcessInfo p : procs) {
+                    if (p.pid == pid) return "app.mg4dash".equals(p.processName) || "app.mg4dash.emu".equals(p.processName);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     private <T> T onMain(Callable<T> task) throws Exception {
@@ -218,29 +279,74 @@ public final class BridgeService extends Service {
         }
     }
 
-    private void hello(final IBinder ev, int version) {
-        Log.i(TAG, "pont radio relié (contrat " + version + ", Radio Dash " + BridgeProtocol.VERSION + ")");
+    private void hello(final IBinder ev, int version, final boolean extended) {
+        Log.i(TAG, "pont radio relié (contrat " + version + ", Radio Dash " + BridgeProtocol.VERSION + (extended ? ", MG4Dash" : "") + ")");
         if (ev == null) return;
+        events.addIfAbsent(ev);
+        if (extended) extendedEvents.addIfAbsent(ev);
         try {
             ev.linkToDeath(new IBinder.DeathRecipient() {
                 @Override public void binderDied() {
-                    events.remove(ev);
+                    removeClient(ev);
                     Log.i(TAG, "pont radio parti");
                 }
             }, 0);
         } catch (RemoteException e) {
+            removeClient(ev);
             return;   // déjà mort
         }
-        events.addIfAbsent(ev);
         main.post(new Runnable() { @Override public void run() { baseline(); } });
+    }
+
+    private void removeClient(IBinder ev) {
+        events.remove(ev);
+        boolean wasExt = extendedEvents.remove(ev);
+        if (wasExt && extendedEvents.isEmpty()) {
+            main.post(new Runnable() {
+                @Override public void run() {
+                    if (extendedEvents.isEmpty() && dashViewing) {
+                        dashViewing = false;
+                        try { Reception.viewing(false); } catch (Throwable ignored) {}
+                    }
+                }
+            });
+        }
     }
 
     // ── Ce que voit le pont (fil principal) ─────────────────────────────────
 
     private Bundle station() {
-        Object current = BridgeModel.band(storage) == 4 ? null : radio("getCurrentRadioStation");
+        int band = BridgeModel.band(storage);
+        Object current = band == 4 ? null : radio("getCurrentRadioStation");
         Object focus = radio("hasFocus");
-        return BridgeModel.station(this, storage, current, playing(), focus instanceof Boolean && (Boolean) focus);
+        Bundle b = BridgeModel.station(this, storage, current, playing(), focus instanceof Boolean && (Boolean) focus);
+        b.putBoolean(BridgeProtocol.SCANNING, scanning);
+        Bitmap a = art;
+        boolean isLogo = band != 4 || a == null || Art.isLogoOut();
+        b.putBoolean(BridgeProtocol.ART_IS_LOGO, isLogo);
+        if (band == 4 && (!b.containsKey(BridgeProtocol.RT) || b.getString(BridgeProtocol.RT, "").isEmpty())) {
+            MediaController c = controller;
+            MediaMetadata m = c == null ? null : c.getMetadata();
+            if (m != null) {
+                String dls = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
+                if (dls != null && !dls.trim().isEmpty()) b.putString(BridgeProtocol.RT, dls.trim());
+            }
+        }
+        List<Integer> bands = Bands.radioBands();
+        List<Integer> outBands = new ArrayList<>();
+        boolean allowAm = Bands.amAllowed(this);
+        for (int bn : bands) {
+            if (bn == 0 && !allowAm) continue;
+            outBands.add(bn);
+        }
+        if (outBands.isEmpty()) outBands.add(1);
+        int[] arr = new int[outBands.size()];
+        for (int i = 0; i < outBands.size(); i++) arr[i] = outBands.get(i);
+        b.putIntArray(BridgeProtocol.BANDS, arr);
+        if (dashViewing) {
+            try { Reception.viewing(band == 4); } catch (Throwable ignored) {}
+        }
+        return b;
     }
 
     private Bundle last() { return BridgeModel.last(this, storage, station()); }
@@ -272,13 +378,18 @@ public final class BridgeService extends Service {
             if (events.isEmpty()) return;
             try {
                 Bundle s = station();
+                String coreSig = BridgeModel.coreSignature(s);
                 String sig = BridgeModel.signature(s);
-                if (!sig.equals(stationSig)) {
+                if (!coreSig.equals(coreStationSig)) {
+                    coreStationSig = coreSig;
                     stationSig = sig;
                     send(BridgeProtocol.EV_STATION, s);
                     // L'image toujours après la station, même inchangée : envoyée avant, le combiné ne la montrait
                     // qu'à la diffusion suivante (MG4Radio #33 ; la radio d'origine envoie aussi la station d'abord)
                     logo = true;
+                } else if (!sig.equals(stationSig)) {
+                    stationSig = sig;
+                    sendTo(extendedEvents, BridgeProtocol.EV_STATION, s);
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "pont radio : station : " + t);
@@ -324,14 +435,21 @@ public final class BridgeService extends Service {
     };
 
     private void checkLists() {
-        for (int type : new int[] {BridgeProtocol.TYPE_FM, BridgeProtocol.TYPE_DAB, BridgeProtocol.TYPE_AM, BridgeProtocol.TYPE_COLLECTION}) {
+        boolean hasExt = !extendedEvents.isEmpty();
+        int[] types = hasExt
+                ? new int[] {
+                        BridgeProtocol.TYPE_FM, BridgeProtocol.TYPE_DAB, BridgeProtocol.TYPE_AM, BridgeProtocol.TYPE_COLLECTION,
+                        BridgeProtocol.TYPE_FM_ALL, BridgeProtocol.TYPE_DAB_ALL, BridgeProtocol.TYPE_AM_ALL,
+                        BridgeProtocol.TYPE_FM_FAVS, BridgeProtocol.TYPE_DAB_FAVS, BridgeProtocol.TYPE_AM_FAVS}
+                : new int[] {BridgeProtocol.TYPE_FM, BridgeProtocol.TYPE_DAB, BridgeProtocol.TYPE_AM, BridgeProtocol.TYPE_COLLECTION};
+        for (int type : types) {
             try {
                 String sig = BridgeModel.signature(BridgeModel.list(this, storage, type));
                 String before = listSigs.put(type, sig);
                 if (before != null && !before.equals(sig)) {
                     Bundle a = new Bundle();
                     a.putInt(BridgeProtocol.TYPE, type);
-                    send(BridgeProtocol.EV_LIST, a);
+                    sendTo(type > BridgeProtocol.TYPE_DAB ? extendedEvents : events, BridgeProtocol.EV_LIST, a);
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "pont radio : liste " + type + " : " + t);
@@ -341,10 +459,31 @@ public final class BridgeService extends Service {
 
     /** Un pont vient de se relier : il lit tout lui-même ; on note l'état de départ pour ne signaler que les changements. */
     private void baseline() {
+        if (destroyed) return;
         try {
-            stationSig = BridgeModel.signature(station());
-            if (readArt()) send(BridgeProtocol.EV_LOGO, new Bundle());
-            listSigs.clear();
+            boolean hasNewArt = readArt();
+            Bundle s = station();
+            String coreSig = BridgeModel.coreSignature(s);
+            String sig = BridgeModel.signature(s);
+            if (events.size() <= 1) {
+                coreStationSig = coreSig;
+                stationSig = sig;
+                listSigs.clear();
+            } else {
+                if (coreStationSig != null && !coreSig.equals(coreStationSig)) {
+                    coreStationSig = coreSig;
+                    stationSig = sig;
+                    send(BridgeProtocol.EV_STATION, s);
+                    hasNewArt = true;
+                } else if (stationSig != null && !sig.equals(stationSig)) {
+                    stationSig = sig;
+                    sendTo(extendedEvents, BridgeProtocol.EV_STATION, s);
+                } else {
+                    coreStationSig = coreSig;
+                    stationSig = sig;
+                }
+            }
+            if (hasNewArt && art != null) send(BridgeProtocol.EV_LOGO, new Bundle());
             checkLists();
         } catch (Throwable t) {
             Log.w(TAG, "pont radio : état de départ : " + t);
@@ -353,8 +492,10 @@ public final class BridgeService extends Service {
         main.postDelayed(listCheck, LIST_CHECK_MS);
     }
 
-    private void send(String name, Bundle args) {
-        for (IBinder b : events) {
+    private void send(String name, Bundle args) { sendTo(events, name, args); }
+
+    private void sendTo(CopyOnWriteArrayList<IBinder> targets, String name, Bundle args) {
+        for (IBinder b : targets) {
             Parcel d = Parcel.obtain();
             try {
                 d.writeInterfaceToken(BridgeProtocol.EVENTS_DESCRIPTOR);
@@ -362,7 +503,7 @@ public final class BridgeService extends Service {
                 d.writeBundle(args);
                 b.transact(BridgeProtocol.EVENT, d, null, IBinder.FLAG_ONEWAY);
             } catch (RemoteException | RuntimeException e) {
-                events.remove(b);
+                removeClient(b);
                 Log.w(TAG, "pont radio injoignable : " + e);
             } finally {
                 d.recycle();
@@ -371,6 +512,29 @@ public final class BridgeService extends Service {
     }
 
     // ── Commandes (fil principal) ────────────────────────────────────────────
+
+    private Bundle commandResult(String name, Bundle a) {
+        if (BridgeProtocol.CMD_RDS_GET.equals(name)) {
+            Bundle r = new Bundle();
+            r.putBoolean(BridgeProtocol.OK, true);
+            r.putBoolean("dabFallback", DabFallback.isOn(this));
+            try {
+                String fmOn = android.provider.Settings.Global.getString(getContentResolver(), FmLogo.ENABLED_KEY);
+                r.putBoolean("fmLogos", FmLogo.allowed(fmOn));
+            } catch (Throwable ignored) { r.putBoolean("fmLogos", true); }
+            int cfg = readRdsConfig();
+            if (cfg >= 0) {
+                r.putBoolean("reg", (cfg & 0x1) != 0);
+                r.putBoolean("af", (cfg & 0x4) != 0);
+                r.putBoolean("ta", (cfg & 0x8) != 0);
+                r.putBoolean("dabFollow", (cfg & 0x10) != 0);
+            }
+            return r;
+        }
+        Bundle r = new Bundle();
+        r.putBoolean(BridgeProtocol.OK, command(name, a));
+        return r;
+    }
 
     private boolean command(String name, Bundle a) {
         MediaController c = controller;
@@ -412,8 +576,213 @@ public final class BridgeService extends Service {
             case BridgeProtocol.CMD_NEUTRAL:
                 neutral(a.getString(BridgeProtocol.TEXT));
                 return true;
+            case BridgeProtocol.CMD_SET_BAND: {
+                int band = a.getInt(BridgeProtocol.BAND, 1);
+                boolean ok = setBand(band == 4 ? "DAB" : band == 0 ? "AM" : "FM");
+                if (ok) refreshSoon();
+                return ok;
+            }
+            case BridgeProtocol.CMD_TOGGLE_FAVORITE:
+                return toggleFavorite(a);
+            case BridgeProtocol.CMD_SET_FAV_ONLY: {
+                boolean on = a.getBoolean(BridgeProtocol.FAV_ONLY, true);
+                Stations.setFavOnly(this, on);
+                refreshSoon();
+                checkLists();
+                return true;
+            }
+            case BridgeProtocol.CMD_REORDER_FAVORITES: {
+                int band = a.getInt(BridgeProtocol.BAND, BridgeModel.band(storage));
+                long[] raw = a.getLongArray(BridgeProtocol.ORDER_KEYS);
+                if (raw == null) return false;
+                List<Long> keys = new ArrayList<>(raw.length);
+                for (long k : raw) keys.add(k);
+                Stations.saveFavoriteOrder(this, band, keys);
+                checkLists();
+                return true;
+            }
+            case BridgeProtocol.CMD_SCAN:
+                return scanCommand(a);
+            case BridgeProtocol.CMD_STEP: {
+                int band = a.getInt(BridgeProtocol.BAND, BridgeModel.band(storage));
+                boolean forward = a.getBoolean(BridgeProtocol.FORWARD, true);
+                if (band == 4) return command(forward ? BridgeProtocol.CMD_NEXT : BridgeProtocol.CMD_PREVIOUS, a);
+                int key = band == 0 ? 0 : 1;
+                int ch = Stations.currentChannel(storage, key);
+                if (ch <= 0) return false;
+                int step = key == 0 ? 9 : 100;
+                int next = forward ? ch + step : ch - step;
+                if (key == 1) {
+                    if (next > Stations.FM_MAX) next = Stations.FM_MIN;
+                    else if (next < Stations.FM_MIN) next = Stations.FM_MAX;
+                } else {
+                    if (next > 1701) next = 522;
+                    else if (next < 522) next = 1701;
+                }
+                return tune(key == 0 ? BridgeProtocol.TYPE_AM : BridgeProtocol.TYPE_FM, next);
+            }
+            case BridgeProtocol.CMD_SET_AM_NAME: {
+                int khz = a.getInt(BridgeProtocol.KHZ, 0);
+                String n = a.getString(BridgeProtocol.NAME, "");
+                if (khz <= 0) return false;
+                Stations.setAmName(this, khz, n);
+                refreshSoon();
+                checkLists();
+                return true;
+            }
+            case BridgeProtocol.CMD_VIEWING: {
+                dashViewing = a.getBoolean(BridgeProtocol.ACTIVE, false);
+                try { Reception.viewing(dashViewing && BridgeModel.band(storage) == 4); } catch (Throwable ignored) {}
+                return true;
+            }
+            case BridgeProtocol.CMD_RDS_SET:
+                return rdsSet(a.getString(BridgeProtocol.KEY, ""), a.getBoolean(BridgeProtocol.VALUE, false));
             default:
                 Log.w(TAG, "pont radio : commande inconnue " + name);
+                return false;
+        }
+    }
+
+    private boolean toggleFavorite(Bundle a) {
+        if (storage == null) return false;
+        int band = a.containsKey(BridgeProtocol.BAND) ? a.getInt(BridgeProtocol.BAND) : BridgeModel.band(storage);
+        Object st = null;
+        if (band == 4) {
+            long sid = a.getLong(BridgeProtocol.SID, 0L);
+            int eid = a.getInt(BridgeProtocol.EID, 0);
+            st = sid > 0 ? BridgeModel.findDab(storage, sid, eid) : BridgeModel.callQuiet(storage, "getCurrentDabStation");
+        } else {
+            int key = band == 0 ? 0 : 1;
+            int khz = a.getInt(BridgeProtocol.KHZ, 0);
+            if (khz <= 0) khz = Stations.currentChannel(storage, key);
+            if (khz > 0) st = BridgeModel.newStation(khz, key);
+        }
+        if (st == null) return false;
+        boolean currentlyFav = Stations.favoriteOf(storage, st, band) != null;
+        boolean want = a.containsKey(BridgeProtocol.FAVORITE) ? a.getBoolean(BridgeProtocol.FAVORITE) : !currentlyFav;
+        Stations.setFavorite(storage, st, band, want);
+        refreshSoon();
+        checkLists();
+        return true;
+    }
+
+    private boolean scanCommand(Bundle a) {
+        boolean stop = a.getBoolean(BridgeProtocol.STOP, false);
+        int band = a.containsKey(BridgeProtocol.BAND) ? a.getInt(BridgeProtocol.BAND) : BridgeModel.band(storage);
+        final int gen = ++scanGen;
+        main.removeCallbacks(stopScanFlag);
+        scanning = false;
+        if (stop) {
+            if (!radioCall("cancelSeekingOrScanning")) radioCall("cancel");
+            refreshSoon();
+            return true;
+        }
+        boolean ok;
+        if (band == 4) {
+            if (BridgeModel.band(storage) == 4) {
+                radioCall("dabSwitchSource", 4);
+                ok = radioCall("dabScan", 1);
+                if (!ok) ok = radioCall("queryDabStationList");
+            } else {
+                ok = setBand("DAB");
+                if (ok) {
+                    main.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            if (destroyed || !scanning || gen != scanGen) return;
+                            radioCall("dabSwitchSource", 4);
+                            if (!radioCall("dabScan", 1) && !radioCall("queryDabStationList")) {
+                                scanning = false;
+                                main.removeCallbacks(stopScanFlag);
+                                refreshSoon();
+                            }
+                        }
+                    }, BAND_SWITCH_MS);
+                }
+            }
+            if (ok) {
+                scanning = true;
+                main.postDelayed(stopScanFlag, 20_000);
+                main.postDelayed(new Runnable() { @Override public void run() { if (!destroyed && scanning && gen == scanGen) { radioCall("queryDabStationList"); checkLists(); } } }, 4_500);
+                main.postDelayed(new Runnable() { @Override public void run() { if (!destroyed && scanning && gen == scanGen) { radioCall("queryDabStationList"); checkLists(); } } }, 12_500);
+            }
+        } else {
+            final int targetBand = band == 0 ? 0 : 1;
+            if (BridgeModel.band(storage) == targetBand) {
+                ok = radioCall("scan");
+            } else {
+                ok = setBand(targetBand == 0 ? "AM" : "FM");
+                if (ok) {
+                    main.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            if (destroyed || !scanning || gen != scanGen) return;
+                            if (!radioCall("scan")) {
+                                scanning = false;
+                                main.removeCallbacks(stopScanFlag);
+                                refreshSoon();
+                            }
+                        }
+                    }, BAND_SWITCH_MS);
+                }
+            }
+            if (ok) {
+                scanning = true;
+                main.postDelayed(stopScanFlag, 22_000);
+            }
+        }
+        refreshSoon();
+        return ok;
+    }
+
+    private int readRdsConfig() {
+        try {
+            Class<?> cls = Reflect.cls("com.saicmotor.radio.utils.RadioSharedPreference");
+            Method gi = Reflect.method(cls, "getInstance", android.content.Context.class);
+            Object sp = gi == null ? null : gi.invoke(null, getApplicationContext());
+            Object v = Reflect.call(sp, "getRdsInfo");
+            return v instanceof Number ? ((Number) v).intValue() : -1;
+        } catch (Throwable ignored) { return -1; }
+    }
+
+    private boolean writeRdsBit(int bit, boolean on) {
+        try {
+            Class<?> cls = Reflect.cls("com.saicmotor.radio.utils.RadioSharedPreference");
+            Method gi = Reflect.method(cls, "getInstance", android.content.Context.class);
+            Object sp = gi == null ? null : gi.invoke(null, getApplicationContext());
+            if (sp == null) return false;
+            Object v = Reflect.call(sp, "getRdsInfo");
+            int cfg = v instanceof Number ? ((Number) v).intValue() : 0x1F;
+            cfg = on ? (cfg | bit) : (cfg & ~bit);
+            Method put = Reflect.method(cls, "putRdsInfo", int.class);
+            if (put != null) put.invoke(sp, cfg);
+            Class<?> mgrCls = Reflect.cls("com.saicmotor.radio.manager.RadioStationManager");
+            Method mgi = Reflect.method(mgrCls, "getInstance");
+            Object mgr = mgi == null ? null : mgi.invoke(null);
+            Method set = Reflect.method(mgrCls, "setRdsConfig", int.class);
+            if (mgr != null && set != null) set.invoke(mgr, cfg);
+            return true;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    private boolean rdsSet(String key, boolean val) {
+        if (key == null || key.isEmpty()) return false;
+        switch (key) {
+            case "dabFallback":
+                DabFallback.setOn(this, val);
+                return true;
+            case "fmLogos":
+                try {
+                    android.provider.Settings.Global.putString(getContentResolver(), FmLogo.ENABLED_KEY, val ? "1" : "0");
+                    return true;
+                } catch (Throwable ignored) { return false; }
+            case "reg":
+                return writeRdsBit(0x1, val);
+            case "af":
+                return writeRdsBit(0x4, val);
+            case "ta":
+                return writeRdsBit(0x8, val);
+            case "dabFollow":
+                return writeRdsBit(0x10, val);
+            default:
                 return false;
         }
     }

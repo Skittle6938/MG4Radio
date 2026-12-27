@@ -37,18 +37,27 @@ public final class BridgeProtocol {
     public static final int LOGO = 5;
     /** Entrée : String nom de commande, Bundle arguments. Sortie : Bundle résultat (clé {@link #OK}). */
     public static final int COMMAND = 6;
+    /**
+     * Logo d'une case (MG4Dash radio intégrée) : entrée int band (0 AM, 1 FM, 4 DAB), int khz (passer 0 si otherCity=true),
+     * long sid, int pi ; sortie int 1, int isLogo (1 logo / 0 pochette), Bitmap (≤ 256 px), ou int 0 si absent.
+     */
+    public static final int TILE_LOGO = 7;
 
     /** Événement de Radio Dash vers le pont (sens unique) : String nom, Bundle arguments. */
     public static final int EVENT = 1;
 
-    // Types et états (SDK SAIC)
+    // Types et états (SDK SAIC + listes complètes/favoris pour MG4Dash intégré)
     public static final int TYPE_AM = 1, TYPE_FM = 2, TYPE_COLLECTION = 3, TYPE_DAB = 4;
+    public static final int TYPE_AM_ALL = 11, TYPE_FM_ALL = 12, TYPE_DAB_ALL = 14;
+    public static final int TYPE_AM_FAVS = 21, TYPE_FM_FAVS = 22, TYPE_DAB_FAVS = 24;
     public static final int STATE_LOADING = 0, STATE_PLAYING = 1, STATE_STOPPED = 2;
 
     // Clés d'une station
     public static final String TYPE = "type";
+    public static final String BAND = "band";
     public static final String KHZ = "khz";
     public static final String NAME = "name";
+    public static final String RT = "rt";
     public static final String STATE_KEY = "state";
     /** DAB : SId (long), EId, SCIdS, index de fréquence, nom de l'ensemble. */
     public static final String SID = "sid";
@@ -57,6 +66,16 @@ public final class BridgeProtocol {
     public static final String INDEX = "index";
     public static final String ENSEMBLE = "ensemble";
     public static final String FAVORITE = "favorite";
+    public static final String PI = "pi";
+    public static final String LOGO_KEY = "logoKey";
+    public static final String ORDER_KEY = "orderKey";
+    public static final String OTHER_CITY = "otherCity";
+    public static final String ART_IS_LOGO = "artIsLogo";
+    public static final String FAV_ONLY = "favOnly";
+    public static final String SCANNING = "scanning";
+    public static final String SIGNAL_STATE = "signalState";
+    public static final String SIGNAL_BARS = "signalBars";
+    public static final String BANDS = "bands";
     /** Radio Dash est la source audio de la voiture (elle a le focus, ou l'avait avant une coupure passagère). */
     public static final String SOURCE = "source";
     /** Une annonce (trafic FM ou DAB) passe dans Radio Dash. */
@@ -83,9 +102,25 @@ public final class BridgeProtocol {
      * au service d'origine) et propose de redémarrer l'écran.
      */
     public static final String CMD_NEUTRAL = "neutral";
+    /** Commandes étendues pour la page Radio intégrée dans MG4Dash. */
+    public static final String CMD_SET_BAND = "setBand";
+    public static final String CMD_TOGGLE_FAVORITE = "toggleFavorite";
+    public static final String CMD_SET_FAV_ONLY = "setFavOnly";
+    public static final String CMD_REORDER_FAVORITES = "reorderFavorites";
+    public static final String CMD_SCAN = "scan";
+    public static final String CMD_STEP = "step";
+    public static final String CMD_SET_AM_NAME = "setAmName";
+    public static final String CMD_VIEWING = "viewing";
+    public static final String CMD_RDS_GET = "rdsGet";
+    public static final String CMD_RDS_SET = "rdsSet";
     public static final String FORWARD = "forward";
     public static final String TEXT = "text";
     public static final String OK = "ok";
+    public static final String ORDER_KEYS = "orderKeys";
+    public static final String STOP = "stop";
+    public static final String ACTIVE = "active";
+    public static final String KEY = "key";
+    public static final String VALUE = "value";
 
     // Événements
     /** Arguments : la station en cours (mêmes clés que {@link #STATE}). */
