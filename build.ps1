@@ -1,4 +1,4 @@
-# MG4-Radio-Dash : construit l'APK radio redessinée à partir de l'APK patchée DAB+ d'origine.
+﻿# MG4-Radio-Dash : construit l'APK radio redessinée à partir de l'APK patchée DAB+ d'origine.
 #  1. compile le module d'aide (helper/src, Java) en smali, puis construit le pont radio et le raccourci
 #     (scripts\build_bridge.ps1, même clé) ;
 #  2. décode apk/Radio_patched_signed.apk avec apktool ;
@@ -42,6 +42,12 @@ $bridgeN = (Get-Content -Raw "$root\bridge\VERSION").Trim()
 # 2. Décodage de l'APK patchée DAB+
 $app = Join-Path $work "radio_src"
 & $java -jar $Apktool d -f -o $app "$root\apk\Radio_patched_signed.apk" | Out-Null
+
+# Garde uniquement les 9 langues supportées par MG4Dash (en par défaut + fr, de, es, it, nl, tr, cs, el)
+$keptLangs = @('values-fr', 'values-de', 'values-es', 'values-it', 'values-nl', 'values-tr', 'values-cs', 'values-el')
+Get-ChildItem "$app\res" -Directory -Filter "values-*" | Where-Object {
+    ($_.Name -cmatch '^values-([a-z]{2}($|-r[A-Z]{2}$)|b\+)') -and ($keptLangs -notcontains $_.Name)
+} | Remove-Item -Recurse -Force
 
 # 3. Superposition, puis les APK du pont sous des noms fixes
 Copy-Item -Recurse -Force "$root\dash\*" $app

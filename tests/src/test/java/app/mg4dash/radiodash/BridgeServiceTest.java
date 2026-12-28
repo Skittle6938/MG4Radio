@@ -76,4 +76,29 @@ public class BridgeServiceTest {
                         ":cond_9\\s+(?:#[^\\n]*\\n\\s*)?invoke-static \\{v1\\}, Lapp/mg4dash/radiodash/BridgeService;->onDabAnnouncement\\(Z\\)V\\s+const/4 v2, 0x0\\s+if-eqz v1, :cond_a")
                         .matcher(cb).find());
     }
+
+    /** Issue #37 : le démarrage à froid ne bloque pas le fil UI derrière checkLists ni derrière le redimensionnement du logo. */
+    @Test public void coldBootDefersListsAndScalesLogoOffMain() {
+        String s = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/BridgeService.java"));
+        String baseline = s.substring(s.indexOf("private void baseline("), s.indexOf("private void send("));
+        assertFalse("baseline() ne doit pas lancer checkLists() de façon synchrone", baseline.contains("checkLists("));
+        assertTrue("baseline() doit différer listCheck", baseline.contains("postDelayed(listCheck, INITIAL_LIST_CHECK_MS)"));
+
+        String logoCase = s.substring(s.indexOf("case BridgeProtocol.LOGO:"), s.indexOf("case BridgeProtocol.TILE_LOGO:"));
+        int onMain = logoCase.indexOf("onMain(");
+        int scale = logoCase.indexOf("scaleLogo(");
+        assertTrue("LOGO doit redimensionner l'image hors onMain()", scale > 0 && onMain > 0 && scale > logoCase.indexOf("});", onMain));
+
+        String listCase = s.substring(s.indexOf("case BridgeProtocol.LIST:"), s.indexOf("case BridgeProtocol.LOGO:"));
+        assertTrue("LIST doit enregistrer la signature initiale si absente", listCase.contains("!listSigs.containsKey(type)"));
+
+        String listen = s.substring(s.indexOf("private void listen("));
+        assertTrue("watchStorage() doit passer par scheduleStorageLists()", listen.contains("scheduleStorageLists()"));
+        assertFalse("watchStorage() ne doit pas appeler checkLists() directement", listen.contains("checkLists("));
+
+        String slides = s.substring(s.indexOf("private final Runnable slidesReady ="), s.indexOf("private final Runnable stopScanFlag ="));
+        assertTrue("slidesReady doit passer par scheduleSlideLists() (isolation Pont SAIC)", slides.contains("scheduleSlideLists()"));
+        assertTrue("slidesReady doit aussi rafraîchir STATE.LOGO_KEY", slides.contains("refreshSoon()"));
+        assertFalse("baseline() ne doit pas vider timedOutLists", baseline.contains("timedOutLists.clear()"));
+    }
 }

@@ -92,29 +92,169 @@ final class BridgeModel {
         return b;
     }
 
+    /** Cache jetable le temps d'une passe de listes (checkLists) : évite de relire RadioStorage/Follow à chaque type. */
+    static final class ListCache {
+        private Boolean favOnly;
+        private List<Follow.Fm> fmFavs;
+        private boolean fmFavsLoaded;
+        private List<?> fmFavStations, dabFavStations, amFavStations;
+        private boolean fmFavStationsLoaded, dabFavStationsLoaded, amFavStationsLoaded;
+        private java.util.Set<Integer> fmFavChannels, amFavChannels;
+        private Stations.DabFavIndex dabFavIndex;
+        private List<Object> fmAll, dabAll, amAll;
+
+        boolean favOnly(Context c) {
+            if (favOnly == null) favOnly = Stations.favOnly(c);
+            return favOnly;
+        }
+
+        List<Follow.Fm> fmFavorites(Context c, Object storage) {
+            if (!fmFavsLoaded) {
+                fmFavsLoaded = true;
+                fmFavs = Stations.fmFavorites(c != null ? c : Follow.ctx(), storage);
+            }
+            return fmFavs;
+        }
+
+        List<?> favorites(Context c, Object storage, int band) {
+            if (band == 1) {
+                if (!fmFavStationsLoaded) {
+                    fmFavStationsLoaded = true;
+                    Context ctx = c != null ? c : Follow.ctx();
+                    List<Follow.Fm> fm = fmFavorites(ctx, storage);
+                    if (fm != null) {
+                        List<Object> out = new ArrayList<>();
+                        java.util.Set<Integer> seen = new java.util.HashSet<>();
+                        for (int i = 0; i < fm.size(); i++)
+                            if (Follow.owns(fm, i) && seen.add(fm.get(i).khz)) out.add(Stations.station(ctx, fm.get(i)));
+                        fmFavStations = out;
+                    }
+                }
+                return fmFavStations;
+            }
+            if (band == 4) {
+                if (!dabFavStationsLoaded) {
+                    dabFavStationsLoaded = true;
+                    dabFavStations = Stations.favorites(c, storage, 4);
+                }
+                return dabFavStations;
+            }
+            if (!amFavStationsLoaded) {
+                amFavStationsLoaded = true;
+                amFavStations = Stations.favorites(c, storage, 0);
+            }
+            return amFavStations;
+        }
+
+        java.util.Set<Integer> favChannels(Context c, Object storage, int key) {
+            if (key == 1) {
+                if (fmFavChannels == null) {
+                    fmFavChannels = new TreeSet<>();
+                    List<?> f = favorites(c, storage, 1);
+                    if (f != null) for (Object o : f) fmFavChannels.add(channelOf(o));
+                }
+                return fmFavChannels;
+            }
+            if (amFavChannels == null) {
+                amFavChannels = new TreeSet<>();
+                List<?> f = favorites(c, storage, 0);
+                if (f != null) for (Object o : f) amFavChannels.add(channelOf(o));
+            }
+            return amFavChannels;
+        }
+
+        Stations.DabFavIndex dabFavIndex(Object storage) {
+            if (dabFavIndex == null) dabFavIndex = Stations.dabFavIndex(storage);
+            return dabFavIndex;
+        }
+
+        List<Object> all(Context c, Object storage, int band) {
+            if (band == 4) {
+                if (dabAll == null) dabAll = Stations.all(c, storage, 4);
+                return dabAll;
+            }
+            if (band == 0) {
+                if (amAll == null) amAll = Stations.all(c, storage, 0);
+                return amAll;
+            }
+            if (fmAll == null) fmAll = Stations.all(c, storage, 1);
+            return fmAll;
+        }
+    }
+
     /** Stations d'un type SAIC ; favoris (type 3) : ceux de la FM, du DAB+ puis de l'AM. */
     static ArrayList<Bundle> list(Context c, Object storage, int type) {
+        return list(c, storage, type, new ListCache());
+    }
+
+    static ArrayList<Bundle> list(Context c, Object storage, int type, ListCache cache) {
         ArrayList<Bundle> out = new ArrayList<>();
         if (storage == null) return out;
+        if (cache == null) cache = new ListCache();
         try {
             if (type == BridgeProtocol.TYPE_COLLECTION) {
                 for (int band : new int[] {1, 4, 0}) {
-                    List<?> f = Stations.favorites(c, storage, band);
-                    if (f != null) for (Object st : f) out.add(item(c, storage, st, band));
+                    List<?> f = cache.favorites(c, storage, band);
+                    if (f != null) {
+                        for (Object st : f) {
+                            out.add(band == 4 ? dab(storage, st, true)
+                                    : fm(c, storage, st, channelOf(st), band == 0 ? 0 : 1, true));
+                        }
+                    }
                 }
             } else if (type == BridgeProtocol.TYPE_FM || type == BridgeProtocol.TYPE_AM || type == BridgeProtocol.TYPE_DAB) {
                 int band = type == BridgeProtocol.TYPE_DAB ? 4 : type == BridgeProtocol.TYPE_AM ? 0 : 1;
-                for (Object st : Stations.cycle(c, storage, band)) out.add(item(c, storage, st, band));
+                if (cache.favOnly(c)) {
+                    List<?> f = cache.favorites(c, storage, band);
+                    if (f != null) {
+                        for (Object st : f) {
+                            out.add(band == 4 ? dab(storage, st, true)
+                                    : fm(c, storage, st, channelOf(st), band, true));
+                        }
+                    }
+                } else if (band == 4) {
+                    List<Object> all = cache.all(c, storage, 4);
+                    if (!all.isEmpty()) {
+                        Stations.DabFavIndex favs = cache.dabFavIndex(storage);
+                        for (Object st : all) out.add(dab(storage, st, favs.isFavorite(st)));
+                    }
+                } else {
+                    java.util.Set<Integer> favs = cache.favChannels(c, storage, band);
+                    for (Object st : cache.all(c, storage, band)) {
+                        int ch = channelOf(st);
+                        out.add(fm(c, storage, st, ch, band, favs.contains(ch)));
+                    }
+                }
             } else if (type == BridgeProtocol.TYPE_FM_ALL || type == BridgeProtocol.TYPE_AM_ALL || type == BridgeProtocol.TYPE_DAB_ALL) {
                 int band = type == BridgeProtocol.TYPE_DAB_ALL ? 4 : type == BridgeProtocol.TYPE_AM_ALL ? 0 : 1;
-                for (Object st : Stations.all(c, storage, band)) out.add(richItem(c, storage, st, band));
+                if (band == 4) {
+                    List<Object> all = cache.all(c, storage, 4);
+                    if (!all.isEmpty()) {
+                        Stations.DabFavIndex favs = cache.dabFavIndex(storage);
+                        for (Object st : all)
+                            out.add(richDabItem(c, storage, st, favs.isFavorite(st), favs.orderKey(st)));
+                    }
+                } else {
+                    java.util.Set<Integer> favs = cache.favChannels(c, storage, band);
+                    for (Object st : cache.all(c, storage, band)) {
+                        int ch = channelOf(st);
+                        out.add(richFmItem(c, storage, st, ch, band, favs.contains(ch)));
+                    }
+                }
             } else if (type == BridgeProtocol.TYPE_FM_FAVS) {
-                List<Follow.Fm> fm = Stations.fmFavorites(c, storage);
+                List<Follow.Fm> fm = cache.fmFavorites(c, storage);
                 if (fm != null) for (Follow.Fm f : fm) out.add(fmFollowItem(c, storage, f));
-            } else if (type == BridgeProtocol.TYPE_DAB_FAVS || type == BridgeProtocol.TYPE_AM_FAVS) {
-                int band = type == BridgeProtocol.TYPE_DAB_FAVS ? 4 : 0;
-                List<?> f = Stations.favorites(c, storage, band);
-                if (f != null) for (Object st : f) out.add(richItem(c, storage, st, band));
+            } else if (type == BridgeProtocol.TYPE_DAB_FAVS) {
+                List<?> f = cache.favorites(c, storage, 4);
+                if (f != null) {
+                    Stations.DabFavIndex favs = cache.dabFavIndex(storage);
+                    for (Object st : f) out.add(richDabItem(c, storage, st, true, favs.orderKey(st)));
+                }
+            } else if (type == BridgeProtocol.TYPE_AM_FAVS) {
+                List<?> f = cache.favorites(c, storage, 0);
+                if (f != null) {
+                    for (Object st : f) out.add(richFmItem(c, storage, st, channelOf(st), 0, true));
+                }
             }
         } catch (Throwable ignored) {
             // liste partielle plutôt que rien
@@ -122,27 +262,30 @@ final class BridgeModel {
         return out;
     }
 
-    private static Bundle richItem(Context c, Object storage, Object st, int band) {
-        Bundle b = item(c, storage, st, band);
+    private static Bundle richDabItem(Context c, Object storage, Object st, boolean favorite, long orderKey) {
+        Bundle b = dab(storage, st, favorite);
+        b.putInt(BridgeProtocol.BAND, 4);
+        b.putLong(BridgeProtocol.ORDER_KEY, orderKey);
+        long sid = b.getLong(BridgeProtocol.SID);
+        if (c != null && sid > 0) {
+            String lk = dabTileKey(c, sid);
+            if (!lk.isEmpty()) b.putString(BridgeProtocol.LOGO_KEY, lk);
+        }
+        return b;
+    }
+
+    private static Bundle richFmItem(Context c, Object storage, Object st, int ch, int band, boolean favorite) {
+        Bundle b = fm(c, storage, st, ch, band, favorite);
         b.putInt(BridgeProtocol.BAND, band);
-        if (band == 4) {
-            long sid = b.getLong(BridgeProtocol.SID);
-            b.putLong(BridgeProtocol.ORDER_KEY, Stations.dabFavoriteOrderKey(storage, st));
-            if (c != null && sid > 0) {
-                String lk = dabTileKey(c, sid);
-                if (!lk.isEmpty()) b.putString(BridgeProtocol.LOGO_KEY, lk);
-            }
-        } else {
-            int ch = b.getInt(BridgeProtocol.KHZ);
-            b.putLong(BridgeProtocol.ORDER_KEY, ch);
-            if (c != null && band == 1 && FmLogo.hasFmLogo(c, ch, 0, false)) {
-                b.putString(BridgeProtocol.LOGO_KEY, "fm:" + ch + ":" + FmLogo.stamp());
-            }
+        b.putLong(BridgeProtocol.ORDER_KEY, ch);
+        if (c != null && band == 1 && FmLogo.hasFmLogo(c, ch, 0, false)) {
+            b.putString(BridgeProtocol.LOGO_KEY, "fm:" + ch + ":" + FmLogo.stamp());
         }
         return b;
     }
 
     private static Bundle fmFollowItem(Context c, Object storage, Follow.Fm f) {
+        Context ctx = c != null ? c : Follow.ctx();
         Bundle b = new Bundle();
         b.putInt(BridgeProtocol.TYPE, BridgeProtocol.TYPE_FM);
         b.putInt(BridgeProtocol.BAND, 1);
@@ -151,11 +294,11 @@ final class BridgeModel {
         b.putBoolean(BridgeProtocol.OTHER_CITY, f.other);
         b.putBoolean(BridgeProtocol.FAVORITE, true);
         b.putLong(BridgeProtocol.ORDER_KEY, f.saved > 0 ? f.saved : f.khz);
-        String n = Stations.name(c, f);
+        String n = Stations.name(ctx, f);
         if (n != null && !n.trim().isEmpty()) b.putString(BridgeProtocol.NAME, n.trim());
-        if (c != null) {
-            if (!f.other && FmLogo.hasFmLogo(c, f.khz, 0, false)) b.putString(BridgeProtocol.LOGO_KEY, "fm:" + f.khz + ":" + FmLogo.stamp());
-            else if (f.pi > 0 && FmLogo.hasFmLogo(c, 0, f.pi, true)) b.putString(BridgeProtocol.LOGO_KEY, "pi:" + f.pi + ":" + FmLogo.stamp());
+        if (ctx != null) {
+            if (!f.other && FmLogo.hasFmLogo(ctx, f.khz, 0, false)) b.putString(BridgeProtocol.LOGO_KEY, "fm:" + f.khz + ":" + FmLogo.stamp());
+            else if (f.pi > 0 && FmLogo.hasFmLogo(ctx, 0, f.pi, true)) b.putString(BridgeProtocol.LOGO_KEY, "pi:" + f.pi + ":" + FmLogo.stamp());
         }
         return b;
     }
@@ -213,23 +356,27 @@ final class BridgeModel {
         }
     }
 
-    private static Bundle item(Context c, Object storage, Object st, int band) {
-        return band == 4 ? dab(storage, st) : fm(c, storage, st, channelOf(st), band == 0 ? 0 : 1);
-    }
-
     /** Station FM (key 1) ou AM (key 0). st : l'objet de la radio, avec son RDS, ou null (nom gardé par Radio Dash). */
     static Bundle fm(Context c, Object storage, Object st, int ch, int key) {
+        return fm(c, storage, st, ch, key, favoriteChannels(c, storage, key).contains(ch));
+    }
+
+    static Bundle fm(Context c, Object storage, Object st, int ch, int key, boolean favorite) {
         Bundle b = new Bundle();
         b.putInt(BridgeProtocol.TYPE, key == 0 ? BridgeProtocol.TYPE_AM : BridgeProtocol.TYPE_FM);
         b.putInt(BridgeProtocol.KHZ, ch);
         String n = st != null ? Stations.name(c, st) : savedName(c, ch, key);
         if (n != null && !n.trim().isEmpty()) b.putString(BridgeProtocol.NAME, n.trim());
-        b.putBoolean(BridgeProtocol.FAVORITE, favoriteChannels(storage, key).contains(ch));
+        b.putBoolean(BridgeProtocol.FAVORITE, favorite);
         return b;
     }
 
     /** Service DAB+ : SId, EId, index de fréquence, ensemble, nom affiché par Radio Dash. */
     static Bundle dab(Object storage, Object st) {
+        return dab(storage, st, Stations.favoriteOf(storage, st, 4) != null);
+    }
+
+    static Bundle dab(Object storage, Object st, boolean favorite) {
         Bundle b = new Bundle();
         b.putInt(BridgeProtocol.TYPE, BridgeProtocol.TYPE_DAB);
         long sid = longOf(st, "getServiceId");
@@ -241,7 +388,7 @@ final class BridgeModel {
         Object e = callQuiet(st, "getEnsembleName");
         if (e != null && !e.toString().trim().isEmpty()) b.putString(BridgeProtocol.ENSEMBLE, e.toString().trim());
         b.putString(BridgeProtocol.NAME, Stations.dabLabel(st));
-        b.putBoolean(BridgeProtocol.FAVORITE, Stations.favoriteOf(storage, st, 4) != null);
+        b.putBoolean(BridgeProtocol.FAVORITE, favorite);
         return b;
     }
 
@@ -324,9 +471,9 @@ final class BridgeModel {
         return FmLogo.misnamed(c, ch, n) ? "" : n;
     }
 
-    private static TreeSet<Integer> favoriteChannels(Object storage, int key) {
+    private static TreeSet<Integer> favoriteChannels(Context c, Object storage, int key) {
         TreeSet<Integer> s = new TreeSet<>();
-        List<?> f = Stations.favorites(storage, key);
+        List<?> f = Stations.favorites(c, storage, key);
         if (f != null) for (Object o : f) s.add(channelOf(o));
         return s;
     }

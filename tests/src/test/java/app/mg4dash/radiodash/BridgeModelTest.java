@@ -270,4 +270,108 @@ public class BridgeModelTest {
         assertNotEquals(BridgeModel.signature(a), BridgeModel.signature(b));
         assertNotEquals(BridgeModel.signature(Arrays.asList(a, b)), BridgeModel.signature(Arrays.asList(b, a)));
     }
+
+    /** #37 : une passe complète de checkLists avec ListCache relit RadioStorage en O(1) et donne exactement les mêmes listes. */
+    @Test public void listCacheMatchesUncachedAndLimitsStorageReads() {
+        class CountingStorage extends Storage {
+            int fmFavCalls, amFavCalls, dabFavCalls;
+            @Override public List<RadioStation> getFavoriteForBand(int band) {
+                if (band == 0) amFavCalls++; else fmFavCalls++;
+                return super.getFavoriteForBand(band);
+            }
+            @Override public List<Dab> getDabFavorite() {
+                dabFavCalls++;
+                return super.getDabFavorite();
+            }
+        }
+        CountingStorage cs = new CountingStorage();
+        Stations.setFavOnly(c, false);
+        for (int i = 0; i < 12; i++) {
+            int freq = 88000 + i * 1000;
+            cs.fmPreScanned.add(RadioStation.fm(freq, "FM" + i));
+            if (i % 3 == 0) cs.fmFavorites.add(RadioStation.fm(freq, "FM" + i));
+        }
+        for (int i = 0; i < 4; i++) {
+            int freq = 600 + i * 100;
+            cs.amPreScanned.add(am(freq));
+            if (i < 2) cs.amFavorites.add(am(freq));
+        }
+        for (int i = 0; i < 8; i++) {
+            Dab d = new Dab(0xF100 + i, "DAB" + i, "Mux", 0xE001, i);
+            cs.dabStations.add(d);
+            if (i < 3) cs.dabFavorites.add(d);
+        }
+        int[] types = {
+                BridgeProtocol.TYPE_FM, BridgeProtocol.TYPE_DAB, BridgeProtocol.TYPE_AM, BridgeProtocol.TYPE_COLLECTION,
+                BridgeProtocol.TYPE_FM_ALL, BridgeProtocol.TYPE_DAB_ALL, BridgeProtocol.TYPE_AM_ALL,
+                BridgeProtocol.TYPE_FM_FAVS, BridgeProtocol.TYPE_DAB_FAVS, BridgeProtocol.TYPE_AM_FAVS
+        };
+        List<String> expected = new ArrayList<>();
+        for (int t : types) expected.add(BridgeModel.signature(BridgeModel.list(c, cs, t)));
+
+        cs.fmFavCalls = cs.amFavCalls = cs.dabFavCalls = 0;
+        BridgeModel.ListCache cache = new BridgeModel.ListCache();
+        for (int i = 0; i < types.length; i++) {
+            assertEquals("type " + types[i], expected.get(i),
+                    BridgeModel.signature(BridgeModel.list(c, cs, types[i], cache)));
+        }
+        assertTrue("trop d'appels FM getFavoriteForBand : " + cs.fmFavCalls, cs.fmFavCalls <= 2);
+        assertTrue("trop d'appels AM getFavoriteForBand : " + cs.amFavCalls, cs.amFavCalls <= 2);
+        assertTrue("trop d'appels DAB getDabFavorite : " + cs.dabFavCalls, cs.dabFavCalls <= 3);
+
+        // Même équivalence en mode ★ Favoris (favOnly = true)
+        Stations.setFavOnly(c, true);
+        List<String> expectedFav = new ArrayList<>();
+        for (int t : types) expectedFav.add(BridgeModel.signature(BridgeModel.list(c, cs, t)));
+        cs.fmFavCalls = cs.amFavCalls = cs.dabFavCalls = 0;
+        BridgeModel.ListCache favCache = new BridgeModel.ListCache();
+        for (int i = 0; i < types.length; i++) {
+            assertEquals("favOnly type " + types[i], expectedFav.get(i),
+                    BridgeModel.signature(BridgeModel.list(c, cs, types[i], favCache)));
+        }
+        assertTrue("favOnly FM : " + cs.fmFavCalls, cs.fmFavCalls <= 2);
+        assertTrue("favOnly AM : " + cs.amFavCalls, cs.amFavCalls <= 2);
+        assertTrue("favOnly DAB : " + cs.dabFavCalls, cs.dabFavCalls <= 3);
+    }
+
+    /** #37 : DabFavIndex reproduit exactement Stations.favoriteOf et Stations.dabFavoriteOrderKey (y compris autre ville). */
+    @Test public void dabFavIndexMatchesFavoriteOfAndOrderKey() {
+        Follow.context = c;
+        DabCodes.reset();
+        Stations.reset();
+        try {
+            Dab direct = new Dab(0xF201, "FIP", "Paris", 0xF00C, 5);
+            Dab home = new Dab(0x1002, "triple j", "ABC Canberra", 0x1101, 5);
+            Dab local = new Dab(0x3002, "triple j", "ABC Melbourne", 0x3101, 7);
+            Dab remembered = new Dab(0x4002, "triple j", "ABC Sydney", 0x4101, 8);
+            Dab other = new Dab(0x3003, "Double J", "ABC Melbourne", 0x3101, 7);
+            st.dabFavorites.addAll(Arrays.asList(direct, home));
+            st.dabStations.addAll(Arrays.asList(direct, local, other));
+            DabCodes.received(c, home, remembered);
+
+            // Avant la première liste du tuner (!live) : DabFavIndex suit strictement Stations.favoriteOf
+            Stations.DabFavIndex coldIdx = Stations.dabFavIndex(st);
+            for (Dab d : Arrays.asList(direct, home, local, remembered, other)) {
+                assertEquals("cold fav " + d, Stations.favoriteOf(st, d, 4) != null, coldIdx.isFavorite(d));
+                assertEquals("cold orderKey " + d, Stations.dabFavoriteOrderKey(st, d), coldIdx.orderKey(d));
+            }
+
+            // Après liste live du tuner : le favori d'une autre ville pointe sur la station locale
+            Stations.given(new ArrayList<Object>(st.dabStations));
+            Stations.DabFavIndex idx = Stations.dabFavIndex(st);
+            for (Dab d : Arrays.asList(direct, home, local, remembered, other)) {
+                assertEquals("fav " + d, Stations.favoriteOf(st, d, 4) != null, idx.isFavorite(d));
+                assertEquals("orderKey " + d, Stations.dabFavoriteOrderKey(st, d), idx.orderKey(d));
+            }
+            assertTrue(idx.isFavorite(direct));
+            assertTrue(idx.isFavorite(local));
+            assertTrue(idx.isFavorite(remembered));
+            assertFalse(idx.isFavorite(other));
+            assertEquals(0x1002L, idx.orderKey(local));
+        } finally {
+            Follow.context = null;
+            DabCodes.reset();
+            Stations.reset();
+        }
+    }
 }

@@ -52,6 +52,55 @@ public final class Art {
             java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new WeakHashMap<Bitmap, Boolean>()));
     private static final java.util.concurrent.atomic.AtomicInteger slideGen = new java.util.concurrent.atomic.AtomicInteger();
     private static final java.util.concurrent.ConcurrentHashMap<Long, Long> slideMtimes = new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile boolean slidesScanned;
+    private static final java.util.concurrent.atomic.AtomicBoolean slideScanStarted = new java.util.concurrent.atomic.AtomicBoolean();
+    private static volatile Runnable onSlidesReady;
+
+    static void setOnSlidesReady(Runnable cb) { onSlidesReady = cb; }
+
+    /** Indexe en une passe IO les diaporamas DAB+ déjà sur disque : évite des stat() synchrones sur le fil principal. */
+    static void prewarmSlides(Context ctx) {
+        if (ctx == null || slidesScanned || !slideScanStarted.compareAndSet(false, true)) return;
+        final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        IO.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    File dir = app.getFilesDir();
+                    if (dir == null) {
+                        slideScanStarted.set(false);
+                        return;
+                    }
+                    File[] fs = dir.listFiles();
+                    if (fs == null) {
+                        slideScanStarted.set(false);
+                        return;
+                    }
+                    boolean found = false;
+                    for (File f : fs) {
+                        String name = f.getName();
+                        if (name.startsWith("dab_") && name.endsWith(".jpg")) {
+                            try {
+                                long sid = Long.parseLong(name.substring(4, name.length() - 4));
+                                long m = f.lastModified();
+                                if (m > 0) {
+                                    slideMtimes.putIfAbsent(sid, m);
+                                    found = true;
+                                }
+                            } catch (NumberFormatException ignored) {}
+                        }
+                    }
+                    slidesScanned = true;
+                    if (found) {
+                        slideGen.incrementAndGet();
+                        Runnable cb = onSlidesReady;
+                        if (cb != null) main.post(cb);
+                    }
+                } catch (Throwable ignored) {
+                    slideScanStarted.set(false);
+                }
+            }
+        });
+    }
 
     interface TileReady { void onReady(Bitmap b, boolean logo); }
     private static final ThreadLocal<TileReady> asyncTileCb = new ThreadLocal<>();
@@ -64,9 +113,40 @@ public final class Art {
     /** Image que le diaporama vient d'envoyer, reconnue quand elle arrive à la session média. */
     private static WeakReference<Bitmap> pending = new WeakReference<>(null);
     /** Diaporama de la station écoutée, reçu en direct (horloge de démarrage : insensible au réglage de l'heure). */
-    private static long liveSid = -1, liveAt;
+    private static long liveSid = -1, liveAt, liveGen;
     private static Bitmap liveBitmap;
     private static WeakReference<Object> service = new WeakReference<>(null);
+
+    /** Relit sur IO la date de dab_<sid>.jpg après son écriture différée par DabTunerCallback (avec un essai de secours). */
+    private static void scheduleSlideStat(Context ctx, final long sid) {
+        scheduleSlideStat(ctx, sid, 800, true);
+    }
+
+    private static void scheduleSlideStat(Context ctx, final long sid, long delayMs, final boolean retryIfMissing) {
+        if (ctx == null || sid <= 0) return;
+        final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        main.postDelayed(new Runnable() {
+            @Override public void run() {
+                IO.execute(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            long m = file(app, sid).lastModified();
+                            if (m == 0 && retryIfMissing) {
+                                scheduleSlideStat(app, sid, 1_500, false);
+                                return;
+                            }
+                            slideMtimes.put(sid, m);
+                            if (m > 0) {
+                                slideGen.incrementAndGet();
+                                Runnable cb = onSlidesReady;
+                                if (cb != null) main.post(cb);
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                });
+            }
+        }, delayMs);
+    }
 
     private Art() {}
 
@@ -92,8 +172,10 @@ public final class Art {
                     liveSid = sid;
                     liveAt = SystemClock.elapsedRealtime();
                     liveBitmap = incoming;
+                    liveGen++;
                 }
-                slideMtimes.remove(sid);
+                slideMtimes.put(sid, -1L);
+                scheduleSlideStat(svc, sid);
                 slideGen.incrementAndGet();
                 service = new WeakReference<Object>(svc);
                 logoOut = false;
@@ -340,12 +422,20 @@ public final class Art {
             return "L" + (buf == null ? 0 : buf.length);
         }
         if (FmLogo.hasNetwork(c, sid)) return "N";   // logo de son réseau
-        Long cached = slideMtimes.get(sid);
-        long m = cached != null ? cached : 0L;
-        if (cached == null) {
-            m = file(c, sid).lastModified();
-            slideMtimes.put(sid, m);
+        synchronized (Art.class) {
+            if (sid == liveSid && liveBitmap != null && !liveBitmap.isRecycled()) return "V" + liveGen;
         }
+        boolean scanned = slidesScanned;
+        Long cached = slideMtimes.get(sid);
+        if (cached != null && cached >= 0L) return cached > 0 ? "S" + cached : "-";
+        if (cached == null && scanned) return "-";
+        Looper ml = Looper.getMainLooper();
+        if (ml != null && Looper.myLooper() == ml) {
+            if (!scanned) prewarmSlides(c);
+            return "-";
+        }
+        long m = file(c, sid).lastModified();
+        slideMtimes.put(sid, m);
         return m > 0 ? "S" + m : "-";
     }
 

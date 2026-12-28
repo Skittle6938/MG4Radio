@@ -109,26 +109,66 @@ public final class FmLogo {
         Run.memory.put(key, b);
     }
 
+    private static final java.util.concurrent.atomic.AtomicBoolean prewarming = new java.util.concurrent.atomic.AtomicBoolean();
+    private static int resetGen;
+
     /** Précharge index, noms, écoutes, liste du dossier cache et pays hors fil principal dès onCreate. */
     static void prewarm(Context ctx) {
-        if (ctx == null) return;
+        if (ctx == null || prewarming.get()) return;
         final Context c = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
         Art.IO.execute(new Runnable() {
             @Override public void run() { prewarmSync(c); }
         });
     }
 
-    /** Variante synchrone (appelée depuis un fil IO). */
+    /** Variante synchrone (appelée depuis un fil IO) : lit le disque hors verrou pour ne jamais bloquer le fil UI. */
     static void prewarmSync(Context c) {
-        if (c == null) return;
+        if (c == null || !prewarming.compareAndSet(false, true)) return;
         try {
             init(c);
             country(c);
-            synchronized (FmLogo.class) { index(c); }
-            synchronized (FmLogo.class) { names(c); }
-            synchronized (FmLogo.class) { heardAt(c); }
-            onDisk(c, "");
-        } catch (Throwable ignored) {}
+            File d = dir(c);
+            int gen;
+            boolean needIdx, needNames, needSeen;
+            synchronized (FmLogo.class) {
+                gen = resetGen;
+                needIdx = index == null;
+                needNames = names == null;
+                needSeen = heardAt == null;
+            }
+            if (needIdx) {
+                Map<Integer, String> m = parseIndex(readText(new File(d, "index")));
+                synchronized (FmLogo.class) { if (resetGen == gen && index == null) index = m; }
+            }
+            if (needNames) {
+                Map<String, String> m = parseNames(readText(new File(d, "names")));
+                synchronized (FmLogo.class) { if (resetGen == gen && names == null) { names = m; namesByBrand = null; } }
+            }
+            if (needSeen) {
+                Map<Integer, Long> m = parseSeen(readText(new File(d, "seen")));
+                synchronized (FmLogo.class) { if (resetGen == gen && heardAt == null) heardAt = m; }
+            }
+            int curStamp = stamp.get();
+            boolean needDisk;
+            synchronized (diskPngs) { needDisk = seenStamp != curStamp; }
+            if (needDisk) {
+                String[] list = d.list();
+                if (list != null) {
+                    synchronized (diskPngs) {
+                        if (seenStamp != curStamp && stamp.get() == curStamp) {
+                            diskPngs.clear();
+                            for (String name : list) {
+                                if (name.endsWith(".png")) diskPngs.add(name.substring(0, name.length() - 4));
+                            }
+                            seenStamp = curStamp;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            prewarming.set(false);
+        }
     }
 
     /** Station suivie : fréquence (kHz) et PI vus en dernier, numéro de recherche (une réponse d'avant est jetée). */
@@ -340,36 +380,40 @@ public final class FmLogo {
     static final String CACHE_KEY = "radiodash_fm_logo_cache";
     static final String CLEAR_KEY = "mg4dash_fm_logo_clear";
 
-    private static boolean inited;
+    private static final Object initLock = new Object();
+    private static volatile boolean inited;
 
     /** Une fois par démarrage de la radio : taille du cache publiée si absente, demande d'effacement suivie. */
-    private static synchronized void init(Context ctx) {
+    private static void init(Context ctx) {
         if (inited || ctx == null) return;
-        inited = true;
-        final Context c = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
-        try { Reception.watch(c); } catch (Throwable ignored) {}
-        try {
-            if (Settings.Global.getString(c.getContentResolver(), CACHE_KEY) == null) publishCache(c);
-            c.getContentResolver().registerContentObserver(Settings.Global.getUriFor(CLEAR_KEY), false,
-                    new android.database.ContentObserver(Run.main) {
-                        @Override public void onChange(boolean self) { checkClear(c); }
-                    });
-            c.getContentResolver().registerContentObserver(Settings.Global.getUriFor(COUNTRY_KEY), false,
-                    new android.database.ContentObserver(Run.main) {
-                        @Override public void onChange(boolean self) {
-                            synchronized (countryLock) {
-                                cachedCountry = null;
-                                countryGen++;
+        synchronized (initLock) {
+            if (inited) return;
+            final Context c = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+            try { Reception.watch(c); } catch (Throwable ignored) {}
+            try {
+                if (Settings.Global.getString(c.getContentResolver(), CACHE_KEY) == null) publishCache(c);
+                c.getContentResolver().registerContentObserver(Settings.Global.getUriFor(CLEAR_KEY), false,
+                        new android.database.ContentObserver(Run.main) {
+                            @Override public void onChange(boolean self) { checkClear(c); }
+                        });
+                c.getContentResolver().registerContentObserver(Settings.Global.getUriFor(COUNTRY_KEY), false,
+                        new android.database.ContentObserver(Run.main) {
+                            @Override public void onChange(boolean self) {
+                                synchronized (countryLock) {
+                                    cachedCountry = null;
+                                    countryGen++;
+                                }
                             }
-                        }
-                    });
-            synchronized (countryLock) {
-                countryObserved = true;
-                cachedCountry = null;
-                countryGen++;
-            }
-            Run.main.post(new Runnable() { @Override public void run() { checkClear(c); } });
-        } catch (Throwable t) { Log.w(TAG, "logo FM (réglages) : " + t); }
+                        });
+                synchronized (countryLock) {
+                    countryObserved = true;
+                    cachedCountry = null;
+                    countryGen++;
+                }
+                Run.main.post(new Runnable() { @Override public void run() { checkClear(c); } });
+            } catch (Throwable t) { Log.w(TAG, "logo FM (réglages) : " + t); }
+            inited = true;
+        }
     }
 
     /** Bouton « Tout effacer » de MG4Dash : chaque nouvelle valeur de la clé vide le cache une fois. */
@@ -1596,6 +1640,7 @@ public final class FmLogo {
 
     /** Tests : tout ce qui est tenu en mémoire sur les stations est oublié, comme au démarrage de la radio. */
     static synchronized void reset() {
+        resetGen++;
         index = null;
         names = null;
         namesByBrand = null;
@@ -1607,7 +1652,7 @@ public final class FmLogo {
         savingNames = false;
         synchronized (dabStations) { dabStations.clear(); }
         links = null;
-        synchronized (diskPngs) { diskPngs.clear(); seenStamp = -1; }
+        synchronized (diskPngs) { diskPngs.clear(); seenStamp = -1; stamp.incrementAndGet(); }
         synchronized (logoBitmaps) { logoBitmaps.clear(); }
         synchronized (countryLock) {
             countryGen++;

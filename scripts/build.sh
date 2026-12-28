@@ -48,6 +48,16 @@ bridge_n=$(tr -d '[:space:]' < "$root/bridge/VERSION")
 app="$work/radio_src"
 java -jar "$APKTOOL" d -f -o "$app" "$root/apk/Radio_patched_signed.apk" > /dev/null
 
+# Keep only the 9 languages supported by MG4Dash (en default + fr, de, es, it, nl, tr, cs, el)
+for d in "$app"/res/values-*; do
+  [ -d "$d" ] || continue
+  base=$(basename "$d")
+  case "$base" in
+    values-fr|values-de|values-es|values-it|values-nl|values-tr|values-cs|values-el) ;;
+    values-[a-z][a-z]|values-[a-z][a-z]-r[A-Z][A-Z]|values-b+*) rm -rf "$d" ;;
+  esac
+done
+
 # 3. Overlay and the bridge APKs under fixed names, then in the manifest: Radio Dash's version in <application>
 # (meta-data "radiodash.version", read by MG4Dash), the bridge's number (meta-data "radiodash.bridge", bridge/VERSION),
 # the service the radio bridge binds (BridgeService, exported; it checks the caller's signing key itself), the receiver

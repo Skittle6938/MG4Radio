@@ -74,16 +74,24 @@ public final class RadioDash {
     private static volatile Runnable prewarmTask;
 
     /**
-     * Préchargement silencieux quand la radio tourne déjà en arrière-plan (RadioMBService.onCreate → Bands.session).
-     * Décalé de 1,5 s pour ne jamais concurrencer un démarrage à froid simultané de l'activité.
+     * Préchargement silencieux quand la radio tourne déjà en arrière-plan (RadioMBService.onCreate / BridgeService).
+     * Les métadonnées légères (index/logos/diaporamas) partent tout de suite hors fil principal ; le préchargement
+     * de l'UI autonome est différé davantage au démarrage à froid de l'autoradio (< 90 s) et ignoré si MG4Dash
+     * affiche sa propre page radio intégrée (#37).
      */
     static void prewarmInBackground(Context ctx) {
         if (ctx == null || current != null || !bgPrewarmed.compareAndSet(false, true)) return;
         final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        try { FmLogo.prewarm(app); } catch (Throwable ignored) {}
+        try { Art.prewarmSlides(app); } catch (Throwable ignored) {}
+        long delayMs = android.os.SystemClock.elapsedRealtime() < 90_000L ? 8_000L : 1_500L;
         Runnable task = new Runnable() {
             @Override public void run() {
                 prewarmTask = null;
                 if (current != null) return;
+                try {
+                    if (android.provider.Settings.Global.getInt(app.getContentResolver(), "mg4dash_radio_integrated", 0) == 1) return;
+                } catch (Throwable ignored) {}
                 try {
                     if (!Palette.isLoaded()) Palette.load(app);
                 } catch (Throwable ignored) {}
@@ -174,7 +182,7 @@ public final class RadioDash {
             }
         };
         prewarmTask = task;
-        main.postDelayed(task, 1500);
+        main.postDelayed(task, delayMs);
     }
 
     /**

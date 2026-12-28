@@ -21,20 +21,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Traductions (demande du propriétaire, 15/12/2026 : « tout bien traduit partout »). Les textes ajoutés par Radio Dash
- * existent dans toutes les langues de la radio d'origine, le dock dans celles de MG4Dash, et aucune phrase de la radio
- * d'origine n'est restée en anglais dans une langue traduite.
+ * Traductions : alignées sur les 9 langues supportées par MG4Dash (en par défaut + fr, de, es, it, nl, tr, cs, el).
+ * Tous les textes de Radio Dash et du dock y sont traduits, et aucune phrase de la radio d'origine n'est restée en anglais.
  */
 public class TranslationsTest {
-    /** Langues de MG4Dash (res/values-*) : le dock y est traduit, ailleurs il reste en anglais comme celui de MG4Dash. */
+    /** Les 9 langues supportées par MG4Dash (alignées sur MG4Dash/i18n/strings.psv et app/src/main/res/values-*). */
     private static final Set<String> DASH_LANGUAGES = new HashSet<>(Arrays.asList("en", "fr", "de", "es", "it", "nl", "cs", "tr", "el"));
-    private static final int TEXTS = 98, DOCK = 6, PHONE = 61;
+    private static final int TEXTS = 98, PHONE = 61;
     /** Mêmes mots qu'en anglais, voulus : marque, mot de la langue, ou nom du bouton de la radio. */
     private static final Set<String> SAME_AS_ENGLISH = new HashSet<>(Arrays.asList(
-            "it:0", "fr:9", "da:10", "nl:17", "cs:17", "hr:17", "hu:17", "lt:17", "lv:17", "pl:17", "sk:17", "sr:17",
-            "da:53", "et:53", "nb:53", "pl:53", "ro:53", "sv:53",
-            "fr:70", "fr:72", "de:70", "de:72", "de:73", "it:70", "nl:70", "da:72", "hr:72", "nb:72", "ro:70", "sl:72", "sr:72", "sv:70", "sv:72", "vi:70", "pt:70", "pt-BR:70", "cs:70", "hu:70", "sk:70", "cs:73", "ro:73", "sk:73", "sv:73",
-            "fr:83", "fr:84", "fr:86", "de:81", "de:83", "es:83", "es:84", "it:83", "nl:83", "cs:83", "da:81", "da:83", "fi:83", "hu:83", "lt:83", "lv:83", "nb:83", "nb:85", "pl:83", "pt:83", "pt-BR:81", "pt-BR:83", "ro:83", "sk:83", "sr:83", "sv:81", "sv:83", "sv:85"));
+            "it:0", "fr:9", "nl:17", "cs:17",
+            "fr:70", "fr:72", "de:70", "de:72", "de:73", "it:70", "nl:70", "cs:70", "cs:73",
+            "fr:83", "fr:84", "fr:86", "de:81", "de:83", "es:83", "es:84", "it:83", "nl:83", "cs:83"));
     /** Phrases et titres de la radio d'origine qui ne peuvent pas rester en anglais dans une langue traduite. */
     private static final List<String> SENTENCES = Arrays.asList(
             "radio_dialog_searching", "radio_dialog_scanning", "radio_dialog_scan_hint", "radio_favorite_clear_dialog_title",
@@ -44,8 +42,6 @@ public class TranslationsTest {
             "fm_alternative_frequency", "fm_enhanced_other_networks", "fm_traffic_announcement", "fm_rds_regional",
             "dab_announcement", "dab_service_following", "dab_radio_info", "dab_traffic", "dab_weather", "dab_warning",
             "title_unknown", "radio_autostart_on", "radio_autostart_off");
-    /** Traductions partielles de la radio d'origine : japonais et coréen restent en anglais, chinois et portugais prennent values-zh et values-pt. */
-    private static final Set<String> PARTIAL = new HashSet<>(Arrays.asList("ja", "ko", "zh-rCN", "pt-rPT"));
 
     @Test public void everyLanguageHasEveryText() {
         Set<String> seen = new HashSet<>();
@@ -55,17 +51,13 @@ public class TranslationsTest {
             assertEquals(lang, TEXTS + 1, row.length);
             for (int i = 0; i < TEXTS; i++) {
                 String s = row[i + 1];
-                if ((i < DOCK || i == PHONE) && !DASH_LANGUAGES.contains(lang)) {
-                    assertEquals("dock en anglais hors des langues de MG4Dash : " + lang + " " + i, null, s);
-                    continue;
-                }
                 assertNotNull(lang + " " + i, s);
                 assertTrue(lang + " " + i + " vide", !s.trim().isEmpty());
                 assertEquals(lang + " " + i + " : %d", count(Texts.I18N[0][i + 1], "%d"), count(s, "%d"));
                 assertEquals(lang + " " + i + " : %", count(Texts.I18N[0][i + 1], "%"), count(s, "%"));
             }
         }
-        assertTrue(seen.containsAll(DASH_LANGUAGES));
+        assertEquals("exactement les 9 langues de MG4Dash", DASH_LANGUAGES, seen);
     }
 
     @Test public void nothingLeftInEnglish() {
@@ -92,47 +84,62 @@ public class TranslationsTest {
     }
 
     @Test public void theCarLanguagePicksTheRow() {
-        assertEquals("zh-Hant", Texts.language(Locale.forLanguageTag("zh-TW")));
-        assertEquals("zh-Hant", Texts.language(Locale.forLanguageTag("zh-HK")));
-        assertEquals("zh-Hant", Texts.language(Locale.forLanguageTag("zh-Hant")));
-        assertEquals("zh-Hans", Texts.language(Locale.forLanguageTag("zh-CN")));
-        assertEquals("zh-Hans", Texts.language(new Locale("zh")));
-        assertEquals("pt-BR", Texts.language(Locale.forLanguageTag("pt-BR")));
-        assertEquals("pt", Texts.language(Locale.forLanguageTag("pt-PT")));
-        assertEquals("iw", Texts.language(new Locale("iw")));   // Android 9 : « iw » ; JVM récente : « he »
-        assertEquals("iw", Texts.language(Locale.forLanguageTag("he")));
-        assertEquals("nb", Texts.language(Locale.forLanguageTag("no")));
         assertEquals("es", Texts.language(Locale.forLanguageTag("es-MX")));
-        // Dock : comme MG4Dash (traduit en tchèque, anglais en polonais) ; le reste dans la langue de la radio
+        assertEquals("fr", Texts.language(Locale.CANADA_FRENCH));
+        assertEquals("en", Texts.language(null));
+        // Langues supportées par MG4Dash : dock et textes Radio Dash traduits
         assertEquals("Domů", Texts.tr(new Locale("cs"), 0));
-        assertEquals("Home", Texts.tr(new Locale("pl"), 0));
-        // Bouton Téléphone de la barre du bas (#34) : comme le dock de MG4Dash
         assertEquals("Téléphone", Texts.tr(Locale.FRANCE, PHONE));
         assertEquals("Telefono", Texts.tr(Locale.ITALY, PHONE));
         assertEquals("Τηλέφωνο", Texts.tr(new Locale("el"), PHONE));
         assertEquals("Αρχική", Texts.tr(new Locale("el"), 0));
-        assertEquals("Phone", Texts.tr(new Locale("pl"), PHONE));
-        assertEquals("Ulubione", Texts.tr(new Locale("pl"), 7));
         assertEquals("Favoris", Texts.tr(Locale.FRANCE, 7));
-        // Langue sans traduction de la radio : anglais
+        assertEquals("Favoriler", Texts.tr(new Locale("tr"), 7));
+        // Langues non supportées par MG4Dash : repli complet en anglais
+        assertEquals("Home", Texts.tr(new Locale("pl"), 0));
+        assertEquals("Phone", Texts.tr(new Locale("pl"), PHONE));
+        assertEquals("Favourites", Texts.tr(new Locale("pl"), 7));
+        assertEquals("Favourites", Texts.tr(Locale.forLanguageTag("pt-BR"), 7));
+        assertEquals("Favourites", Texts.tr(Locale.SIMPLIFIED_CHINESE, 7));
         assertEquals("Favourites", Texts.tr(Locale.JAPANESE, 7));
     }
 
     @Test public void everyLanguageOfTheRadioHasRadioDashTexts() {
         Set<String> rows = new HashSet<>();
         for (String[] row : Texts.I18N) rows.add(row[0]);
+        Set<String> nonEnglishDash = new HashSet<>(DASH_LANGUAGES);
+        nonEnglishDash.remove("en");
+        assertEquals("dash/res doit couvrir exactement les 8 langues non anglaises de MG4Dash",
+                nonEnglishDash, effectiveStrings().keySet());
         for (String locale : effectiveStrings().keySet()) {
-            if (PARTIAL.contains(locale)) continue;
             String lang = Texts.language(toLocale(locale));
             assertTrue("pas de textes Radio Dash pour " + locale + " (" + lang + ")", rows.contains(lang));
         }
+        for (String dir : new String[] {"dash/res", "patches/radio/res", "bridge/shortcut/res"}) {
+            for (File f : Repo.files(dir, "strings.xml")) {
+                String parent = f.getParentFile().getName();
+                if (!parent.startsWith("values-")) continue;
+                String locale = parent.substring(7);
+                assertTrue("langue non supportée dans " + dir + "/" + parent, nonEnglishDash.contains(locale));
+            }
+        }
+    }
+
+    @Test public void buildScriptsPruneUnsupportedLanguages() {
+        String sh = Repo.read(Repo.file("scripts/build.sh"));
+        String ps = Repo.read(Repo.file("build.ps1"));
+        for (String lang : new String[] {"values-fr", "values-de", "values-es", "values-it", "values-nl", "values-tr", "values-cs", "values-el"}) {
+            assertTrue("build.sh garde " + lang, sh.contains(lang));
+            assertTrue("build.ps1 garde " + lang, ps.contains(lang));
+        }
+        assertTrue("build.sh retire les autres values-*", sh.contains("rm -rf \"$d\""));
+        assertTrue("build.ps1 retire les autres values-*", ps.contains("Remove-Item -Recurse -Force"));
     }
 
     @Test public void noSentenceOfTheRadioLeftInEnglish() {
         Map<String, String> english = strings(Repo.file("patches/radio/res/values/strings.xml"));
         List<String> left = new ArrayList<>();
         for (Map.Entry<String, Map<String, String>> e : effectiveStrings().entrySet()) {
-            if (PARTIAL.contains(e.getKey())) continue;
             for (String k : SENTENCES) {
                 String v = e.getValue().get(k);
                 if (v == null) left.add(e.getKey() + " " + k + " absent");

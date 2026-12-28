@@ -98,7 +98,7 @@ final class Stations {
         List<Long> storedKeys = new ArrayList<>(ordered.size());
         for (Object f : ordered) storedKeys.add(sid(f));
         ordered = applyOrder(ordered, favoriteOrder(ctx, 4), storedKeys);
-        Received here = new Received(storage);
+        Received here = new Received(storage, ordered);
         List<Object> out = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
         for (Object f : ordered) {
@@ -265,8 +265,12 @@ final class Stations {
         private final Context c = Follow.ctx();
 
         Received(Object storage) {
+            this(storage, storedFavorites(storage, 4));
+        }
+
+        Received(Object storage, List<?> stored) {
             list = dabList(storage);
-            stored = storedFavorites(storage, 4);
+            this.stored = stored;
         }
 
         /** Codes d'un favori, du plus récent au plus ancien, sans ceux des stations qui ont leur propre étoile. */
@@ -378,6 +382,46 @@ final class Stations {
         return sid(f != null ? r.of(f) : st);
     }
 
+    /** Index réutilisable des favoris DAB+ pour une passe de liste (O(F) une fois au lieu de O(N × F)). */
+    static final class DabFavIndex {
+        private final Map<Long, Object> bySid = new HashMap<>();
+
+        DabFavIndex(Object storage) {
+            if (storage == null) return;
+            List<?> raw = storedFavorites(storage, 4);
+            if (raw == null || raw.isEmpty()) return;
+            List<Object> favs = new ArrayList<Object>(raw);
+            Received here = new Received(storage, favs);
+            for (Object f : favs) {
+                if (f == null) continue;
+                long fsid = sid(f);
+                if (!bySid.containsKey(fsid)) bySid.put(fsid, f);
+            }
+            for (Object f : favs) {
+                if (f == null) continue;
+                List<DabCodes.Code> codes = DabCodes.of(here.c, f);
+                for (DabCodes.Code k : here.own(f, codes)) {
+                    if (!bySid.containsKey(k.sid)) bySid.put(k.sid, f);
+                }
+                long localSid = sid(here.of(f));
+                if (!bySid.containsKey(localSid)) bySid.put(localSid, f);
+            }
+        }
+
+        Object favourite(Object st) {
+            return st == null || bySid.isEmpty() ? null : bySid.get(sid(st));
+        }
+
+        boolean isFavorite(Object st) { return favourite(st) != null; }
+
+        long orderKey(Object st) {
+            Object f = favourite(st);
+            return sid(f != null ? f : st);
+        }
+    }
+
+    static DabFavIndex dabFavIndex(Object storage) { return new DabFavIndex(storage); }
+
     /** Favori enregistré qui est cette station DAB+, null si aucun. */
     static Object dabFavourite(Object storage, Object st) { return storage == null ? null : new Received(storage).favourite(st); }
 
@@ -406,8 +450,9 @@ final class Stations {
     static void learn(Object storage) {
         List<?> stored = storedFavorites(storage, 4);
         if (stored == null || stored.isEmpty()) return;
-        Received r = new Received(storage);
-        for (Object f : new ArrayList<Object>(stored)) {
+        List<Object> favs = new ArrayList<Object>(stored);
+        Received r = new Received(storage, favs);
+        for (Object f : favs) {
             r.of(f);
             for (Object o : r.list.all(serviceName(f), r.own(f, DabCodes.of(r.c, f)))) DabCodes.also(r.c, f, o);
             for (Object o : r.sisters(f)) DabCodes.also(r.c, f, o);
@@ -547,9 +592,10 @@ final class Stations {
         if (f == null || st == null) return out;
         try {
             long id = serviceId(st);
-            Received here = new Received(storage);
-            for (Object o : f) if (serviceId(o) == id) out.add(o);
-            for (Object o : f) if (serviceId(o) != id && here.is(o, id)) out.add(o);
+            List<Object> favs = new ArrayList<Object>(f);
+            Received here = new Received(storage, favs);
+            for (Object o : favs) if (serviceId(o) == id) out.add(o);
+            for (Object o : favs) if (serviceId(o) != id && here.is(o, id)) out.add(o);
         } catch (Throwable ignored) {}
         return out;
     }

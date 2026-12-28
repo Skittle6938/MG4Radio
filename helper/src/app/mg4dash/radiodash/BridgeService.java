@@ -54,8 +54,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class BridgeService extends Service {
     private static final String TAG = "RadioDash";
-    private static final long CALL_TIMEOUT_MS = 2_000;
+    private static final long CALL_TIMEOUT_MS = 4_000;
     private static final long REFRESH_DELAY_MS = 150;
+    private static final long INITIAL_LIST_CHECK_MS = 2_000;
+    private static final long STORAGE_DEBOUNCE_MS = 400;
     private static final long LIST_CHECK_MS = 30_000;
     private static final long RETRY_MS = 5_000;
     /** Changement de bande demandé avant un accord sur une autre bande : le tuner doit s'ouvrir avant. */
@@ -95,12 +97,31 @@ public final class BridgeService extends Service {
     private String stationSig;
     private String coreStationSig;
     private String artSig = "";
-    private Bitmap art;
+    private volatile Bitmap art;
+    private volatile boolean artReady;
     private final Map<Integer, String> listSigs = new HashMap<>();
-    private boolean destroyed;
+    private final Set<Integer> timedOutLists = new HashSet<>();
+    private final Object clientLock = new Object();
+    private final AtomicBoolean needFullReset = new AtomicBoolean();
+    private final AtomicBoolean needExtReset = new AtomicBoolean();
+    private volatile boolean destroyed;
     private boolean dashViewing;
     private boolean scanning;
     private int scanGen;
+    private final Runnable slidesReady = new Runnable() {
+        @Override public void run() {
+            if (destroyed || extendedEvents.isEmpty()) return;
+            Runnable action = new Runnable() {
+                @Override public void run() {
+                    if (destroyed || extendedEvents.isEmpty()) return;
+                    refreshSoon();
+                    scheduleSlideLists();
+                }
+            };
+            if (Looper.myLooper() == Looper.getMainLooper()) action.run();
+            else main.post(action);
+        }
+    };
     private final Runnable stopScanFlag = new Runnable() {
         @Override public void run() {
             if (scanning) {
@@ -117,6 +138,9 @@ public final class BridgeService extends Service {
         watchStorage();
         bindRadio();
         connectSession();
+        try { Art.setOnSlidesReady(slidesReady); } catch (Throwable ignored) {}
+        try { FmLogo.prewarm(this); } catch (Throwable ignored) {}
+        try { Art.prewarmSlides(this); } catch (Throwable ignored) {}
         try { RadioDash.prewarmInBackground(this); } catch (Throwable ignored) {}
     }
 
@@ -124,6 +148,7 @@ public final class BridgeService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
+        try { Art.setOnSlidesReady(null); } catch (Throwable ignored) {}
         if (dashViewing) {
             dashViewing = false;
             try { Reception.viewing(false); } catch (Throwable ignored) {}
@@ -177,15 +202,52 @@ public final class BridgeService extends Service {
                     }
                     case BridgeProtocol.LIST: {
                         final int type = data.readInt();
-                        List<Bundle> l = onMain(new Callable<List<Bundle>>() {
-                            @Override public List<Bundle> call() { return BridgeModel.list(BridgeService.this, storage, type); }
-                        });
+                        final boolean ext = type > BridgeProtocol.TYPE_DAB;
+                        final AtomicBoolean timedOut = new AtomicBoolean();
+                        List<Bundle> l;
+                        try {
+                            l = onMain(new Callable<List<Bundle>>() {
+                                @Override public List<Bundle> call() {
+                                    List<Bundle> res = BridgeModel.list(BridgeService.this, storage, type);
+                                    boolean hasTarget = ext ? !extendedEvents.isEmpty() : !events.isEmpty();
+                                    if (!timedOut.get() && hasTarget) {
+                                        timedOutLists.remove(type);
+                                        if (!listSigs.containsKey(type)) {
+                                            listSigs.put(type, BridgeModel.signature(res));
+                                        }
+                                    }
+                                    return res;
+                                }
+                            });
+                        } catch (Exception e) {
+                            timedOut.set(true);
+                            if (ext ? !extendedEvents.isEmpty() : !events.isEmpty()) {
+                                main.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (destroyed) return;
+                                        boolean hasTarget = ext ? !extendedEvents.isEmpty() : !events.isEmpty();
+                                        if (!hasTarget) {
+                                            timedOutLists.remove(type);
+                                        } else {
+                                            timedOutLists.add(type);
+                                            listSigs.remove(type);
+                                            main.removeCallbacks(listCheck);
+                                            main.postDelayed(listCheck, INITIAL_LIST_CHECK_MS);
+                                        }
+                                    }
+                                });
+                            }
+                            throw e;
+                        }
                         reply.writeNoException();
                         reply.writeTypedList(l);
                         return true;
                     }
                     case BridgeProtocol.LOGO: {
-                        Bitmap b = onMain(new Callable<Bitmap>() { @Override public Bitmap call() { return logo(); } });
+                        Bitmap raw = artReady ? art : onMain(new Callable<Bitmap>() {
+                            @Override public Bitmap call() { readArt(); return art; }
+                        });
+                        Bitmap b = scaleLogo(raw);
                         reply.writeNoException();
                         if (b == null) {
                             reply.writeInt(0);
@@ -282,8 +344,10 @@ public final class BridgeService extends Service {
     private void hello(final IBinder ev, int version, final boolean extended) {
         Log.i(TAG, "pont radio relié (contrat " + version + ", Radio Dash " + BridgeProtocol.VERSION + (extended ? ", MG4Dash" : "") + ")");
         if (ev == null) return;
-        events.addIfAbsent(ev);
-        if (extended) extendedEvents.addIfAbsent(ev);
+        synchronized (clientLock) {
+            events.addIfAbsent(ev);
+            if (extended) extendedEvents.addIfAbsent(ev);
+        }
         try {
             ev.linkToDeath(new IBinder.DeathRecipient() {
                 @Override public void binderDied() {
@@ -295,21 +359,56 @@ public final class BridgeService extends Service {
             removeClient(ev);
             return;   // déjà mort
         }
-        main.post(new Runnable() { @Override public void run() { baseline(); } });
+        synchronized (clientLock) {
+            if (!events.contains(ev)) return;
+            main.post(new Runnable() { @Override public void run() { baseline(ev); } });
+        }
     }
 
     private void removeClient(IBinder ev) {
-        events.remove(ev);
-        boolean wasExt = extendedEvents.remove(ev);
-        if (wasExt && extendedEvents.isEmpty()) {
-            main.post(new Runnable() {
-                @Override public void run() {
-                    if (extendedEvents.isEmpty() && dashViewing) {
-                        dashViewing = false;
-                        try { Reception.viewing(false); } catch (Throwable ignored) {}
-                    }
-                }
-            });
+        synchronized (clientLock) {
+            boolean wasExt = extendedEvents.remove(ev);
+            boolean removed = events.remove(ev);
+            boolean emptyAll = removed && events.isEmpty();
+            boolean emptyExt = wasExt && extendedEvents.isEmpty();
+            if (emptyAll) needFullReset.set(true);
+            if (emptyExt) needExtReset.set(true);
+            if (emptyAll || emptyExt) {
+                main.post(new Runnable() {
+                    @Override public void run() { applyPendingClientResets(); }
+                });
+            }
+        }
+    }
+
+    private void clearExtendedTimedOutLists() {
+        for (java.util.Iterator<Integer> it = timedOutLists.iterator(); it.hasNext(); ) {
+            if (it.next() > BridgeProtocol.TYPE_DAB) it.remove();
+        }
+    }
+
+    private void applyPendingClientResets() {
+        if (destroyed) return;
+        if (needFullReset.compareAndSet(true, false)) {
+            needExtReset.set(false);
+            listSigs.clear();
+            if (events.isEmpty()) timedOutLists.clear();
+            else if (extendedEvents.isEmpty()) clearExtendedTimedOutLists();
+            coreStationSig = null;
+            stationSig = null;
+            if (dashViewing) {
+                dashViewing = false;
+                try { Reception.viewing(false); } catch (Throwable ignored) {}
+            }
+        } else if (needExtReset.compareAndSet(true, false)) {
+            for (java.util.Iterator<Integer> it = listSigs.keySet().iterator(); it.hasNext(); ) {
+                if (it.next() > BridgeProtocol.TYPE_DAB) it.remove();
+            }
+            if (extendedEvents.isEmpty()) clearExtendedTimedOutLists();
+            if (dashViewing) {
+                dashViewing = false;
+                try { Reception.viewing(false); } catch (Throwable ignored) {}
+            }
         }
     }
 
@@ -359,9 +458,8 @@ public final class BridgeService extends Service {
         return Boolean.TRUE.equals(focus) && !Boolean.TRUE.equals(muted);
     }
 
-    /** L'image que publie la session (celle de la carte de MG4Dash et du lecteur), réduite pour le pont. */
-    private Bitmap logo() {
-        Bitmap b = art;
+    /** L'image que publie la session (celle de la carte de MG4Dash et du lecteur), réduite pour le pont (hors fil UI). */
+    private static Bitmap scaleLogo(Bitmap b) {
         if (b == null || b.isRecycled()) return null;
         int w = b.getWidth(), h = b.getHeight();
         if (w <= LOGO_MAX && h <= LOGO_MAX) return b;
@@ -410,6 +508,7 @@ public final class BridgeService extends Service {
         Bitmap b = m == null ? null : m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
         String sig = artSignature(b);
         art = b;
+        artReady = true;
         if (sig.equals(artSig)) return false;
         artSig = sig;
         return true;
@@ -429,12 +528,38 @@ public final class BridgeService extends Service {
     private final Runnable listCheck = new Runnable() {
         @Override public void run() {
             if (destroyed || events.isEmpty()) return;
-            checkLists();
+            checkLists(false);
             main.postDelayed(this, LIST_CHECK_MS);
         }
     };
 
-    private void checkLists() {
+    private final Runnable storageListCheck = new Runnable() {
+        @Override public void run() {
+            if (destroyed || events.isEmpty()) return;
+            checkLists(false);
+        }
+    };
+
+    private final Runnable slideListCheck = new Runnable() {
+        @Override public void run() {
+            if (destroyed || extendedEvents.isEmpty()) return;
+            checkListsForTypes(new int[] {BridgeProtocol.TYPE_DAB_ALL, BridgeProtocol.TYPE_DAB_FAVS}, false);
+        }
+    };
+
+    private void scheduleStorageLists() {
+        main.removeCallbacks(storageListCheck);
+        main.postDelayed(storageListCheck, STORAGE_DEBOUNCE_MS);
+    }
+
+    private void scheduleSlideLists() {
+        main.removeCallbacks(slideListCheck);
+        main.postDelayed(slideListCheck, STORAGE_DEBOUNCE_MS);
+    }
+
+    private void checkLists() { checkLists(true); }
+
+    private void checkLists(boolean notifyIfUnseeded) {
         boolean hasExt = !extendedEvents.isEmpty();
         int[] types = hasExt
                 ? new int[] {
@@ -442,11 +567,19 @@ public final class BridgeService extends Service {
                         BridgeProtocol.TYPE_FM_ALL, BridgeProtocol.TYPE_DAB_ALL, BridgeProtocol.TYPE_AM_ALL,
                         BridgeProtocol.TYPE_FM_FAVS, BridgeProtocol.TYPE_DAB_FAVS, BridgeProtocol.TYPE_AM_FAVS}
                 : new int[] {BridgeProtocol.TYPE_FM, BridgeProtocol.TYPE_DAB, BridgeProtocol.TYPE_AM, BridgeProtocol.TYPE_COLLECTION};
+        checkListsForTypes(types, notifyIfUnseeded);
+    }
+
+    private void checkListsForTypes(int[] types, boolean notifyIfUnseeded) {
+        BridgeModel.ListCache cache = new BridgeModel.ListCache();
         for (int type : types) {
             try {
-                String sig = BridgeModel.signature(BridgeModel.list(this, storage, type));
+                String sig = BridgeModel.signature(BridgeModel.list(this, storage, type, cache));
                 String before = listSigs.put(type, sig);
-                if (before != null && !before.equals(sig)) {
+                boolean recovered = timedOutLists.remove(type);
+                if (recovered
+                        || (before != null && !before.equals(sig))
+                        || (notifyIfUnseeded && before == null)) {
                     Bundle a = new Bundle();
                     a.putInt(BridgeProtocol.TYPE, type);
                     sendTo(type > BridgeProtocol.TYPE_DAB ? extendedEvents : events, BridgeProtocol.EV_LIST, a);
@@ -457,20 +590,23 @@ public final class BridgeService extends Service {
         }
     }
 
-    /** Un pont vient de se relier : il lit tout lui-même ; on note l'état de départ pour ne signaler que les changements. */
-    private void baseline() {
+    /** Un pont vient de se relier : il lit tout lui-même ; on note l'état de départ sans bloquer STATE derrière checkLists (#37). */
+    private void baseline(IBinder ev) {
         if (destroyed) return;
+        applyPendingClientResets();
+        if (!events.contains(ev)) return;
         try {
+            boolean hadArt = art != null;
             boolean hasNewArt = readArt();
             Bundle s = station();
             String coreSig = BridgeModel.coreSignature(s);
             String sig = BridgeModel.signature(s);
-            if (events.size() <= 1) {
+            if (coreStationSig == null) {
                 coreStationSig = coreSig;
                 stationSig = sig;
                 listSigs.clear();
             } else {
-                if (coreStationSig != null && !coreSig.equals(coreStationSig)) {
+                if (!coreSig.equals(coreStationSig)) {
                     coreStationSig = coreSig;
                     stationSig = sig;
                     send(BridgeProtocol.EV_STATION, s);
@@ -483,13 +619,12 @@ public final class BridgeService extends Service {
                     stationSig = sig;
                 }
             }
-            if (hasNewArt && art != null) send(BridgeProtocol.EV_LOGO, new Bundle());
-            checkLists();
+            if (hasNewArt && (art != null || hadArt)) send(BridgeProtocol.EV_LOGO, new Bundle());
         } catch (Throwable t) {
             Log.w(TAG, "pont radio : état de départ : " + t);
         }
         main.removeCallbacks(listCheck);
-        main.postDelayed(listCheck, LIST_CHECK_MS);
+        main.postDelayed(listCheck, INITIAL_LIST_CHECK_MS);
     }
 
     private void send(String name, Bundle args) { sendTo(events, name, args); }
@@ -965,8 +1100,9 @@ public final class BridgeService extends Service {
                         default:
                             main.post(new Runnable() {
                                 @Override public void run() {
+                                    if (destroyed) return;
                                     refreshSoon();
-                                    if (!events.isEmpty()) checkLists();
+                                    if (!events.isEmpty()) scheduleStorageLists();
                                 }
                             });
                             return null;
