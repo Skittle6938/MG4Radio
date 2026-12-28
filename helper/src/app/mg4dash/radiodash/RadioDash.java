@@ -76,8 +76,7 @@ public final class RadioDash {
     /**
      * Préchargement silencieux quand la radio tourne déjà en arrière-plan (RadioMBService.onCreate / BridgeService).
      * Les métadonnées légères (index/logos/diaporamas) partent tout de suite hors fil principal ; le préchargement
-     * de l'UI autonome est différé davantage au démarrage à froid de l'autoradio (< 90 s) et ignoré si MG4Dash
-     * affiche sa propre page radio intégrée (#37).
+     * de l'UI est différé davantage au démarrage à froid de l'autoradio (< 90 s).
      */
     static void prewarmInBackground(Context ctx) {
         if (ctx == null || current != null || !bgPrewarmed.compareAndSet(false, true)) return;
@@ -89,9 +88,6 @@ public final class RadioDash {
             @Override public void run() {
                 prewarmTask = null;
                 if (current != null) return;
-                try {
-                    if (android.provider.Settings.Global.getInt(app.getContentResolver(), "mg4dash_radio_integrated", 0) == 1) return;
-                } catch (Throwable ignored) {}
                 try {
                     if (!Palette.isLoaded()) Palette.load(app);
                 } catch (Throwable ignored) {}
@@ -183,29 +179,6 @@ public final class RadioDash {
         };
         prewarmTask = task;
         main.postDelayed(task, delayMs);
-    }
-
-    /**
-     * Si MG4Dash héberge la page Radio intégrée (Settings.Global « mg4dash_radio_integrated » = 1) et que l'écran
-     * n'a pas été demandé en mode autonome (« rd_standalone »), redirige immédiatement vers MG4Dash et ferme l'activité.
-     */
-    public static boolean redirectToDashIfIntegrated(Activity a) {
-        if (a == null) return false;
-        try {
-            Intent src = a.getIntent();
-            if (src != null && src.getBooleanExtra("rd_standalone", false)) return false;
-            if (android.provider.Settings.Global.getInt(a.getContentResolver(), "mg4dash_radio_integrated", 0) != 1) return false;
-            Intent i = new Intent("app.mg4dash.ACTION_OPEN_RADIO");
-            i.setPackage(DASH);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-            if (i.resolveActivity(a.getPackageManager()) == null) return false;
-            a.startActivity(i);
-            a.overridePendingTransition(0, 0);
-            a.finish();
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
     }
 
     public static void onCreate(Activity a) {

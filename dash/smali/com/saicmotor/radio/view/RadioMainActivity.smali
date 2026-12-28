@@ -615,15 +615,6 @@
     .line 123
     invoke-super {p0, p1}, Lcom/saicmotor/radio/base/BaseActivity;->onCreate(Landroid/os/Bundle;)V
 
-    invoke-static {p0}, Lapp/mg4dash/radiodash/RadioDash;->redirectToDashIfIntegrated(Landroid/app/Activity;)Z
-
-    move-result p1
-
-    if-eqz p1, :cond_standalone
-
-    return-void
-
-    :cond_standalone
     .line 124
     sget-object p1, Lcom/saicmotor/radio/view/RadioMainActivity;->LOG:Lcom/saicmotor/radio/utils/log/Logger;
 
@@ -799,17 +790,6 @@
     .line 417
     invoke-super {p0, p1}, Lcom/saicmotor/radio/base/BaseActivity;->onNewIntent(Landroid/content/Intent;)V
 
-    invoke-virtual {p0, p1}, Lcom/saicmotor/radio/view/RadioMainActivity;->setIntent(Landroid/content/Intent;)V
-
-    invoke-static {p0}, Lapp/mg4dash/radiodash/RadioDash;->redirectToDashIfIntegrated(Landroid/app/Activity;)Z
-
-    move-result v0
-
-    if-eqz v0, :cond_new_standalone
-
-    return-void
-
-    :cond_new_standalone
     .line 418
     sget-object p1, Lcom/saicmotor/radio/view/RadioMainActivity;->LOG:Lcom/saicmotor/radio/utils/log/Logger;
 
@@ -937,15 +917,6 @@
     .line 445
     invoke-super {p0}, Lcom/saicmotor/radio/base/BaseActivity;->onResume()V
 
-    invoke-virtual {p0}, Lcom/saicmotor/radio/view/RadioMainActivity;->isFinishing()Z
-
-    move-result v0
-
-    if-eqz v0, :cond_resume_ok
-
-    return-void
-
-    :cond_resume_ok
     .line 446
     sget-object v0, Lcom/saicmotor/radio/view/RadioMainActivity;->LOG:Lcom/saicmotor/radio/utils/log/Logger;
 
@@ -988,15 +959,6 @@
     .line 431
     invoke-super {p0}, Lcom/saicmotor/radio/base/BaseActivity;->onStart()V
 
-    invoke-virtual {p0}, Lcom/saicmotor/radio/view/RadioMainActivity;->isFinishing()Z
-
-    move-result v0
-
-    if-eqz v0, :cond_start_ok
-
-    return-void
-
-    :cond_start_ok
     .line 432
     sget-object v0, Lcom/saicmotor/radio/view/RadioMainActivity;->LOG:Lcom/saicmotor/radio/utils/log/Logger;
 
