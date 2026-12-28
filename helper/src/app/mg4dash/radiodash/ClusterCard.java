@@ -28,7 +28,7 @@ final class ClusterCard {
     private static final int BACKGROUND = 0xFF06252C;
     private static final int ACCENT = 0xFF00D2FF;
     private static final int DARK_BACK = 0xFF0C0E11;
-    private static final int LIGHT_BACK = 0xFFECEEF1;
+    private static final int LIGHT_BACK = 0xFFACB3BC;
 
     private final float scale;
     final CardView view;
@@ -122,6 +122,7 @@ final class ClusterCard {
             boundIsLogo = isLogo;
             if (cover == null || cover.isRecycled()) {
                 art.setImageDrawable(null);
+                art.clearColorFilter();
                 art.setVisibility(View.GONE);
                 placeholder.setVisibility(View.VISIBLE);
                 art.setPadding(0, 0, 0, 0);
@@ -137,16 +138,53 @@ final class ClusterCard {
                     back = Pixels.tileBacking(cover, false) == Pixels.CARD_DARK ? DARK_BACK : LIGHT_BACK;
                     back = LogoBack.backing(Pixels.shapeOf(cover), back);
                 } catch (Throwable ignored) {}
-                view.setCardBackground(back);
+                int avgLuma = sampleAverageLuma(cover, back);
+                applyDim(avgLuma);
+                view.setCardBackground(ClusterPolicy.dimColor(back, avgLuma));
             } else {
                 art.setVisibility(View.VISIBLE);
                 placeholder.setVisibility(View.GONE);
                 art.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 art.setPadding(0, 0, 0, 0);
                 art.setImageBitmap(cover);
+                applyDim(sampleAverageLuma(cover, BACKGROUND));
                 view.setCardBackground(BACKGROUND);
             }
         }
+    }
+
+    private void applyDim(int avgLuma) {
+        int tint = ClusterPolicy.dimMultiplyColor(avgLuma);
+        if (tint != 0) art.setColorFilter(tint, PorterDuff.Mode.MULTIPLY);
+        else art.clearColorFilter();
+    }
+
+    private static int sampleAverageLuma(Bitmap bmp, int fallbackBack) {
+        if (bmp == null || bmp.isRecycled()) return 0;
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        if (w <= 0 || h <= 0) return 0;
+        int br = Color.red(fallbackBack), bg = Color.green(fallbackBack), bb = Color.blue(fallbackBack);
+        long sum = 0;
+        try {
+            for (int iy = 0; iy < 8; iy++) {
+                int y = Math.min(h - 1, (iy * h + h / 2) / 8);
+                for (int ix = 0; ix < 8; ix++) {
+                    int x = Math.min(w - 1, (ix * w + w / 2) / 8);
+                    int p = bmp.getPixel(x, y);
+                    int a = Color.alpha(p);
+                    int r = Color.red(p), g = Color.green(p), b = Color.blue(p);
+                    if (a < 255) {
+                        r = (r * a + br * (255 - a)) / 255;
+                        g = (g * a + bg * (255 - a)) / 255;
+                        b = (b * a + bb * (255 - a)) / 255;
+                    }
+                    sum += (299 * r + 587 * g + 114 * b) / 1000;
+                }
+            }
+        } catch (Throwable ignored) {
+            return 0;
+        }
+        return (int) (sum / 64);
     }
 
     void release() {

@@ -304,6 +304,9 @@ public class SmaliContractTest {
         assertTrue("notifyTunerScanStarted doit poster msg 3 à 20 000 ms (0x4e20) après retrait de msg 1/3",
                 Pattern.compile("removeMessages\\(I\\)V.*?removeMessages\\(I\\)V.*?const/16 v2, 0x4e20.*?sendMessage\\(ILjava/lang/Object;I\\)V",
                         Pattern.DOTALL).matcher(scanStartedBody).find());
+        assertTrue("notifyTunerScanStarted doit persister la liste AM vidée dans RadioStorage",
+                Pattern.compile("mScannedStationsAm:Ljava/util/List;.*?clear\\(\\)V.*?storePreScannedStations\\(ILjava/util/List;\\)V",
+                        Pattern.DOTALL).matcher(scanStartedBody).find());
 
         String cb = Repo.read(Repo.file("dash/smali/com/saicmotor/radio/service/RadioService$InternalRadioCallback.smali"));
         int onProgStart = cb.indexOf(".method public onProgramInfoChanged(");
@@ -312,8 +315,8 @@ public class SmaliContractTest {
                 onProg.contains("RadioDash;->logAmProgram(IIZZZ)V"));
         assertTrue("onProgramInfoChanged ne doit plus appeler access$600 (notifyTunerScanFinished) sur canal AM hors bande",
                 !onProg.contains("RadioService;->access$600("));
-        assertTrue("onProgramInfoChanged doit router AM vers :cond_e sans exiger isTuned(), notifier RadioDash.onAmStationScanned et ne pas poster msg 1 en AM",
-                Pattern.compile(":cond_b\\s+(?:#[^\\n]*\\n\\s*)?if-ne v3, v2, :cond_e\\s+if-eqz p1, :cond_f.*?"
+        assertTrue("onProgramInfoChanged doit exiger isTuned() avant de router AM vers :cond_e, notifier RadioDash.onAmStationScanned et ne pas poster msg 1 en AM",
+                Pattern.compile(":cond_b\\s+(?:#[^\\n]*\\n\\s*)?if-eqz p1, :cond_f\\s+if-ne v3, v2, :cond_e.*?"
                                 + ":cond_e.*?storePreScannedStations\\(ILjava/util/List;\\)V.*?"
                                 + "RadioDash;->onAmStationScanned\\(I\\)V.*?"
                                 + ":goto_4\\s+(?:#[^\\n]*\\n\\s*)?if-nez v3, :cond_post_msg1\\s+return-void",

@@ -2134,7 +2134,7 @@ public final class RadioDash {
             main.removeCallbacks(poll);
             main.removeCallbacks(amPoll);
             if (scan == this) scan = null;
-            if (complete && !seen.isEmpty()) Stations.scanComplete(a, storage(a), band, seen);
+            if (complete && (!seen.isEmpty() || band == 0)) Stations.scanComplete(a, storage(a), band, seen);
             if (restore && origin > 0) tuneAmFm(origin, band == 0);
             Log.i(TAG, "scan " + (band == 0 ? "AM" : "FM") + (complete ? " terminé : " : " arrêté : ") + seen.size() + " stations");
             if (complete) {

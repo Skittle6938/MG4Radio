@@ -38,6 +38,10 @@ final class ClusterPolicy {
     static final float FADE_CORNER_RADIUS = 12f;
     static final float EDGE_FADE = 16f;
 
+    /** Assombrissement adaptatif des pochettes/logos trop lumineux sur le combiné (#35). */
+    static final int DIM_LUMA_START = 140;
+    static final int DIM_MIN_CHANNEL = 168;
+
     /** Valeurs PlaybackState sans Android : évite toute dépendance Android pour les tests JVM. */
     static final int STATE_NONE = 0;
     static final int STATE_STOPPED = 1;
@@ -88,6 +92,33 @@ final class ClusterPolicy {
         if (linear >= 1f) return 255;
         float alpha = fadeWidth > 0f ? linear * linear * (3f - 2f * linear) : linear;
         return Math.max(0, Math.min(255, Math.round(alpha * 255f)));
+    }
+
+    /** Canal multiplicateur (DIM_MIN_CHANNEL..255) pour atténuer les pochettes/logos trop lumineux sur le combiné. */
+    static int dimChannel(int avgLuma) {
+        int luma = Math.max(0, Math.min(255, avgLuma));
+        if (luma <= DIM_LUMA_START) return 255;
+        float t = (float) (luma - DIM_LUMA_START) / (255 - DIM_LUMA_START);
+        int c = Math.round(255f - t * (255 - DIM_MIN_CHANNEL));
+        return Math.max(DIM_MIN_CHANNEL, Math.min(255, c));
+    }
+
+    /** Couleur de filtre PorterDuff.MULTIPLY (0 si aucun assombrissement nécessaire). */
+    static int dimMultiplyColor(int avgLuma) {
+        int c = dimChannel(avgLuma);
+        if (c >= 255) return 0;
+        return 0xFF000000 | (c << 16) | (c << 8) | c;
+    }
+
+    /** Assombrit une couleur ARGB avec le même facteur que le filtre MULTIPLY (ex. fond uni de logo). */
+    static int dimColor(int argb, int avgLuma) {
+        int c = dimChannel(avgLuma);
+        if (c >= 255) return argb;
+        int a = (argb >>> 24) & 0xFF;
+        int r = (((argb >>> 16) & 0xFF) * c + 127) / 255;
+        int g = (((argb >>> 8) & 0xFF) * c + 127) / 255;
+        int b = ((argb & 0xFF) * c + 127) / 255;
+        return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
     /** Une demande sur "navigation" seule laisse la page média libre ; tout le reste cède la place. */

@@ -1004,10 +1004,10 @@
     return-void
 
     :cond_b
-    # MG4Radio : en AM (v3 == 0), enregistrer toute station valide reçue en scan même si isTuned() est false (comme SWI68) ; en FM (v3 == 1), comportement inchangé.
-    if-ne v3, v2, :cond_e
-
+    # MG4Radio : exiger isTuned() (p1 != 0) en AM comme en FM — sur le tuner SAIC, les paliers vides du balayage arrivent avec infoFlags=0 (#35).
     if-eqz p1, :cond_f
+
+    if-ne v3, v2, :cond_e
 
     .line 2120
     iget-object p1, p0, Lcom/saicmotor/radio/service/RadioService$InternalRadioCallback;->this$0:Lcom/saicmotor/radio/service/RadioService;

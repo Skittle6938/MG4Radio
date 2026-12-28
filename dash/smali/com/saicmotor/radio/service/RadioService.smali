@@ -2327,6 +2327,15 @@
 
     invoke-interface {v0}, Ljava/util/List;->clear()V
 
+    iget-object v2, p0, Lcom/saicmotor/radio/service/RadioService;->mRadioStorage:Lcom/saicmotor/radio/model/RadioStorage;
+
+    if-eqz v2, :cond_am_clear_skip
+
+    const/4 v3, 0x0
+
+    invoke-virtual {v2, v3, v0}, Lcom/saicmotor/radio/model/RadioStorage;->storePreScannedStations(ILjava/util/List;)V
+
+    :cond_am_clear_skip
     goto :goto_0
 
     :cond_0

@@ -155,6 +155,34 @@ public class ClusterPolicyTest {
         assertEquals(255, prev);
     }
 
+    @Test public void dimChannelAndMultiplyColorAreSmoothAndClamped() {
+        assertEquals(255, ClusterPolicy.dimChannel(-20));
+        assertEquals(255, ClusterPolicy.dimChannel(0));
+        assertEquals(255, ClusterPolicy.dimChannel(ClusterPolicy.DIM_LUMA_START));
+        assertEquals(ClusterPolicy.DIM_MIN_CHANNEL, ClusterPolicy.dimChannel(255));
+        assertEquals(ClusterPolicy.DIM_MIN_CHANNEL, ClusterPolicy.dimChannel(300));
+
+        assertEquals(0, ClusterPolicy.dimMultiplyColor(-10));
+        assertEquals(0, ClusterPolicy.dimMultiplyColor(ClusterPolicy.DIM_LUMA_START));
+        assertEquals(0xFFA8A8A8, ClusterPolicy.dimMultiplyColor(255));
+        assertEquals(0xFFA8A8A8, ClusterPolicy.dimMultiplyColor(400));
+
+        assertEquals(0xFFFFFFFF, ClusterPolicy.dimColor(0xFFFFFFFF, 0));
+        assertEquals(0xFFFFFFFF, ClusterPolicy.dimColor(0xFFFFFFFF, ClusterPolicy.DIM_LUMA_START));
+        assertEquals(0xFFA8A8A8, ClusterPolicy.dimColor(0xFFFFFFFF, 255));
+        assertEquals(0xFF000000, ClusterPolicy.dimColor(0xFF000000, 255));
+        assertEquals(0x80A8A8A8, ClusterPolicy.dimColor(0x80FFFFFF, 255));
+
+        int prev = 255;
+        for (int luma = 0; luma <= 255; luma++) {
+            int c = ClusterPolicy.dimChannel(luma);
+            assertTrue("non-monotonic at luma=" + luma + ": " + c + " > " + prev, c <= prev);
+            assertTrue("out of range at luma=" + luma + ": " + c,
+                    c >= ClusterPolicy.DIM_MIN_CHANNEL && c <= 255);
+            prev = c;
+        }
+    }
+
     @Test public void wiringInBandsAndRdsPage() {
         String bands = Repo.read(Repo.file("helper/src/app/mg4dash/radiodash/Bands.java"));
         assertTrue(bands.contains("ClusterOverlay.attach(service, session);"));
