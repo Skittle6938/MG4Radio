@@ -1,5 +1,12 @@
 # MG4Radio — redesigned radio for the MG4
 
+> [!WARNING]
+> **This repository is no longer maintained.**
+>
+> **v1.6.6 is the last standalone release of MG4Radio.** Starting with the upcoming releases, the radio feature will be integrated directly into **[MG4Dash](https://github.com/Skittle6938/MG4Dash)** for simplicity, easier maintenance, and better responsiveness between apps.
+>
+> *(FR : Ce dépôt n'est plus maintenu. La v1.6.6 est la dernière version autonome : à partir des prochaines versions, la fonction radio sera directement intégrée dans [MG4Dash](https://github.com/Skittle6938/MG4Dash).)*
+
 *Called **Radio Dash** before 1.6.5: same app, same package. MG4Dash and older release notes may still use that name.*
 
 MG4Radio restyles the stock SAIC radio app to match **[MG4Dash](https://github.com/Skittle6938/MG4Dash)**: favourites-only station switching, station logos in FM and DAB+, an automatic switch from DAB+ to FM, and MG4Dash's colours and light mode. It keeps every fix of the original patch it comes from ([MG4-Radio-DABplus-Fix](https://github.com/Skittle6938/MG4-Radio-DABplus-Fix), summed up at the end).
