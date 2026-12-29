@@ -29,6 +29,17 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 tasks.test {
+    // Parallélisation des tests : 2 workers max en CI (runner 7 Go), jusqu'à 4 en local (surcharge via -PtestForks=N)
+    val explicitForks = providers.gradleProperty("testForks").orNull?.toIntOrNull()
+    val isCi = System.getenv("CI") != null
+    val defaultForks = if (isCi) {
+        2
+    } else {
+        (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+    }
+    maxParallelForks = (explicitForks ?: defaultForks).coerceAtLeast(1)
+    maxHeapSize = "512m"
+
     // Les tests de contrat lisent le smali et les ressources : les relancer quand ils changent
     inputs.dir("../dash").withPropertyName("dash")
     inputs.dir("../bridge/iface").withPropertyName("bridgeIface")
